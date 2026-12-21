@@ -137,6 +137,7 @@ python launcher.py --no-window         # только сервер (для от�
 # 4) UI-тесты (нужны Google Chrome и playwright: pip install playwright pillow)
 $env:NOVERA_URL = 'http://127.0.0.1:4173/'
 python tools/uitest.py all             # views, playback, drawers, modals, themes, misc, flows, oauth
+python tools/smoke_live.py             # проверка опубликованной веб-версии на GitHub Pages
 ```
 
 Сценарий `oauth` в `tools/uitest.py` проверяет весь вход через Яндекс ID без реального Яндекса: поднимает локальный `code_challenge` (PKCE S256), перехватывает `oauth.yandex.ru/authorize`, `oauth.yandex.ru/token` и `api.music.yandex.net`, проверяет обмен кода, синхронизацию, обновление токена, отключение и ошибки (`state`, `access_denied`).
