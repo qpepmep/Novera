@@ -98,7 +98,8 @@ with sync_playwright() as p:
       } catch (e) { out.upstream = 'ERR ' + e; }
       out.yandexUrl = NP.providers.yandexUrl('/account/status');
       const c = document.querySelector('#prov-yandex');
-      out.card = c ? { loginBtn: !!c.querySelector('[data-action="yandex-login"]'), clientInput: !!c.querySelector('[data-provider-field="clientId"]'), redirect: (c.querySelector('.field.readonly code') || {}).textContent || '' } : null;
+      out.yandexDefault = NP.providers.yandexClientId();
+      out.card = c ? { loginBtn: !!c.querySelector('[data-action="yandex-login"]'), clientInput: !!c.querySelector('[data-provider-field="clientId"]'), clientValue: (c.querySelector('[data-provider-field="clientId"]') || {}).value || '', hint: ((c.querySelector('.oauth-head small') || {}).innerText || '').trim(), redirect: (c.querySelector('.field.readonly code') || {}).textContent || '' } : null;
       return out;
     }""")
     print('shell/proxy:', json.dumps(sh, ensure_ascii=False))
@@ -107,6 +108,7 @@ with sync_playwright() as p:
     assert isinstance(sh['upstream'], dict) and sh['upstream']['status'] in (401, 403) and sh['upstream']['type'] == 'basic', 'proxy did not pass through upstream response'
     assert sh['yandexUrl'].startswith('__novera/proxy?url='), 'yandex API calls should go through the built-in proxy'
     assert sh['card'] and sh['card']['loginBtn'] and sh['card']['clientInput'] and sh['card']['redirect'].endswith(':47317/'), 'yandex OAuth card missing or redirect mismatch'
+    assert sh['yandexDefault'] == '194391ed8f5644169fa04d21e50e4a29' and sh['card']['clientValue'] == '194391ed8f5644169fa04d21e50e4a29' and 'встроенный' in sh['card']['hint'].lower(), 'embedded Yandex Client ID missing in exe'
     shot('wv-integrations')
     ev("() => { location.hash = '#/home'; return 1; }")
     pg.wait_for_timeout(500)

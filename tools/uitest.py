@@ -440,6 +440,7 @@ def scenario_oauth(s):
     pg.route('https://api.music.yandex.net/**', on_api)
 
     # 1) Yandex card UI
+    YANDEX_DEFAULT_ID = '194391ed8f5644169fa04d21e50e4a29'
     s.go('#/integrations', 650)
     info = s.ev("""() => {
       const c = document.querySelector('#prov-yandex');
@@ -449,6 +450,9 @@ def scenario_oauth(s):
         status: ((c.querySelector('.prov-status') || {}).innerText || '').trim(),
         loginBtn: !!c.querySelector('[data-action="yandex-login"]'),
         clientInput: !!c.querySelector('[data-provider-field="clientId"]'),
+        clientValue: (c.querySelector('[data-provider-field="clientId"]') || {}).value || '',
+        hint: ((c.querySelector('.oauth-head small') || {}).innerText || '').trim(),
+        defaultId: NP.providers.yandexClientId(),
         redirect: rc ? rc.textContent : '',
         details: !!c.querySelector('details.prov-advanced'),
         tokenFallback: !!c.querySelector('[data-action="connect-yandex-token"]'),
@@ -460,17 +464,35 @@ def scenario_oauth(s):
     assert info and info['loginBtn'] and info['clientInput'] and info['details'] and info['tokenFallback'], 'yandex OAuth UI missing'
     assert info['redirect'] == URL, 'redirect uri mismatch: %r vs %r' % (info['redirect'], URL)
     assert 'PKCE' in info['tag'], 'tag should mention PKCE'
+    assert info['clientValue'] == YANDEX_DEFAULT_ID and info['defaultId'] == YANDEX_DEFAULT_ID, 'embedded Yandex Client ID not prefilled: %r / %r' % (info['clientValue'], info['defaultId'])
+    assert 'встроенный' in info['hint'].lower(), 'embedded Client ID hint missing: %r' % info['hint']
     s.ev("() => { document.querySelector('#prov-yandex').scrollIntoView({ block: 'center' }); return 1; }")
     s.wait(350)
     s.shot('oauth-yandex-card')
 
-    # 2) empty Client ID -> toast + focus
-    s.ev("() => { const c = document.querySelector('#prov-yandex'); c.querySelector('[data-provider-field=\"clientId\"]').value = ''; c.querySelector('[data-action=\"yandex-login\"]').click(); return 1; }")
+    # 2) no Client ID at all (embedded default temporarily disabled) -> toast + focus
+    s.ev("""() => { const c = document.querySelector('#prov-yandex'); const P = NP.providers; P._origYandexClientId = P.yandexClientId; P.yandexClientId = () => ''; c.querySelector('[data-provider-field="clientId"]').value = ''; c.querySelector('[data-action="yandex-login"]').click(); return 1; }""")
     s.wait(400)
     r = s.ev("() => ({ toasts: [...document.querySelectorAll('#toasts .toast')].map(t => t.innerText.replace(/\\n/g, ' | ')), focus: (document.activeElement && document.activeElement.getAttribute('data-provider-field')) || '', hash: location.hash })")
     print('  empty clientId:', r['toasts'], '| focus =', r['focus'])
     assert any('Client ID' in t for t in r['toasts']), 'no Client ID toast'
     assert r['focus'] == 'clientId' and r['hash'] == '#/integrations', 'clientId not focused / navigated away'
+    s.ev("() => { const P = NP.providers; if (P._origYandexClientId) { P.yandexClientId = P._origYandexClientId; delete P._origYandexClientId; } return 1; }")
+
+    # 2b) empty field + embedded default -> login proceeds with the embedded Client ID (no typing needed)
+    pg.evaluate("""() => { const c = document.querySelector('#prov-yandex'); c.querySelector('[data-provider-field="clientId"]').value = ''; c.querySelector('[data-action="yandex-login"]').click(); return 1; }""")
+    pg.wait_for_url('https://oauth.yandex.ru/authorize**', timeout=8000)
+    au0 = urllib.parse.urlparse(mock.get('authorize_url') or pg.url)
+    aq0 = urllib.parse.parse_qs(au0.query)
+    pg.goto(URL + '#/integrations')
+    pg.wait_for_selector('#app:not(.booting)', timeout=20000)
+    pkce0 = s.ev("() => JSON.parse(localStorage.getItem('novera.yandex.pkce') || 'null')")
+    print('  embedded default authorize:', {k: aq0.get(k, [''])[0][:70] for k in ['response_type', 'client_id', 'redirect_uri', 'code_challenge_method']})
+    assert aq0.get('client_id') == [YANDEX_DEFAULT_ID] and aq0.get('response_type') == ['code'] and aq0.get('redirect_uri') == [URL], 'embedded Client ID not used in authorize URL: %r' % aq0
+    assert pkce0 and pkce0.get('clientId') == YANDEX_DEFAULT_ID and aq0.get('code_challenge_method') == ['S256'], 'embedded Client ID not stored in PKCE state'
+    assert 'client_secret' not in au0.query, 'client_secret must not be sent'
+    s.ev("() => { localStorage.removeItem('novera.yandex.pkce'); localStorage.removeItem('novera.provider.yandex'); return 1; }")
+    s.wait(200)
 
     # 3) start PKCE login: fill Client ID, click, land on Yandex stub
     pg.evaluate("""() => { const c = document.querySelector('#prov-yandex'); const i = c.querySelector('[data-provider-field="clientId"]'); i.value = 'novera-test-client'; c.querySelector('[data-action="yandex-login"]').click(); return 1; }""")

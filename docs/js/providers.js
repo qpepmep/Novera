@@ -10,8 +10,9 @@
   const YANDEX_AUTHORIZE = 'https://oauth.yandex.ru/authorize';
   const YANDEX_TOKEN = 'https://oauth.yandex.ru/token';
   /* Client ID приложения «Для авторизации пользователей» с oauth.yandex.ru.
-     Это не секрет: Client Secret не нужен, вход идёт по PKCE. Можно переопределить в карточке интеграции. */
-  const YANDEX_DEFAULT_CLIENT_ID = '';
+     Это не секрет: Client ID передаётся в URL authorize, Client Secret не нужен — вход идёт по PKCE.
+     Значение можно переопределить в карточке интеграции. */
+  const YANDEX_DEFAULT_CLIENT_ID = '194391ed8f5644169fa04d21e50e4a29';
 
   function b64url(bytes) {
     let s = '';

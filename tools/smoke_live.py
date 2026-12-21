@@ -48,6 +48,8 @@ def main():
             return {
                 login: !!c.querySelector('[data-action="yandex-login"]'),
                 client: !!c.querySelector('[data-provider-field="clientId"]'),
+                clientValue: (c.querySelector('[data-provider-field="clientId"]') || {}).value || '',
+                hint: ((c.querySelector('.oauth-head small') || {}).innerText || '').trim(),
                 redirect: ((c.querySelector('.field.readonly code') || {}).textContent || '').trim(),
                 fallback: !!c.querySelector('details.prov-advanced')
             };
@@ -55,6 +57,7 @@ def main():
         print('yandex card:', json.dumps(card, ensure_ascii=False))
         assert card and card['login'] and card['client'] and card['fallback'], 'yandex card incomplete: %r' % (card,)
         assert card['redirect'] == URL, 'card redirect %r != %r' % (card['redirect'], URL)
+        assert card['clientValue'] == '194391ed8f5644169fa04d21e50e4a29' and 'встроенный' in card['hint'].lower(), 'embedded Yandex Client ID not prefilled on live site: %r' % (card,)
 
         # воспроизведение и перемотка (Range-запросы к GitHub Pages)
         pg.evaluate("() => { location.hash = '#/home'; return 1; }")
