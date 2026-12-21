@@ -1,0 +1,515 @@
+# -*- coding: utf-8 -*-
+"""
+Novera launcher
+---------------
+Serves the bundled web app (docs/) on a stable local port with HTTP Range support
+(needed for audio seeking), a small same-origin CORS proxy for music APIs
+(/__novera/proxy?url=... — only api.music.yandex.net, api-v2.soundcloud.com and
+api.spotify.com) and opens it in a native window via pywebview + Edge WebView2.
+Falls back to the default browser if the native shell is unavailable.
+
+Flags:
+  --debug      open DevTools and enable browser accelerators / context menu
+  --browser    open in the system default browser instead of a native window
+  --port N     preferred HTTP port (default 47317)
+  --no-window  only run the server (for development / tests)
+"""
+import os
+import sys
+import socket
+import threading
+import urllib.parse
+import urllib.request
+import posixpath
+import webbrowser
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+
+APP_NAME = 'Novera'
+DEFAULT_PORT = 47317
+PORT_TRIES = 40
+PROXY_HOSTS = {'api.music.yandex.net', 'api-v2.soundcloud.com', 'api.spotify.com'}
+PROXY_MAX_BYTES = 8 * 1024 * 1024
+
+MIME = {
+    '.html': 'text/html; charset=utf-8',
+    '.htm': 'text/html; charset=utf-8',
+    '.js': 'application/javascript; charset=utf-8',
+    '.mjs': 'application/javascript; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.svg': 'image/svg+xml',
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp',
+    '.ico': 'image/x-icon',
+    '.mp3': 'audio/mpeg',
+    '.wav': 'audio/wav',
+    '.ogg': 'audio/ogg',
+    '.flac': 'audio/flac',
+    '.m4a': 'audio/mp4',
+    '.woff2': 'font/woff2',
+    '.woff': 'font/woff',
+    '.txt': 'text/plain; charset=utf-8',
+    '.map': 'application/json; charset=utf-8',
+}
+
+
+def resource_dir():
+    """Folder that contains the web app (works both from source and PyInstaller onefile)."""
+    if getattr(sys, 'frozen', False) and hasattr(sys, '_MEIPASS'):
+        return os.path.join(sys._MEIPASS, 'docs')
+    return os.path.join(os.path.dirname(os.path.abspath(__file__)), 'docs')
+
+
+APP_DIR = os.path.abspath(resource_dir())
+
+
+class NoveraHandler(BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+    server_version = 'Novera/1.0'
+    sys_version = ''
+
+    def log_message(self, fmt, *args):
+        if getattr(self.server, 'verbose', False):
+            sys.stderr.write('[http] %s - %s\n' % (self.address_string(), fmt % args))
+
+    # ------------------------------------------------------------------ helpers
+    def _send(self, code, body=b'', ctype='text/plain; charset=utf-8', extra=None, head_only=False):
+        self.send_response(code)
+        self.send_header('Content-Type', ctype)
+        self.send_header('Content-Length', str(len(body)))
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        if extra:
+            for k, v in extra.items():
+                self.send_header(k, v)
+        self.end_headers()
+        if body and not head_only:
+            try:
+                self.wfile.write(body)
+            except (ConnectionError, OSError):
+                pass
+
+    def _send_json(self, obj, code=200):
+        import json
+        self._send(code, json.dumps(obj, ensure_ascii=False).encode('utf-8'), 'application/json; charset=utf-8')
+
+    # ------------------------------------------------------------------ CORS proxy
+    def _proxy(self, target, head_only=False):
+        """Same-origin GET proxy for music APIs that do not send CORS headers.
+
+        Only HTTPS requests to PROXY_HOSTS are allowed. Authorization / Accept-Language
+        request headers are forwarded; the upstream status and body are passed through.
+        """
+        import json
+        import urllib.error
+        denied = json.dumps({'error': 'proxy: url not allowed'}).encode('utf-8')
+        try:
+            u = urllib.parse.urlsplit(target or '')
+            host = (u.hostname or '').lower()
+            port = u.port
+        except Exception:
+            u, host, port = None, '', None
+        if not u or u.scheme != 'https' or host not in PROXY_HOSTS or port not in (None, 443) or u.username or u.password:
+            self._send(400, denied, 'application/json; charset=utf-8', head_only=head_only)
+            return
+        headers = {'User-Agent': 'Novera/1.0', 'Accept': 'application/json'}
+        auth = self.headers.get('Authorization')
+        if auth:
+            headers['Authorization'] = auth
+        headers['Accept-Language'] = self.headers.get('Accept-Language') or 'ru'
+        req = urllib.request.Request(target, headers=headers, method='GET')
+        try:
+            with urllib.request.urlopen(req, timeout=20) as r:
+                status = r.status
+                ctype = r.headers.get('Content-Type') or 'application/json; charset=utf-8'
+                data = r.read(PROXY_MAX_BYTES + 1)
+        except urllib.error.HTTPError as e:
+            try:
+                data = e.read(PROXY_MAX_BYTES)
+            except Exception:
+                data = b''
+            try:
+                ctype = e.headers.get('Content-Type') or 'application/json; charset=utf-8'
+            except Exception:
+                ctype = 'application/json; charset=utf-8'
+            self._send(e.code, data, ctype, {'Cache-Control': 'no-store'}, head_only=head_only)
+            return
+        except Exception as e:
+            err = json.dumps({'error': 'proxy: %s' % e}).encode('utf-8')
+            self._send(502, err, 'application/json; charset=utf-8', {'Cache-Control': 'no-store'}, head_only=head_only)
+            return
+        if len(data) > PROXY_MAX_BYTES:
+            err = json.dumps({'error': 'proxy: response too large'}).encode('utf-8')
+            self._send(502, err, 'application/json; charset=utf-8', {'Cache-Control': 'no-store'}, head_only=head_only)
+            return
+        self._send(status, data, ctype, {'Cache-Control': 'no-store'}, head_only=head_only)
+
+    # ------------------------------------------------------------------ verbs
+    def do_OPTIONS(self):
+        self._send(204, b'', 'text/plain', {
+            'Access-Control-Allow-Origin': '*',
+            'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS',
+            'Access-Control-Allow-Headers': 'Range, Content-Type',
+        })
+
+    def do_HEAD(self):
+        self._serve(head_only=True)
+
+    def do_GET(self):
+        self._serve(head_only=False)
+
+    # ------------------------------------------------------------------ core
+    def _serve(self, head_only=False):
+        try:
+            parsed = urllib.parse.urlsplit(self.path)
+        except Exception:
+            self._send(400, b'Bad request')
+            return
+        raw_path = urllib.parse.unquote(parsed.path or '/')
+
+        if raw_path == '/__novera/ping':
+            self._send_json({'app': APP_NAME, 'version': 1, 'root': '', 'proxy': list(sorted(PROXY_HOSTS))})
+            return
+
+        if raw_path == '/__novera/proxy':
+            query = urllib.parse.parse_qs(parsed.query)
+            self._proxy((query.get('url') or [''])[0], head_only=head_only)
+            return
+
+        if raw_path in ('', '/'):
+            raw_path = '/index.html'
+
+        rel = posixpath.normpath(raw_path).lstrip('/')
+        if rel.startswith('..') or '\x00' in rel:
+            self._send(403, b'Forbidden')
+            return
+        parts = [p for p in rel.split('/') if p not in ('', '.')]
+        full = os.path.abspath(os.path.join(APP_DIR, *parts))
+        if not (full == APP_DIR or full.startswith(APP_DIR + os.sep)):
+            self._send(403, b'Forbidden')
+            return
+        if not os.path.isfile(full):
+            # SPA-style fallback for extension-less unknown routes is not required (hash routing),
+            # but keep a friendly 404.
+            self._send(404, b'Not found', 'text/plain; charset=utf-8', head_only=head_only)
+            return
+
+        ext = os.path.splitext(full)[1].lower()
+        ctype = MIME.get(ext) or 'application/octet-stream'
+        try:
+            total = os.path.getsize(full)
+        except OSError:
+            self._send(404, b'Not found')
+            return
+
+        is_media = ext in ('.mp3', '.wav', '.ogg', '.flac', '.m4a', '.mp4', '.webm')
+        cache = 'no-cache' if (ext in ('.html', '.js', '.css', '.json') or getattr(self.server, 'dev', False)) else ('public, max-age=86400' if is_media or ext in ('.svg', '.png', '.jpg', '.webp', '.woff2', '.ico') else 'no-cache')
+        base_headers = {
+            'Accept-Ranges': 'bytes',
+            'Cache-Control': cache,
+            'Access-Control-Allow-Origin': '*',
+        }
+
+        rng = self.headers.get('Range')
+        start, end = 0, total - 1
+        partial = False
+        if rng and total > 0:
+            m = None
+            try:
+                import re
+                m = re.match(r'^\s*bytes\s*=\s*(\d*)\s*-\s*(\d*)\s*(?:,.*)?$', rng)
+            except Exception:
+                m = None
+            if m and (m.group(1) or m.group(2)):
+                if m.group(1) == '':
+                    # suffix range: last N bytes
+                    n = int(m.group(2))
+                    if n <= 0:
+                        self._send(416, b'', ctype, {'Content-Range': 'bytes */%d' % total})
+                        return
+                    start = max(0, total - n)
+                    end = total - 1
+                else:
+                    start = int(m.group(1))
+                    end = int(m.group(2)) if m.group(2) != '' else total - 1
+                if start > end or start >= total:
+                    self._send(416, b'', ctype, {'Content-Range': 'bytes */%d' % total, 'Accept-Ranges': 'bytes'})
+                    return
+                end = min(end, total - 1)
+                partial = True
+            # malformed Range header -> ignore and serve full content (per RFC 7233)
+
+        length = (end - start + 1) if total > 0 else 0
+        if partial:
+            self.send_response(206)
+            base_headers['Content-Range'] = 'bytes %d-%d/%d' % (start, end, total)
+        else:
+            self.send_response(200)
+        self.send_header('Content-Type', ctype)
+        self.send_header('Content-Length', str(length))
+        for k, v in base_headers.items():
+            self.send_header(k, v)
+        self.end_headers()
+        if head_only or length <= 0:
+            return
+
+        try:
+            with open(full, 'rb') as f:
+                f.seek(start)
+                remaining = length
+                while remaining > 0:
+                    chunk = f.read(min(256 * 1024, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+        except (ConnectionError, OSError):
+            # Client closed the connection early (normal when seeking audio)
+            pass
+
+
+class NoveraServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = False
+    request_queue_size = 64
+
+    def handle_error(self, request, client_address):
+        """Stay quiet when browsers/WebView abort connections (normal on audio seek/close)."""
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ConnectionError, TimeoutError, BrokenPipeError)):
+            return
+        if isinstance(exc, OSError):
+            code = getattr(exc, 'winerror', None) or getattr(exc, 'errno', None)
+            if code in (10053, 10054, 10058, 10060, 10061, 32, 54, 104):
+                return
+        super().handle_error(request, client_address)
+
+
+def _ping(port, timeout=0.6):
+    """Check whether an already running Novera server listens on the port."""
+    try:
+        with urllib.request.urlopen('http://127.0.0.1:%d/__novera/ping' % port, timeout=timeout) as r:
+            import json
+            data = json.loads(r.read().decode('utf-8', 'replace'))
+            return data.get('app') == APP_NAME
+    except Exception:
+        return False
+
+
+def start_server(preferred=DEFAULT_PORT):
+    """Returns (server, port, reused). Tries the preferred port first (stable localStorage origin)."""
+    candidates = [preferred] + [preferred + i for i in range(1, PORT_TRIES)]
+    for port in candidates:
+        if port < 1024 or port > 65535:
+            continue
+        try:
+            srv = NoveraServer(('127.0.0.1', port), NoveraHandler)
+            srv.dev = False
+            srv.verbose = bool(os.environ.get('NOVERA_HTTP_LOG'))
+            t = threading.Thread(target=srv.serve_forever, kwargs={'poll_interval': 0.25}, name='novera-http', daemon=True)
+            t.start()
+            return srv, port, False
+        except OSError:
+            if _ping(port):
+                return None, port, True
+            continue
+    # last resort: random free port
+    srv = NoveraServer(('127.0.0.1', 0), NoveraHandler)
+    srv.dev = False
+    srv.verbose = bool(os.environ.get('NOVERA_HTTP_LOG'))
+    threading.Thread(target=srv.serve_forever, kwargs={'poll_interval': 0.25}, name='novera-http', daemon=True).start()
+    return srv, srv.server_address[1], False
+
+
+def storage_dir():
+    base = os.environ.get('APPDATA') or os.environ.get('LOCALAPPDATA') or os.path.expanduser('~')
+    path = os.path.join(base, 'Novera', 'WebView2')
+    try:
+        os.makedirs(path, exist_ok=True)
+    except OSError:
+        path = os.path.join(os.environ.get('TEMP') or os.path.expanduser('~'), 'NoveraWebView2')
+        try:
+            os.makedirs(path, exist_ok=True)
+        except OSError:
+            pass
+    return path
+
+
+def set_app_id():
+    if sys.platform != 'win32':
+        return
+    try:
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('Novera.MusicPlayer.1')
+    except Exception:
+        pass
+
+
+def activate_existing(title=APP_NAME):
+    """Bring an already running Novera window to the front. Returns True if found."""
+    if sys.platform != 'win32':
+        return False
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        hwnd = user32.FindWindowW(None, title)
+        if not hwnd:
+            return False
+        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        user32.SetForegroundWindow(hwnd)
+        return True
+    except Exception:
+        return False
+
+
+def window_geometry():
+    """Pick a comfortable initial size, centred on the primary screen (logical px)."""
+    try:
+        import ctypes
+        user32 = ctypes.windll.user32
+        sw, sh = int(user32.GetSystemMetrics(0)), int(user32.GetSystemMetrics(1))
+    except Exception:
+        sw, sh = 0, 0
+    if sw < 640 or sh < 480:
+        return 1440, 900, None, None, (1080, 690)
+    w, h = min(1440, sw - 48), min(900, sh - 92)
+    x, y = max(0, (sw - w) // 2), max(0, (sh - h) // 2 - 12)
+    min_w, min_h = min(1080, w), min(690, h)
+    return w, h, x, y, (min_w, min_h)
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    debug = '--debug' in argv or os.environ.get('NOVERA_DEBUG') == '1'
+    browser_only = '--browser' in argv
+    no_window = '--no-window' in argv
+    preferred = DEFAULT_PORT
+    for i, a in enumerate(argv):
+        if a == '--port' and i + 1 < len(argv):
+            try:
+                preferred = int(argv[i + 1])
+            except ValueError:
+                pass
+        elif a.startswith('--port='):
+            try:
+                preferred = int(a.split('=', 1)[1])
+            except ValueError:
+                pass
+
+    set_app_id()
+
+    if not os.path.isdir(APP_DIR):
+        sys.stderr.write('Novera: web assets not found at %s\n' % APP_DIR)
+        try:
+            import tkinter.messagebox as mb
+            mb.showerror(APP_NAME, 'Не найдены файлы приложения:\n' + APP_DIR)
+        except Exception:
+            pass
+        return 2
+
+    srv, port, reused = start_server(preferred)
+    url = 'http://127.0.0.1:%d/' % port
+
+    # Second launch while Novera is already open: just focus the existing window.
+    if reused and not no_window and not browser_only and activate_existing(APP_NAME):
+        return 0
+
+    if no_window:
+        sys.stdout.write('Novera server: %s\n' % url)
+        sys.stdout.flush()
+        try:
+            while True:
+                threading.Event().wait(1.0)
+        except KeyboardInterrupt:
+            pass
+        return 0
+
+    def shutdown():
+        if srv is not None:
+            try:
+                srv.shutdown()
+                srv.server_close()
+            except Exception:
+                pass
+
+    if browser_only:
+        webbrowser.open(url)
+        if srv is None:
+            return 0
+        try:
+            while True:
+                threading.Event().wait(1.0)
+        except KeyboardInterrupt:
+            pass
+        shutdown()
+        return 0
+
+    try:
+        import webview
+    except Exception as exc:
+        sys.stderr.write('Novera: pywebview unavailable (%s), opening in browser\n' % exc)
+        webbrowser.open(url)
+        if srv is None:
+            return 0
+        try:
+            while True:
+                threading.Event().wait(1.0)
+        except KeyboardInterrupt:
+            pass
+        shutdown()
+        return 0
+
+    try:
+        webview.settings['ALLOW_DOWNLOADS'] = True
+        webview.settings['OPEN_EXTERNAL_LINKS_IN_BROWSER'] = True
+        rdbg = os.environ.get('NOVERA_REMOTE_DEBUG', '').strip()
+        if rdbg.isdigit():
+            webview.settings['REMOTE_DEBUGGING_PORT'] = int(rdbg)
+    except Exception:
+        pass
+
+    win_w, win_h, win_x, win_y, min_size = window_geometry()
+    start_kwargs = {}
+    if not getattr(sys, 'frozen', False):
+        dev_icon = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'icon.ico')
+        if os.path.isfile(dev_icon):
+            start_kwargs['icon'] = dev_icon
+
+    webview.create_window(
+        APP_NAME,
+        url,
+        width=win_w,
+        height=win_h,
+        x=win_x,
+        y=win_y,
+        min_size=min_size,
+        background_color='#05070F',
+        text_select=True,
+        zoomable=False,
+        confirm_close=False,
+    )
+    try:
+        webview.start(
+            gui='edgechromium',
+            debug=debug,
+            private_mode=False,
+            storage_path=storage_dir(),
+            **start_kwargs
+        )
+    except Exception as exc:
+        sys.stderr.write('Novera: native window failed (%s), falling back to browser\n' % exc)
+        webbrowser.open(url)
+        if srv is not None:
+            try:
+                while True:
+                    threading.Event().wait(1.0)
+            except KeyboardInterrupt:
+                pass
+    finally:
+        shutdown()
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

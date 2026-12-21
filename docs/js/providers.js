@@ -1,0 +1,595 @@
+/* Novera integrations: Spotify (PKCE), Yandex Music, SoundCloud, local demo */
+(function () {
+  'use strict';
+  const NP = (window.NP = window.NP || {});
+  const S = NP.store;
+  const utils = NP.utils;
+
+  const SPOTIFY_SCOPES = 'user-read-private user-read-email playlist-read-private playlist-read-collaborative user-library-read streaming user-read-playback-state user-modify-playback-state';
+  const SPOTIFY_TOKEN = 'https://accounts.spotify.com/api/token';
+  const YANDEX_AUTHORIZE = 'https://oauth.yandex.ru/authorize';
+  const YANDEX_TOKEN = 'https://oauth.yandex.ru/token';
+  /* Client ID приложения «Для авторизации пользователей» с oauth.yandex.ru.
+     Это не секрет: Client Secret не нужен, вход идёт по PKCE. Можно переопределить в карточке интеграции. */
+  const YANDEX_DEFAULT_CLIENT_ID = '';
+
+  function b64url(bytes) {
+    let s = '';
+    bytes.forEach((b) => { s += String.fromCharCode(b); });
+    return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+  function randomString(len) {
+    const arr = new Uint8Array(len);
+    crypto.getRandomValues(arr);
+    return b64url(arr);
+  }
+  async function pkceChallenge(verifier) {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+    return b64url(new Uint8Array(digest));
+  }
+  async function request(url, opts = {}) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), opts.timeout || 14000);
+    try {
+      const res = await fetch(url, Object.assign({}, opts, { signal: ctrl.signal }));
+      if (!res.ok) {
+        let detail = '';
+        try { detail = (await res.text()).slice(0, 180); } catch (e) {}
+        throw new Error('HTTP ' + res.status + (detail ? ' — ' + detail : ''));
+      }
+      const ct = res.headers.get('content-type') || '';
+      if (ct.includes('json')) return await res.json();
+      return await res.text();
+    } finally { clearTimeout(timer); }
+  }
+
+  const provider = {
+    cfg: {},
+    state: {},
+    redirectUri() {
+      if (location.protocol === 'file:') return 'file:///… (нужен http-адрес; в приложении Novera адрес стабильный)';
+      const path = location.pathname.replace(/index\.html?$/i, '');
+      return location.origin + path;
+    },
+    init() {
+      ['demo', 'spotify', 'yandex', 'soundcloud'].forEach((id) => {
+        this.cfg[id] = S.get('provider.' + id, null) || {};
+        const imported = S.get('provider.' + id + '.imported', null);
+        const connected = id === 'demo' || !!(this.cfg[id] && (this.cfg[id].token || this.cfg[id].accessToken || (id === 'soundcloud' && this.cfg[id].clientId)));
+        this.state[id] = { connected, live: false, user: (imported && imported.user) || null, error: null, imported, lastSync: S.get('provider.' + id + '.synced', 0) };
+      });
+      NP.liveTracks = [];
+      ['spotify', 'yandex', 'soundcloud'].forEach((id) => {
+        const st = this.state[id];
+        if (st.imported && st.imported.tracks) NP.liveTracks.push(...st.imported.tracks);
+      });
+      if (this.cfg.spotify && this.cfg.spotify.refreshToken) {
+        this.refreshSpotify().then(() => this.sync('spotify')).catch(() => {});
+      }
+      this.detectShell();
+    },
+    localProxy(url) { return '__novera/proxy?url=' + encodeURIComponent(url); },
+    /* Настольное приложение (launcher.py) поднимает локальный сервер на 127.0.0.1:47317
+       с same-origin прокси для музыкальных API — в exe CORS-прокси настраивать не нужно. */
+    detectShell() {
+      try {
+        if (!/^(127\.0\.0\.1|localhost)$/i.test(location.hostname)) return;
+        const port = location.port || (location.protocol === 'https:' ? '443' : '80');
+        if (port !== '47317' && !S.get('shell.local', false)) return;
+        fetch('__novera/ping', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((d) => {
+          if (d && d.app === 'Novera') {
+            this.localShell = true;
+            S.set('shell.local', true);
+            if (NP.bus) NP.bus.emit('providers');
+          }
+        }).catch(() => {});
+      } catch (e) {}
+    },
+    meta(id) { return NP.PROVIDERS_META[id]; },
+    status(id) {
+      const st = this.state[id] || {};
+      const meta = this.meta(id) || {};
+      if (id === 'demo') return { connected: true, live: true, label: 'Встроено', detail: '8 треков · офлайн' };
+      if (st.error) return { connected: !!st.connected, live: false, label: 'Ошибка', detail: st.error, error: true };
+      if (st.connected) return { connected: true, live: st.live, label: st.user ? (st.user.name || st.user.login) : 'Подключено', detail: st.live ? 'Синхронизировано' : 'Готово к синхронизации' };
+      return { connected: false, live: false, label: 'Не подключено', detail: meta.tag || '' };
+    },
+    save(id, cfg) {
+      this.cfg[id] = Object.assign({}, this.cfg[id], cfg);
+      S.set('provider.' + id, this.cfg[id]);
+    },
+    disconnect(id) {
+      if (id === 'demo') return;
+      const prev = this.cfg[id] || {};
+      const keep = {};
+      if (id === 'yandex') {
+        if (prev.clientId) keep.clientId = prev.clientId;
+        if (prev.proxy) keep.proxy = prev.proxy;
+      }
+      if (id === 'spotify' && prev.clientId) keep.clientId = prev.clientId;
+      this.cfg[id] = keep;
+      this.state[id] = { connected: false, live: false, user: null, error: null, imported: null, lastSync: 0 };
+      if (Object.keys(keep).length) S.set('provider.' + id, keep); else S.del('provider.' + id);
+      S.del('provider.' + id + '.imported');
+      S.del('provider.' + id + '.synced');
+      if (id === 'yandex') S.del('yandex.pkce');
+      NP.liveTracks = NP.liveTracks.filter((t) => t.provider !== id);
+      NP.bus.emit('providers');
+      NP.toast('Сервис отключён', { type: 'info', sub: this.meta(id).name });
+    },
+    setImported(id, imported) {
+      this.state[id].imported = imported;
+      this.state[id].connected = true;
+      this.state[id].user = imported.user || this.state[id].user;
+      this.state[id].error = null;
+      S.set('provider.' + id + '.imported', imported);
+      S.set('provider.' + id + '.synced', Date.now());
+      NP.liveTracks = NP.liveTracks.filter((t) => t.provider !== id);
+      if (imported.tracks) NP.liveTracks.push(...imported.tracks);
+      NP.bus.emit('providers');
+    },
+
+    /* -------------------------------------------------------------- Spotify */
+    spotifyApi(path, opts = {}) {
+      const cfg = this.cfg.spotify || {};
+      const token = cfg.accessToken || cfg.token;
+      return request('https://api.spotify.com/v1' + path, Object.assign({}, opts, {
+        headers: Object.assign({ Authorization: 'Bearer ' + token }, opts.headers || {}),
+      }));
+    },
+    async refreshSpotify() {
+      const cfg = this.cfg.spotify || {};
+      if (!cfg.refreshToken) throw new Error('Нет refresh token');
+      const body = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: cfg.refreshToken, client_id: cfg.clientId });
+      const data = await request(SPOTIFY_TOKEN, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() });
+      this.save('spotify', { accessToken: data.access_token, expiresAt: Date.now() + (data.expires_in || 3600) * 1000, refreshToken: data.refresh_token || cfg.refreshToken });
+      return data;
+    },
+    async spotifyEnsure() {
+      const cfg = this.cfg.spotify || {};
+      if (cfg.expiresAt && Date.now() > cfg.expiresAt - 90000 && cfg.refreshToken) await this.refreshSpotify();
+    },
+    async spotifyLogin() {
+      const cfg = this.cfg.spotify || {};
+      if (!cfg.clientId) throw new Error('Сначала укажите Client ID');
+      if (location.protocol === 'file:') throw new Error('OAuth не работает с file:// — откройте приложение через локальный сервер или exe');
+      const verifier = randomString(64);
+      const challenge = await pkceChallenge(verifier);
+      const state = randomString(16);
+      S.set('spotify.pkce', { verifier, state, ts: Date.now() });
+      const params = new URLSearchParams({
+        client_id: cfg.clientId, response_type: 'code', redirect_uri: this.redirectUri(),
+        code_challenge_method: 'S256', code_challenge: challenge, state,
+        scope: SPOTIFY_SCOPES, show_dialog: 'false',
+      });
+      location.href = 'https://accounts.spotify.com/authorize?' + params.toString();
+    },
+    async spotifyCallback() {
+      const q = new URLSearchParams(location.search);
+      const code = q.get('code');
+      const oauthError = q.get('error');
+      const back = () => { try { history.replaceState({}, document.title, location.pathname + '#/integrations'); } catch (e) {} };
+      if (oauthError) {
+        S.del('spotify.pkce'); back();
+        NP.toast('Вход в Spotify отменён', { type: 'info', sub: q.get('error_description') || oauthError });
+        return false;
+      }
+      if (!code) return false;
+      const saved = S.get('spotify.pkce', null);
+      if (!saved || q.get('state') !== saved.state) { S.del('spotify.pkce'); back(); NP.toast('OAuth: неверный state', { type: 'error' }); return false; }
+      try {
+        const cfg = this.cfg.spotify || {};
+        const body = new URLSearchParams({
+          grant_type: 'authorization_code', code, redirect_uri: this.redirectUri(),
+          client_id: cfg.clientId || saved.clientId || '', code_verifier: saved.verifier,
+        });
+        const data = await request(SPOTIFY_TOKEN, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() });
+        this.save('spotify', {
+          accessToken: data.access_token, refreshToken: data.refresh_token,
+          expiresAt: Date.now() + (data.expires_in || 3600) * 1000, connected: true,
+        });
+        S.del('spotify.pkce');
+        back();
+        NP.toast('Spotify подключён', { type: 'success' });
+        await this.sync('spotify');
+        return true;
+      } catch (e) {
+        S.del('spotify.pkce'); back();
+        NP.toast('Не удалось войти в Spotify', { type: 'error', sub: e.message });
+        return false;
+      }
+    },
+    async spotifyVerify() {
+      const me = await this.spotifyApi('/me');
+      this.state.spotify.connected = true;
+      this.state.spotify.user = { name: me.display_name || me.id, id: me.id, avatar: me.images && me.images[0] && me.images[0].url };
+      NP.bus.emit('providers');
+      return me;
+    },
+    mapSpotifyTrack(t) {
+      if (!t || t.is_local) return null;
+      const images = (t.album && t.album.images) || [];
+      return {
+        id: 'spotify:' + t.id, provider: 'spotify', providerId: t.id,
+        title: t.name, artist: (t.artists || []).map((a) => a.name).join(', ') || 'Spotify',
+        album: (t.album && t.album.name) || '', cover: (images[0] && images[0].url) || 'assets/logo.svg',
+        duration: (t.duration_ms || 0) / 1000, src: t.preview_url || null,
+        externalUrl: (t.external_urls && t.external_urls.spotify) || null,
+        year: t.album && t.album.release_date ? parseInt(t.album.release_date.slice(0, 4), 10) : null,
+        colors: ['#1DB954', '#0b6b35'], playable: !!t.preview_url,
+      };
+    },
+    async spotifySearch(q) {
+      await this.spotifyEnsure();
+      const data = await this.spotifyApi('/search?type=track&limit=24&q=' + encodeURIComponent(q));
+      return ((data.tracks && data.tracks.items) || []).map((t) => this.mapSpotifyTrack(t)).filter(Boolean);
+    },
+    async syncSpotify() {
+      try {
+        await this.spotifyEnsure();
+        const me = await this.spotifyVerify();
+        const imported = { user: { name: me.display_name || me.id, id: me.id, avatar: me.images && me.images[0] && me.images[0].url }, tracks: [], playlists: [] };
+        const seen = new Set();
+        const add = (t) => { if (t && !seen.has(t.id)) { seen.add(t.id); imported.tracks.push(t); } };
+        try {
+          const liked = await this.spotifyApi('/me/tracks?limit=50');
+          (liked.items || []).forEach((i) => add(this.mapSpotifyTrack(i.track)));
+        } catch (e) { console.warn('spotify liked', e); }
+        let pls = [];
+        try { pls = (await this.spotifyApi('/me/playlists?limit=50')).items || []; } catch (e) { console.warn('spotify playlists', e); }
+        for (const pl of pls.slice(0, 8)) {
+          try {
+            const full = await this.spotifyApi('/playlists/' + pl.id + '/tracks?limit=100');
+            const tracks = (full.items || []).map((i) => i.track).filter(Boolean).map((t) => this.mapSpotifyTrack(t)).filter(Boolean);
+            tracks.forEach(add);
+            imported.playlists.push({
+              id: 'spotify:pl:' + pl.id, provider: 'spotify', title: pl.name,
+              description: pl.description || '', trackIds: tracks.map((t) => t.id),
+              colors: ['#1DB954', '#0b3d22'], externalUrl: pl.external_urls && pl.external_urls.spotify,
+              cover: (pl.images && pl.images[0] && pl.images[0].url) || null,
+            });
+          } catch (e) { console.warn('spotify playlist', pl.name, e); }
+        }
+        imported.live = true;
+        this.setImported('spotify', imported);
+        this.state.spotify.live = true;
+        this.state.spotify.connected = true;
+        NP.bus.emit('providers');
+        return imported;
+      } catch (e) {
+        this.state.spotify.error = e.message;
+        this.state.spotify.connected = !!this.cfg.spotify.accessToken;
+        NP.bus.emit('providers');
+        throw e;
+      }
+    },
+
+    /* -------------------------------------------------------------- Yandex */
+    yandexClientId() {
+      const cfg = this.cfg.yandex || {};
+      return String(cfg.clientId || YANDEX_DEFAULT_CLIENT_ID || '').trim();
+    },
+    yandexUrl(path) {
+      const base = 'https://api.music.yandex.net' + path;
+      const cfg = this.cfg.yandex || {};
+      const p = (cfg.proxy || '').trim();
+      if (p) {
+        if (p.includes('{url}')) return p.replace('{url}', encodeURIComponent(base));
+        if (p.includes('?')) return p + (p.endsWith('=') ? '' : '=') + encodeURIComponent(base);
+        return p.replace(/\/$/, '') + '/' + encodeURIComponent(base);
+      }
+      if (this.localShell) return this.localProxy(base);
+      return base;
+    },
+    async yandexEnsure() {
+      const cfg = this.cfg.yandex || {};
+      if (!cfg.token) throw new Error('Войдите через Яндекс или укажите OAuth-токен');
+      if (!cfg.expiresAt) return;
+      if (cfg.refreshToken && Date.now() > cfg.expiresAt - 120000) {
+        try { await this.refreshYandex(); } catch (e) {
+          if (Date.now() >= cfg.expiresAt) throw new Error('Сессия Яндекса истекла — войдите через Яндекс заново');
+        }
+      } else if (Date.now() >= cfg.expiresAt) {
+        throw new Error('Сессия Яндекса истекла — войдите через Яндекс заново');
+      }
+    },
+    async refreshYandex() {
+      const cfg = this.cfg.yandex || {};
+      if (!cfg.refreshToken) throw new Error('Нет refresh token');
+      const body = new URLSearchParams({
+        grant_type: 'refresh_token', refresh_token: cfg.refreshToken,
+        client_id: cfg.clientId || YANDEX_DEFAULT_CLIENT_ID || '',
+      });
+      const data = await request(YANDEX_TOKEN, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() });
+      if (!data || !data.access_token) throw new Error((data && data.error_description) || 'Не удалось обновить токен');
+      this.save('yandex', {
+        token: data.access_token, refreshToken: data.refresh_token || cfg.refreshToken,
+        expiresAt: data.expires_in ? Date.now() + data.expires_in * 1000 : 0,
+      });
+      return data;
+    },
+    async yandexAuthUrl() {
+      const cfg = this.cfg.yandex || {};
+      const clientId = this.yandexClientId();
+      if (!clientId) throw new Error('Сначала укажите Client ID приложения Яндекс OAuth');
+      if (location.protocol === 'file:') throw new Error('OAuth не работает с file:// — откройте приложение через локальный сервер, exe или сайт');
+      const verifier = randomString(64);
+      const challenge = await pkceChallenge(verifier);
+      const state = randomString(16);
+      const redirect = this.redirectUri();
+      S.set('yandex.pkce', { verifier, state, ts: Date.now(), clientId, redirect });
+      const params = new URLSearchParams({
+        response_type: 'code', client_id: clientId, redirect_uri: redirect,
+        state, code_challenge: challenge, code_challenge_method: 'S256',
+      });
+      return YANDEX_AUTHORIZE + '?' + params.toString();
+    },
+    async yandexLogin() {
+      const url = await this.yandexAuthUrl();
+      location.href = url;
+    },
+    async yandexCallback() {
+      const q = new URLSearchParams(location.search);
+      const code = q.get('code');
+      const oauthError = q.get('error');
+      const saved = S.get('yandex.pkce', null);
+      const back = () => { try { history.replaceState({}, document.title, location.pathname + '#/integrations'); } catch (e) {} };
+      if (oauthError) {
+        S.del('yandex.pkce'); back();
+        NP.toast('Вход через Яндекс отменён', { type: 'info', sub: q.get('error_description') || oauthError });
+        return false;
+      }
+      if (!code) return false;
+      if (!saved || q.get('state') !== saved.state || (saved.ts && Date.now() - saved.ts > 15 * 60 * 1000)) {
+        S.del('yandex.pkce'); back();
+        NP.toast('OAuth: неверный state', { type: 'error', sub: 'Попробуйте войти через Яндекс ещё раз' });
+        return false;
+      }
+      try {
+        const cfg = this.cfg.yandex || {};
+        const clientId = saved.clientId || cfg.clientId || YANDEX_DEFAULT_CLIENT_ID;
+        const body = new URLSearchParams({
+          grant_type: 'authorization_code', code, client_id: clientId, code_verifier: saved.verifier,
+        });
+        const data = await request(YANDEX_TOKEN, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() });
+        if (!data || !data.access_token) throw new Error((data && data.error_description) || 'Яндекс не вернул токен');
+        S.del('yandex.pkce');
+        this.save('yandex', {
+          clientId, token: data.access_token, refreshToken: data.refresh_token || '',
+          expiresAt: data.expires_in ? Date.now() + data.expires_in * 1000 : 0,
+          oauth: true, connected: true,
+        });
+        this.state.yandex.connected = true;
+        this.state.yandex.error = null;
+        this.state.yandex.user = { name: 'Яндекс ID' };
+        back();
+        NP.toast('Вход выполнен', { type: 'success', sub: 'Синхронизируем Яндекс Музыку…' });
+        try {
+          await this.syncYandex();
+          NP.toast('Яндекс Музыка подключена', { type: 'success', sub: 'Плейлисты и треки импортированы' });
+        } catch (syncErr) {
+          NP.toast('Вход выполнен, но синхронизация не удалась', { type: 'info', sub: String((syncErr && syncErr.message) || syncErr) });
+        }
+        return true;
+      } catch (e) {
+        S.del('yandex.pkce'); back();
+        this.state.yandex.error = e.message;
+        NP.toast('Не удалось войти через Яндекс', { type: 'error', sub: String((e && e.message) || e) });
+        return false;
+      }
+    },
+    async oauthCallback() {
+      const q = new URLSearchParams(location.search);
+      if (!q.get('code') && !q.get('error')) return false;
+      const state = q.get('state') || '';
+      const ya = S.get('yandex.pkce', null);
+      const sp = S.get('spotify.pkce', null);
+      if (ya && state && state === ya.state) return this.yandexCallback();
+      if (sp && state && state === sp.state) return this.spotifyCallback();
+      if (ya && !sp) return this.yandexCallback();
+      if (sp && !ya) return this.spotifyCallback();
+      try { history.replaceState({}, document.title, location.pathname + '#/integrations'); } catch (e) {}
+      NP.toast('Не удалось завершить вход', { type: 'error', sub: q.get('error_description') || 'Сессия входа истекла — попробуйте ещё раз' });
+      return false;
+    },
+    async yandexApi(path) {
+      await this.yandexEnsure();
+      const cfg = this.cfg.yandex || {};
+      try {
+        return await request(this.yandexUrl(path), { headers: { Authorization: 'OAuth ' + cfg.token, 'Accept-Language': 'ru' } });
+      } catch (e) {
+        const msg = String((e && e.message) || e);
+        if (/Failed to fetch|NetworkError|Load failed|Network request failed/i.test(msg)) {
+          throw new Error('Яндекс API недоступен из браузера (CORS). Укажите CORS-прокси в карточке интеграции.');
+        }
+        throw e;
+      }
+    },
+    mapYandexTrack(t) {
+      if (!t) return null;
+      const artists = (t.artists || []).map((a) => a.name).filter(Boolean).join(', ');
+      const albums = t.albums || [];
+      let cover = 'assets/logo.svg';
+      if (t.coverUri) cover = 'https://' + t.coverUri.replace('%%', '400x400');
+      else if (albums[0] && albums[0].coverUri) cover = 'https://' + albums[0].coverUri.replace('%%', '400x400');
+      return {
+        id: 'yandex:' + t.id, provider: 'yandex', providerId: String(t.id),
+        title: t.title || 'Без названия', artist: artists || 'Яндекс Музыка',
+        album: (albums[0] && albums[0].title) || '', cover,
+        duration: (t.durationMs || 0) / 1000, src: null,
+        externalUrl: t.id ? 'https://music.yandex.ru/album/' + ((albums[0] && albums[0].id) || '') + '/track/' + t.id : null,
+        year: t.year || null, colors: ['#FFCC00', '#8a6d00'], playable: false,
+      };
+    },
+    async yandexVerify() {
+      const data = await this.yandexApi('/account/status');
+      const acc = (data.result && data.result.account) || {};
+      this.state.yandex.connected = true;
+      this.state.yandex.user = { name: acc.displayName || acc.login || 'Аккаунт', login: acc.login, id: acc.uid, avatar: acc.avatarUrl };
+      NP.bus.emit('providers');
+      return { data, acc };
+    },
+    async yandexSearch(q) {
+      const data = await this.yandexApi('/search?text=' + encodeURIComponent(q) + '&type=all&page=0&nocorrect=false');
+      const raw = data.result && data.result.tracks;
+      const list = (raw && (raw.results || raw)) || [];
+      return (Array.isArray(list) ? list : []).map((t) => this.mapYandexTrack(t)).filter(Boolean);
+    },
+    async syncYandex() {
+      try {
+        const { acc } = await this.yandexVerify();
+        const uid = acc.uid;
+        if (!uid) throw new Error('Не удалось определить uid аккаунта');
+        const imported = { user: this.state.yandex.user, tracks: [], playlists: [] };
+        const seen = new Set();
+        const add = (t) => { if (t && !seen.has(t.id)) { seen.add(t.id); imported.tracks.push(t); } };
+        let pls = [];
+        try { pls = (await this.yandexApi('/users/' + uid + '/playlists/list')).result || []; } catch (e) { console.warn(e); }
+        for (const p of pls.slice(0, 8)) {
+          try {
+            const full = await this.yandexApi('/users/' + uid + '/playlists/' + p.kind + '?rich=false');
+            const list = ((full.result && full.result.tracks) || []).map((x) => x.track || x).map((t) => this.mapYandexTrack(t)).filter(Boolean);
+            list.forEach(add);
+            imported.playlists.push({
+              id: 'yandex:pl:' + p.kind, provider: 'yandex', title: p.title || 'Плейлист',
+              description: p.description || '', trackIds: list.map((t) => t.id),
+              colors: ['#FFCC00', '#6b5300'], cover: p.cover && p.cover.uri ? 'https://' + p.cover.uri.replace('%%', '400x400') : null,
+              externalUrl: 'https://music.yandex.ru/users/' + (acc.login || uid) + '/playlists/' + p.kind,
+            });
+          } catch (e) { console.warn('yandex playlist', e); }
+        }
+        imported.live = true;
+        this.setImported('yandex', imported);
+        this.state.yandex.live = true;
+        NP.bus.emit('providers');
+        return imported;
+      } catch (e) {
+        this.state.yandex.error = e.message;
+        this.state.yandex.connected = !!this.cfg.yandex.token;
+        NP.bus.emit('providers');
+        throw e;
+      }
+    },
+
+    /* -------------------------------------------------------------- SoundCloud */
+    soundcloudUrl(path) {
+      const base = 'https://api-v2.soundcloud.com' + path;
+      const cfg = this.cfg.soundcloud || {};
+      const p = (cfg.proxy || '').trim();
+      if (p) {
+        if (p.includes('{url}')) return p.replace('{url}', encodeURIComponent(base));
+        if (p.includes('?')) return p + (p.endsWith('=') ? '' : '=') + encodeURIComponent(base);
+        return p.replace(/\/$/, '') + '/' + encodeURIComponent(base);
+      }
+      if (this.localShell) return this.localProxy(base);
+      return base;
+    },
+    async soundcloudApi(path, withClient = true) {
+      const cfg = this.cfg.soundcloud || {};
+      if (!cfg.clientId) throw new Error('Укажите client_id');
+      let url = this.soundcloudUrl(path);
+      if (withClient) url += (url.includes('?') ? '&' : '?') + 'client_id=' + encodeURIComponent(cfg.clientId);
+      return request(url);
+    },
+    mapSoundcloudTrack(t) {
+      if (!t) return null;
+      const art = (t.artwork_url || (t.user && t.user.avatar_url) || '').replace('-large', '-t500x500');
+      return {
+        id: 'soundcloud:' + t.id, provider: 'soundcloud', providerId: String(t.id),
+        title: t.title || 'Без названия', artist: (t.user && t.user.username) || 'SoundCloud',
+        album: '', cover: art || 'assets/logo.svg',
+        duration: (t.duration || 0) / 1000, src: null,
+        externalUrl: t.permalink_url || null,
+        colors: ['#FF5500', '#ff8a50'], playable: t.streamable !== false && t.access !== 'blocked',
+        _transcodings: t.media && t.media.transcodings,
+        _user: t.user, _likes: t.likes_count, _genre: t.genre,
+      };
+    },
+    async soundcloudVerify() {
+      const data = await this.soundcloudApi('/search/tracks?q=chill&limit=1&linked_partitioning=0');
+      this.state.soundcloud.connected = true;
+      this.state.soundcloud.user = { name: 'SoundCloud' };
+      NP.bus.emit('providers');
+      return data;
+    },
+    async soundcloudSearch(q) {
+      const data = await this.soundcloudApi('/search/tracks?q=' + encodeURIComponent(q) + '&limit=24&linked_partitioning=0');
+      return (data.collection || []).map((t) => this.mapSoundcloudTrack(t)).filter(Boolean);
+    },
+    async syncSoundcloud() {
+      try {
+        await this.soundcloudVerify();
+        const imported = { user: { name: 'SoundCloud' }, tracks: [], playlists: [] };
+        try {
+          const data = await this.soundcloudApi('/search/tracks?q=chill&limit=24&linked_partitioning=0');
+          imported.tracks = (data.collection || []).map((t) => this.mapSoundcloudTrack(t)).filter(Boolean);
+        } catch (e) { console.warn(e); }
+        imported.live = true;
+        this.setImported('soundcloud', imported);
+        this.state.soundcloud.live = true;
+        NP.bus.emit('providers');
+        return imported;
+      } catch (e) {
+        this.state.soundcloud.error = e.message;
+        NP.bus.emit('providers');
+        throw e;
+      }
+    },
+
+    async resolveStream(track) {
+      if (!track) return null;
+      if (track.provider !== 'soundcloud') return null;
+      if (track._streamUrl) return track._streamUrl;
+      if (!track._transcodings || !track._transcodings.length) return null;
+      const tr = track._transcodings.find((x) => x.format && x.format.protocol === 'progressive') || track._transcodings[0];
+      if (!tr || !tr.url) return null;
+      const url = tr.url + (tr.url.includes('?') ? '&' : '?') + 'client_id=' + encodeURIComponent((this.cfg.soundcloud || {}).clientId || '');
+      const data = await request(url);
+      if (data && data.url) {
+        track._streamUrl = data.url;
+        track.src = data.url;
+        return data.url;
+      }
+      return null;
+    },
+    openExternal(track) {
+      if (!track || !track.externalUrl) { NP.toast('Внешняя ссылка недоступна', { type: 'info' }); return; }
+      try { window.open(track.externalUrl, '_blank'); } catch (e) { location.href = track.externalUrl; }
+    },
+    canPlay(track) {
+      if (!track) return false;
+      if (track.provider === 'demo' || track.provider === 'local') return !!track.src;
+      if (track.provider === 'spotify') return !!track.src;
+      if (track.provider === 'soundcloud') return !!(track._streamUrl || (track._transcodings && track._transcodings.length));
+      return false;
+    },
+
+    /* -------------------------------------------------------------- search */
+    async search(q, ids) {
+      const query = q.trim().toLowerCase();
+      const out = { demo: [], spotify: [], yandex: [], soundcloud: [] };
+      if (NP.TRACKS) {
+        out.demo = NP.TRACKS.filter((t) => (t.title + ' ' + t.artist + ' ' + t.album + ' ' + t.genre).toLowerCase().includes(query));
+      }
+      const jobs = [];
+      const want = ids || ['spotify', 'yandex', 'soundcloud'];
+      if (want.includes('spotify') && this.state.spotify.connected && this.cfg.spotify.accessToken) jobs.push(this.spotifySearch(q).then((r) => { out.spotify = r; }).catch((e) => { out.spotifyError = e.message; }));
+      if (want.includes('yandex') && this.state.yandex.connected && this.cfg.yandex.token) jobs.push(this.yandexSearch(q).then((r) => { out.yandex = r; }).catch((e) => { out.yandexError = e.message; }));
+      if (want.includes('soundcloud') && this.state.soundcloud.connected && this.cfg.soundcloud.clientId) jobs.push(this.soundcloudSearch(q).then((r) => { out.soundcloud = r; }).catch((e) => { out.soundcloudError = e.message; }));
+      await Promise.allSettled(jobs);
+      return out;
+    },
+    sync(id) {
+      if (id === 'spotify') return this.syncSpotify();
+      if (id === 'yandex') return this.syncYandex();
+      if (id === 'soundcloud') return this.syncSoundcloud();
+      return Promise.resolve(null);
+    },
+    playlists(id) {
+      const st = this.state[id];
+      return (st && st.imported && st.imported.playlists) || [];
+    },
+  };
+
+  NP.providers = provider;
+})();
