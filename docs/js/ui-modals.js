@@ -145,7 +145,7 @@
   /* ================================================================ THEME STUDIO */
   ui.themeStudioHTML = function () {
     const st = NP.player.state;
-    const mode = st.visualizer || 'bars';
+    const mode = st.visualizer || NP.visualizer.DEFAULT_MODE;
     return `<div class="studio">
       <div class="studio-block">
         <div class="studio-label"><span>Тема оформления</span><small>Нажмите на карточку — тема применится мгновенно</small></div>
@@ -168,16 +168,16 @@
         </div>
         <div class="studio-block">
           <div class="studio-label"><span>Атмосфера</span><small>Фон и анимации</small></div>
-          <label class="toggle-row"><span><b>Живой фон</b><small>Анимированные сцены для каждой темы</small></span><button class="switch ${st.bgAnim ? 'on' : ''}" data-studio-toggle="bgAnim" role="switch" aria-checked="${st.bgAnim}" type="button"><i></i></button></label>
-          <label class="toggle-row"><span><b>Меньше движения</b><small>Отключить параллакс, пульсации и плавные сдвиги</small></span><button class="switch ${st.reduceMotion ? 'on' : ''}" data-studio-toggle="reduceMotion" role="switch" aria-checked="${st.reduceMotion}" type="button"><i></i></button></label>
-          <div class="studio-note">${icon('sparkles')}<span>Тема также переключается кнопкой-пилюлей в верхней панели или командой в палитре <kbd>Ctrl K</kbd>.</span></div>
+          <label class="toggle-row"><span><b>Фоновая анимация</b><small>Лёгкое движение на фоне</small></span><button class="switch ${st.bgAnim ? 'on' : ''}" data-studio-toggle="bgAnim" role="switch" aria-checked="${st.bgAnim}" type="button"><i></i></button></label>
+          <label class="toggle-row"><span><b>Меньше движения</b><small>Отключить плавные переходы и анимации</small></span><button class="switch ${st.reduceMotion ? 'on' : ''}" data-studio-toggle="reduceMotion" role="switch" aria-checked="${st.reduceMotion}" type="button"><i></i></button></label>
+          <div class="studio-note">${icon('sparkles')}<span>Тема также переключается кнопкой в верхней панели или командой в палитре <kbd>Ctrl K</kbd>.</span></div>
         </div>
       </div>
     </div>`;
   };
   ui.openThemeStudio = function () {
     const m = NP.modal({
-      eyebrow: 'Внешний вид', title: 'Студия тем', subtitle: 'Восемь анимированных миров — у каждого свой характер, палитра и живой фон.',
+      eyebrow: 'Внешний вид', title: 'Студия тем', subtitle: 'Восемь спокойных палитр и светлая тема — переключаются мгновенно.',
       size: 'lg', className: 'studio-modal', body: this.themeStudioHTML(),
     });
     const wrap = m.wrap;
@@ -234,11 +234,11 @@
           <div class="set-ctrl"><button class="btn sm glass" data-action="open-theme-studio" type="button">${icon('palette')}Студия тем</button></div>
         </div>
         <div class="set-row">
-          <div class="set-info"><b>Живой фон</b><small>Анимированные сцены на фоне приложения</small></div>
+          <div class="set-info"><b>Фоновая анимация</b><small>Лёгкое движение на фоне</small></div>
           <button class="switch ${st.bgAnim ? 'on' : ''}" data-setting-toggle="bgAnim" data-action="toggle-bg-anim" role="switch" aria-checked="${st.bgAnim}" type="button"><i></i></button>
         </div>
         <div class="set-row">
-          <div class="set-info"><b>Меньше движения</b><small>Спокойные переходы без параллакса</small></div>
+          <div class="set-info"><b>Меньше движения</b><small>Спокойные переходы без анимаций</small></div>
           <button class="switch ${st.reduceMotion ? 'on' : ''}" data-setting-toggle="reduceMotion" data-action="toggle-reduce-motion" role="switch" aria-checked="${st.reduceMotion}" type="button"><i></i></button>
         </div>
       </section>
@@ -262,7 +262,7 @@
           <input type="file" id="set-import-file" accept="application/json,.json" hidden>
         </div>
       </section>
-      <p class="set-about">Novera 1.0 · sound in motion · демо-каталог и интеграции работают офлайн и онлайн</p>
+      <p class="set-about">Novera 1.0 · демо-каталог и интеграции работают офлайн и онлайн · <a href="https://qpepmep.github.io/Novera/site/" target="_blank" rel="noopener">О Novera на сайте</a></p>
     </div>`;
     const m = NP.modal({ eyebrow: 'Настройки', title: 'Настройки Novera', size: 'md', className: 'settings-modal', body });
     const wrap = m.wrap;
@@ -383,7 +383,7 @@
     const events = hist.slice(0, 6);
     const listTracks = st.liked.length;
     const plCount = st.userPlaylists.length;
-    const connected = ['spotify', 'yandex', 'soundcloud'].filter((id) => NP.providers.state[id] && NP.providers.state[id].connected).length;
+    const connected = ['spotify', 'yandex', 'soundcloud', 'vk'].filter((id) => NP.providers.state[id] && NP.providers.state[id].connected).length;
     const localN = (NP.localTracks || []).length;
     const ach = [
       { id: 'first', icon: 'play', title: 'Первый звук', desc: 'Запустить любой трек', done: hist.length > 0 },
@@ -551,6 +551,7 @@
     if (id === 'spotify') return P.syncSpotify();
     if (id === 'yandex') return P.syncYandex();
     if (id === 'soundcloud') return P.syncSoundcloud();
+    if (id === 'vk') return P.syncVk();
     return null;
   }
   function readProviderCard(id, btn) {
@@ -573,6 +574,7 @@
   }
   async function doProviderSync(id, btn, cfg) {
     const P = NP.providers, meta = NP.PROVIDERS_META[id] || {};
+    if (id === 'vk' && cfg) cfg = Object.assign({}, cfg, { token: P.parseVkToken(cfg.token) });
     if (cfg && Object.keys(cfg).length) P.save(id, cfg);
     if (id === 'soundcloud') P.state.soundcloud.connected = true;
     setBtnLoading(btn, true, 'Синхронизация…');
@@ -605,6 +607,10 @@
     }
     if (id === 'yandex' && !cfg.token) { NP.toast('Укажите OAuth-токен Яндекса', { type: 'info' }); this.focusProviderField('yandex', 'token', el); return; }
     if (id === 'soundcloud' && !cfg.clientId) { NP.toast('Укажите client_id SoundCloud', { type: 'info' }); this.focusProviderField('soundcloud', 'clientId', el); return; }
+    if (id === 'vk') {
+      cfg.token = P.parseVkToken(cfg.token);
+      if (!cfg.token) { NP.toast('Укажите токен доступа VK', { type: 'info', sub: 'Токен vk1.… или ссылка с access_token' }); this.focusProviderField('vk', 'token', el); return; }
+    }
     await doProviderSync(id, el, cfg);
   });
   ui.action('yandex-login', async function (el) {
@@ -792,7 +798,7 @@
     cmds.push({ group: 'Воспроизведение', label: 'Текст песни', sub: 'Панель', icon: 'mic', type: 'act', value: 'toggle-lyrics', keywords: 'lyrics текст слова' });
     cmds.push({ group: 'Воспроизведение', label: 'Режим «Сейчас играет»', sub: 'F', icon: 'maximize', type: 'act', value: 'open-nowplaying', keywords: 'now playing полноэкранный' });
     cmds.push({ group: 'Воспроизведение', label: 'Таймер сна', sub: 'Остановить музыку по таймеру', icon: 'moon', type: 'act', value: 'open-sleep', keywords: 'sleep сон таймер' });
-    cmds.push({ group: 'Настройки', label: 'Студия тем', sub: '8 анимированных тем', icon: 'palette', type: 'act', value: 'open-theme-studio', keywords: 'темы оформление студия дизайн' });
+    cmds.push({ group: 'Настройки', label: 'Студия тем', sub: '8 спокойных тем', icon: 'palette', type: 'act', value: 'open-theme-studio', keywords: 'темы оформление студия дизайн' });
     cmds.push({ group: 'Настройки', label: 'Настройки', sub: 'Звук, данные, оформление', icon: 'settings', type: 'act', value: 'open-settings', keywords: 'settings настройки параметры' });
     cmds.push({ group: 'Настройки', label: 'Горячие клавиши', sub: 'Справка', icon: 'keyboard', type: 'act', value: 'open-shortcuts', keywords: 'shortcuts клавиши справка' });
     cmds.push({ group: 'Настройки', label: 'Профиль и статистика', sub: 'Достижения и история', icon: 'user', type: 'act', value: 'open-profile', keywords: 'profile профиль статистика достижения' });

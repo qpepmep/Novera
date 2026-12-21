@@ -512,53 +512,39 @@ def cover_static():
 
 # ---------------------------------------------------------------- LOGO + ICON
 LOGO = '''<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-<defs>
-  <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3ef0c2"/><stop offset=".5" stop-color="#38bdf8"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient>
-  <radialGradient id="lh" cx=".3" cy=".2" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".45"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>
-</defs>
-<rect width="64" height="64" rx="18" fill="url(#lg)"/>
-<rect width="64" height="64" rx="18" fill="url(#lh)"/>
-<g fill="#fff">
-  <rect x="13" y="26" width="5.6" height="12" rx="2.8"/>
-  <rect x="21.4" y="20" width="5.6" height="24" rx="2.8"/>
-  <rect x="29.8" y="12" width="5.6" height="40" rx="2.8"/>
-  <rect x="38.2" y="21" width="5.6" height="22" rx="2.8"/>
-  <rect x="46.6" y="27" width="5.6" height="10" rx="2.8"/>
-</g>
+  <rect width="64" height="64" rx="16" fill="#131418"/>
+  <rect x=".5" y=".5" width="63" height="63" rx="15.5" fill="none" stroke="#ffffff" stroke-opacity=".12"/>
+  <g fill="#f2f2f3">
+    <rect x="13.75" y="27" width="4.5" height="10" rx="2.25"/>
+    <rect x="21.75" y="21" width="4.5" height="22" rx="2.25"/>
+    <rect x="29.75" y="14" width="4.5" height="36" rx="2.25" fill="#9ad1c3"/>
+    <rect x="37.75" y="22" width="4.5" height="20" rx="2.25"/>
+    <rect x="45.75" y="28" width="4.5" height="8" rx="2.25"/>
+  </g>
 </svg>'''
 
 
 def make_icon():
-    from PIL import Image, ImageDraw, ImageFilter
-    S = 256
-    # gradient
-    import numpy as np
-    yy, xx = np.mgrid[0:S, 0:S].astype(np.float32) / (S - 1)
-    t = np.clip((xx + yy) / 2, 0, 1)
-    c0 = np.array([62, 240, 194], np.float32)
-    c1 = np.array([56, 189, 248], np.float32)
-    c2 = np.array([139, 92, 246], np.float32)
-    t1 = np.clip(t * 2, 0, 1)[..., None]
-    t2 = np.clip(t * 2 - 1, 0, 1)[..., None]
-    rgb = np.where(t[..., None] < .5, c0 * (1 - t1) + c1 * t1, c1 * (1 - t2) + c2 * t2)
-    img = Image.fromarray(rgb.astype('uint8'), 'RGB').convert('RGBA')
-    mask = Image.new('L', (S, S), 0)
-    ImageDraw.Draw(mask).rounded_rectangle([8, 8, S - 8, S - 8], radius=66, fill=255)
-    img.putalpha(mask)
-    # highlight
-    hl = Image.new('RGBA', (S, S), (0, 0, 0, 0))
-    ImageDraw.Draw(hl).ellipse([-60, -90, 200, 120], fill=(255, 255, 255, 70))
-    hl = hl.filter(ImageFilter.GaussianBlur(36))
-    img = Image.alpha_composite(img, Image.composite(hl, Image.new('RGBA', (S, S), (0, 0, 0, 0)), mask))
-    # bars
+    from PIL import Image, ImageDraw
+    S = 1024  # рисуем с запасом и уменьшаем — так края остаются чёткими
+    K = S / 64.0
+    img = Image.new('RGBA', (S, S), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    bars = [(52, 104, 22, 48), (86, 80, 22, 96), (120, 48, 22, 160), (154, 84, 22, 88), (188, 108, 22, 40)]
-    for (x, y, w, h) in bars:
-        d.rounded_rectangle([x, y, x + w, y + h], radius=11, fill=(255, 255, 255, 255))
-    # subtle shadow under bars
+    d.rounded_rectangle([0, 0, S - 1, S - 1], radius=16 * K, fill=(19, 20, 24, 255))
+    d.rounded_rectangle([0.5 * K, 0.5 * K, 63.5 * K, 63.5 * K], radius=15.5 * K, outline=(255, 255, 255, 31), width=max(1, round(K)))
+    bars = [
+        (13.75, 27, 4.5, 10, (242, 242, 243, 255)),
+        (21.75, 21, 4.5, 22, (242, 242, 243, 255)),
+        (29.75, 14, 4.5, 36, (154, 209, 195, 255)),
+        (37.75, 22, 4.5, 20, (242, 242, 243, 255)),
+        (45.75, 28, 4.5, 8, (242, 242, 243, 255)),
+    ]
+    for (x, y, w, h, col) in bars:
+        d.rounded_rectangle([x * K, y * K, (x + w) * K, (y + h) * K], radius=2.25 * K, fill=col)
+    img = img.resize((256, 256), Image.LANCZOS)
     out = os.path.join(HERE, '..', 'icon.ico')
     img.save(out, format='ICO', sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
-    img.resize((256, 256), Image.LANCZOS).save(os.path.join(APP, 'assets', 'icon.png'))
+    img.save(os.path.join(APP, 'assets', 'icon.png'))
     print('icon ->', os.path.normpath(out))
 
 

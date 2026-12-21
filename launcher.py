@@ -26,10 +26,10 @@ import webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 APP_NAME = 'Novera'
-APP_BUILD = '2026.12.22.1'  # сборка оболочки: старая запущенная версия не переиспользуется новой
+APP_BUILD = '2026.12.22.3'  # сборка оболочки: старая запущенная версия не переиспользуется новой
 DEFAULT_PORT = 47317
 PORT_TRIES = 40
-PROXY_HOSTS = {'api.music.yandex.net', 'api-v2.soundcloud.com', 'api.spotify.com'}
+PROXY_HOSTS = {'api.music.yandex.net', 'api-v2.soundcloud.com', 'api.spotify.com', 'api.vk.ru', 'api.vk.com'}
 PROXY_SUFFIXES = ('.yandex.net',)  # storage.mds.yandex.net и др. — download-info для потоков
 PROXY_MAX_BYTES = 8 * 1024 * 1024
 
@@ -211,7 +211,9 @@ class NoveraHandler(BaseHTTPRequestHandler):
             return
 
         is_media = ext in ('.mp3', '.wav', '.ogg', '.flac', '.m4a', '.mp4', '.webm')
-        cache = 'no-cache' if (ext in ('.html', '.js', '.css', '.json') or getattr(self.server, 'dev', False)) else ('public, max-age=86400' if is_media or ext in ('.svg', '.png', '.jpg', '.webp', '.woff2', '.ico') else 'no-cache')
+        # Картинки, шрифты и код всегда перепроверяем: иначе после обновления exe WebView2
+        # показывает старый логотип из кэша (одинаковый URL и max-age=86400).
+        cache = 'public, max-age=86400' if is_media else 'no-cache'
         base_headers = {
             'Accept-Ranges': 'bytes',
             'Cache-Control': cache,
@@ -496,7 +498,7 @@ def main(argv=None):
         x=win_x,
         y=win_y,
         min_size=min_size,
-        background_color='#05070F',
+        background_color='#0B0C0E',
         text_select=True,
         zoomable=False,
         confirm_close=False,

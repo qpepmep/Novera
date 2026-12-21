@@ -10,7 +10,7 @@
     shuffle: false, repeat: 'off', volume: 0.82, muted: false, speed: 1, crossfade: 0,
     liked: ['aurora-drift', 'deep-space'], userPlaylists: [], history: [],
     eq: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], eqEnabled: true,
-    theme: 'aurora', visualizer: 'bars', bgAnim: true, reduceMotion: false,
+    theme: 'aurora', visualizer: 'columns', visualizerV: 2, bgAnim: true, reduceMotion: false,
     sleep: null, queueIds: null, index: 0, context: null,
   };
 
@@ -99,6 +99,14 @@
       Object.keys(DEFAULTS).forEach((k) => {
         if (saved[k] !== undefined && k !== 'queueIds') this.state[k] = saved[k];
       });
+      /* Визуализаторы переписаны заново: старые режимы (bars/wave/orbit/rings/ribbon)
+         и старое «Выкл» из прошлой версии сбрасываем на новый режим по умолчанию. */
+      const vizOk = NP.visualizer && NP.visualizer.isMode(saved.visualizer);
+      const vizLegacy = saved.visualizerV !== 2;
+      if (!vizOk || (vizLegacy && (saved.visualizer === 'off' || saved.visualizer === 'bars' || !saved.visualizer))) {
+        this.state.visualizer = (NP.visualizer && NP.visualizer.DEFAULT_MODE) || 'columns';
+      }
+      this.state.visualizerV = 2;
       this.state.playing = false;
       this.state.queue = [];
       this.state.index = 0;
@@ -159,6 +167,8 @@
         const tr = e && e.track;
         /* Прямая ссылка Яндекс CDN могла устареть: сбрасываем её, чтобы следующий запуск получил свежую. */
         if (tr && tr.provider === 'yandex' && tr.src) { tr._streamAt = 0; tr._streamUrl = null; tr.src = null; }
+        /* У VK ссылка на поток тоже временная: помечаем и в следующий раз попробуем обновить через audio.getById. */
+        if (tr && tr.provider === 'vk' && tr.src) { tr._vkFailed = true; tr._streamAt = 0; tr._streamUrl = null; tr.src = null; }
         if (e && e.message) NP.toast('Ошибка воспроизведения', { type: 'error', sub: e.message });
       });
       NP.audio.on('volume', (d) => { this.state.volume = d.volume; this.state.muted = d.muted; this.emit('volume'); this.persist(); });
@@ -183,8 +193,8 @@
         });
         return false;
       }
-      const remote = track.provider === 'soundcloud' || track.provider === 'yandex';
-      const stale = track.provider === 'yandex' && track._streamAt && Date.now() - track._streamAt > 10 * 60 * 1000;
+      const remote = track.provider === 'soundcloud' || track.provider === 'yandex' || track.provider === 'vk';
+      const stale = (track.provider === 'yandex' || track.provider === 'vk') && track._streamAt && Date.now() - track._streamAt > 10 * 60 * 1000;
       if (remote && (!track.src || stale)) {
         if (stale) { track.src = null; track._streamUrl = null; }
         let err = null;
@@ -193,10 +203,12 @@
           this.state.playing = false;
           this.emit('state');
           if (autoplay) {
-            NP.toast(track.provider === 'yandex' ? 'Яндекс не отдал поток' : 'SoundCloud не отдал поток', {
-              type: track.provider === 'yandex' ? 'error' : 'info',
+            const titles = { yandex: 'Яндекс не отдал поток', vk: 'VK не отдал поток', soundcloud: 'SoundCloud не отдал поток' };
+            const strict = track.provider === 'yandex' || track.provider === 'vk';
+            NP.toast(titles[track.provider] || 'Сервис не отдал поток', {
+              type: strict ? 'error' : 'info',
               sub: (err && err.message) || 'Откройте трек в сервисе',
-              duration: track.provider === 'yandex' ? 7000 : undefined,
+              duration: strict ? 7000 : undefined,
               action: { label: 'Открыть', onClick: () => NP.providers.openExternal(track) },
             });
           }
@@ -210,6 +222,7 @@
         this.emit('state');
         this.pushHistory(track);
         this.persist();
+        this.prefetchNext();
         return true;
       } catch (e) {
         console.warn(e);
@@ -218,6 +231,33 @@
         this.emit('state');
         return false;
       }
+    },
+
+    /* Заранее готовим поток следующего трека (Яндекс, SoundCloud): пока играет текущий,
+       ссылка уже получена, и переключение начинается без ожидания сети. */
+    _prefetchTrack(track) {
+      if (!track || !track.id) return;
+      if (track.provider !== 'yandex' && track.provider !== 'soundcloud') return;
+      const fresh = track.src && (!track._streamAt || Date.now() - track._streamAt < 10 * 60 * 1000);
+      if (fresh) return;
+      const now = Date.now();
+      if (track._prefetchingAt && now - track._prefetchingAt < 15000) return;
+      track._prefetchingAt = now;
+      const P = NP.providers;
+      P._silent = (P._silent || 0) + 1;
+      const done = () => { P._silent = Math.max(0, (P._silent || 1) - 1); };
+      Promise.resolve().then(() => P.resolveStream(track)).then((url) => {
+        done();
+        if (!url) track._prefetchingAt = 0;
+      }).catch(() => { done(); track._prefetchingAt = 0; });
+    },
+    prefetchNext() {
+      const i = this.nextIndex(false);
+      if (i < 0) return;
+      const next = this.state.queue[i];
+      const cur = this.current();
+      if (!next || (cur && next.id === cur.id)) return;
+      this._prefetchTrack(next);
     },
 
     pushHistory(track) {
@@ -646,7 +686,7 @@
         S.set('state', {
           shuffle: st.shuffle, repeat: st.repeat, volume: st.volume, muted: st.muted, speed: st.speed,
           crossfade: st.crossfade, liked: st.liked, userPlaylists: st.userPlaylists, history: st.history.slice(0, 60),
-          eq: st.eq, eqEnabled: st.eqEnabled, theme: st.theme, visualizer: st.visualizer,
+          eq: st.eq, eqEnabled: st.eqEnabled, theme: st.theme, visualizer: st.visualizer, visualizerV: 2,
           bgAnim: st.bgAnim, reduceMotion: st.reduceMotion, queueIds: st.queue.map((t) => t.id),
           index: st.index, context: st.context,
         });

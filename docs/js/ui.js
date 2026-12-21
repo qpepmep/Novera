@@ -37,7 +37,7 @@
     const arts = (tracks || []).slice(0, 4).map((t) => t && t.cover).filter(Boolean);
     let inner;
     if (!arts.length) inner = `<span class="mosaic-empty">${icon('music')}</span>`;
-    else if (arts.length === 1) inner = `<img src="${esc(arts[0])}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg'">`;
+    else if (arts.length === 1) inner = `<img src="${esc(arts[0])}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=2'">`;
     else inner = arts.slice(0, 4).map((a) => `<img src="${esc(a)}" alt="" loading="lazy" onerror="this.onerror=null;this.remove()">`).join('');
     return `<div class="mosaic ${arts.length <= 1 ? 'single' : ''} ${cls || ''}" style="--m-c1:${c1};--m-c2:${c2}">${inner}</div>`;
   }
@@ -225,7 +225,7 @@
       if (cur) return cur;
       const user = (NP.player.state.userPlaylists || []).find((p) => p.id === id);
       if (user) return user;
-      for (const pid of ['spotify', 'yandex', 'soundcloud']) {
+      for (const pid of ['spotify', 'yandex', 'soundcloud', 'vk']) {
         const st = NP.providers.state[pid];
         const pls = (st && st.imported && st.imported.playlists) || [];
         const hit = pls.find((p) => p.id === id);
@@ -244,7 +244,7 @@
         (NP.CURATED_PLAYLISTS || []).forEach((p) => {
           items.push(`<a class="side-link" href="#/playlist/${encodeURIComponent(p.id)}" data-nav-key="playlist" data-nav-id="${esc(p.id)}"><span class="side-link-ico" style="--c1:${p.colors[0]};--c2:${p.colors[1]}">${icon('music')}</span><span class="side-link-text">${esc(p.title)}</span></a>`);
         });
-        ['spotify', 'yandex', 'soundcloud'].forEach((pid) => {
+        ['spotify', 'yandex', 'soundcloud', 'vk'].forEach((pid) => {
           (NP.providers.playlists(pid) || []).forEach((p) => {
             items.push(`<a class="side-link" href="#/playlist/${encodeURIComponent(p.id)}" data-nav-key="playlist" data-nav-id="${esc(p.id)}"><span class="side-link-ico src-${pid}">${icon('cloud')}</span><span class="side-link-text">${esc(p.title)}</span></a>`);
           });
@@ -253,7 +253,7 @@
       }
       const svc = $('#side-services');
       if (svc) {
-        svc.innerHTML = ['spotify', 'yandex', 'soundcloud'].map((id) => {
+        svc.innerHTML = ['spotify', 'yandex', 'soundcloud', 'vk'].map((id) => {
           const s = NP.providers.status(id), m = NP.PROVIDERS_META[id];
           return `<a class="side-link" href="#/integrations" data-nav-key="integrations"><span class="side-link-ico src-${id}" style="--c:${m.color}">${icon('plug')}</span><span class="side-link-text">${esc(m.short)}</span><span class="svc-dot ${s.connected ? 'on' : ''}" title="${esc(s.label)}"></span></a>`;
         }).join('');
@@ -378,10 +378,10 @@
       document.documentElement.dataset.theme = theme.id;
       document.documentElement.style.colorScheme = theme.mode === 'light' ? 'light' : 'dark';
       const nameEl = $('#theme-pill-name'); if (nameEl) nameEl.textContent = theme.name;
-      const dot = $('#theme-pill-dot'); if (dot) dot.style.background = `linear-gradient(135deg, ${theme.colors[0]}, ${theme.colors[1]})`;
+      const dot = $('#theme-pill-dot'); if (dot) dot.style.background = theme.colors[0];
       let meta = document.querySelector('meta[name="theme-color"]');
       if (!meta) { meta = document.createElement('meta'); meta.name = 'theme-color'; document.head.appendChild(meta); }
-      meta.content = theme.colors[0];
+      meta.content = theme.mode === 'light' ? '#f4f3ef' : '#0b0c0e';
       if (NP.bg) NP.bg.setTheme(theme.id);
     },
     applyAppearance() {
@@ -391,7 +391,7 @@
       if (NP.bg) { NP.bg.setReduce(!!st.reduceMotion); NP.bg.setEnabled(!!st.bgAnim); }
     },
     syncVisualizer() {
-      const mode = NP.player.state.visualizer || 'bars';
+      const mode = NP.player.state.visualizer || NP.visualizer.DEFAULT_MODE;
       if (this.npViz) { this.npViz.resize(); this.npViz.setMode(mode); }
       const m = NP.visualizer.MODES.find((x) => x.id === mode) || NP.visualizer.MODES[0];
       const lbl = $('#np-viz-label'); if (lbl) lbl.textContent = m.name;
@@ -683,7 +683,7 @@
           <div class="chip-row">${NP.visualizer.MODES.map((m) => `<button class="chip sm ${st.visualizer === m.id ? 'active' : ''}" data-action="set-visualizer" data-viz="${m.id}">${m.name}</button>`).join('')}</div>
         </div>
         <div class="sound-sec sound-toggles">
-          <label class="toggle-row"><span>Живой фон</span><button class="switch ${st.bgAnim ? 'on' : ''}" data-action="toggle-bg-anim" role="switch" aria-checked="${st.bgAnim}"><i></i></button></label>
+          <label class="toggle-row"><span>Фоновая анимация</span><button class="switch ${st.bgAnim ? 'on' : ''}" data-action="toggle-bg-anim" role="switch" aria-checked="${st.bgAnim}"><i></i></button></label>
           <label class="toggle-row"><span>Меньше движения</span><button class="switch ${st.reduceMotion ? 'on' : ''}" data-action="toggle-reduce-motion" role="switch" aria-checked="${st.reduceMotion}"><i></i></button></label>
         </div>`;
       box.dataset.ready = '1';

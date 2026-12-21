@@ -38,7 +38,10 @@
     });
     this.el.addEventListener('error', function () {
       const err = self.el.error;
+      if (self._errNotified) return;
+      self._errNotified = true;
       self.engine.emit('error', { track: self.track, code: err && err.code, message: 'Не удалось загрузить аудио' });
+      if (self._failLoad) self._failLoad();
     });
     this.el.addEventListener('loadedmetadata', function () {
       self.ready = true;
@@ -54,6 +57,7 @@
 
   Deck.prototype.setMode = function (mode) {
     if (this.mode === mode) return;
+    this._cancelPendingLoad();
     if (this.el) this.el.pause();
     if (this.gain) { try { this.gain.disconnect(); } catch (e) {} }
     this.source = null;
@@ -62,6 +66,28 @@
     this.mode = mode;
     const fresh = new Audio();
     this.bindElement(fresh);
+  };
+
+  Deck.prototype._cancelPendingLoad = function () {
+    if (this._pendingCleanup) { try { this._pendingCleanup(); } catch (e) {} this._pendingCleanup = null; }
+    this._failLoad = null;
+  };
+
+  /* Единая точка сообщения об ошибке запуска: без дублей тостов и без шума при
+     прерывании (AbortError), когда пользователь просто выбрал другой трек. */
+  Deck.prototype._reportPlayError = function (e) {
+    if (!e) return;
+    const name = e.name || '';
+    if (name === 'AbortError') return;
+    if (name === 'NotAllowedError') {
+      this.engine.emit('error', { track: this.track, message: e.message, blocked: true });
+      return;
+    }
+    if (this._errNotified) { if (this._failLoad) this._failLoad(); return; }
+    if (this.el && this.el.error) return; // ошибку уже показал обработчик error
+    this._errNotified = true;
+    this.engine.emit('error', { track: this.track, message: 'Не удалось загрузить аудио' });
+    if (this._failLoad) this._failLoad();
   };
 
   Deck.prototype.ensureWebAudio = function () {
@@ -105,43 +131,58 @@
 
   Deck.prototype.play = async function () {
     const eng = this.engine;
-    eng.ensureCtx();
-    if (eng.ctx && eng.ctx.state === 'suspended') { try { await eng.ctx.resume(); } catch (e) {} }
-    if (this.mode === 'webaudio') this.ensureWebAudio();
     this.applyVolume();
-    try { await this.el.play(); } catch (e) {
-      eng.emit('error', { track: this.track, message: e.message, blocked: e.name === 'NotAllowedError' });
+    if (this.mode === 'webaudio') {
+      eng.ensureCtx();
+      this.ensureWebAudio();
     }
+    /* Запускаем элемент сразу, не дожидаясь resume() аудиоконтекста: для удалённых
+       потоков (plain) Web Audio вообще не нужен, а для webaudio звук догонит после resume. */
+    let started;
+    try { started = this.el.play(); } catch (e) { this._reportPlayError(e); return; }
+    if (this.mode === 'webaudio' && eng.ctx && eng.ctx.state === 'suspended') {
+      try { await eng.ctx.resume(); } catch (e) {}
+    }
+    try { await started; } catch (e) { this._reportPlayError(e); }
   };
 
   Deck.prototype.pause = function () { try { this.el.pause(); } catch (e) {} };
 
-  Deck.prototype.load = async function (track, autoplay) {
+  Deck.prototype.load = function (track, autoplay) {
     const eng = this.engine;
     this.track = track;
     const mode = eng.modeFor(track);
-    if (!mode) throw new Error('Нет источника для воспроизведения');
+    if (!mode) return Promise.reject(new Error('Нет источника для воспроизведения'));
+    this._cancelPendingLoad();
     this.setMode(mode);
     if (mode === 'webaudio') this.ensureWebAudio();
     this.ready = false;
+    this._errNotified = false;
     this.el.src = track.src;
     this.el.playbackRate = eng.speed;
-    this.el.load();
     this.applyVolume();
-    await new Promise((resolve, reject) => {
+    const wait = new Promise((resolve, reject) => {
       let done = false;
-      const onMeta = () => { if (done) return; done = true; cleanup(); resolve(); };
-      const onErr = () => { if (done) return; done = true; cleanup(); reject(new Error('Не удалось загрузить аудио')); };
       const cleanup = () => {
         this.el.removeEventListener('loadedmetadata', onMeta);
         this.el.removeEventListener('error', onErr);
         clearTimeout(timer);
+        if (this._pendingCleanup === cleanup) { this._pendingCleanup = null; this._failLoad = null; }
       };
+      const onMeta = () => { if (done) return; done = true; cleanup(); resolve(); };
+      const fail = () => { if (done) return; done = true; cleanup(); reject(new Error('Не удалось загрузить аудио')); };
+      const onErr = () => fail();
       const timer = setTimeout(() => { if (done) return; done = true; cleanup(); resolve(); }, 12000);
+      this._pendingCleanup = cleanup;
+      this._failLoad = fail;
       this.el.addEventListener('loadedmetadata', onMeta);
       this.el.addEventListener('error', onErr);
     });
-    if (autoplay) await this.play();
+    this.el.load();
+    /* Важно: play() вызывается сразу после load(), а не после ожидания метаданных —
+       звук начинается с первым доступным байтом, без лишнего круга задержки. */
+    if (autoplay) this.play();
+    return wait;
   };
 
   function Engine() {

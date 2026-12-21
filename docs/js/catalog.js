@@ -138,6 +138,6 @@
   };
 
   NP.coverFor = function (track) {
-    return (track && (track.cover || track.artwork)) || 'assets/logo.svg';
+    return (track && (track.cover || track.artwork)) || 'assets/logo.svg?v=2';
   };
 })();

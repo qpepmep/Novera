@@ -19,6 +19,8 @@
   const YANDEX_MUSIC_CLIENT_SECRET = '53bc75238f0c4d08a118e51fe9203300';
   /* Соль из подписи прямых ссылок Яндекс Музыки (используется в открытых клиентах). */
   const YANDEX_SIGN_SALT = 'XGRlBW9FXlekgbPrRHuSiA';
+  /* client_id мобильного клиента VK для современного аудио-API (catalog.getAudio и др.). */
+  const VK_MOBILE_CLIENT_ID = '6287487';
 
   /* MD5 нужен для подписи прямой ссылки на MP3: Web Crypto умеет только SHA. */
   function md5hex(input) {
@@ -99,7 +101,7 @@
       return location.origin + path;
     },
     init() {
-      ['demo', 'spotify', 'yandex', 'soundcloud'].forEach((id) => {
+      ['demo', 'spotify', 'yandex', 'soundcloud', 'vk'].forEach((id) => {
         this.cfg[id] = S.get('provider.' + id, null) || {};
       });
       /* Миграция: раньше вход шёл по PKCE через своё приложение oauth.yandex.ru. Такой токен
@@ -115,14 +117,14 @@
         S.del('provider.yandex.synced');
         S.del('yandex.pkce');
       }
-      ['demo', 'spotify', 'yandex', 'soundcloud'].forEach((id) => {
+      ['demo', 'spotify', 'yandex', 'soundcloud', 'vk'].forEach((id) => {
         const cfg = this.cfg[id] || {};
         const imported = S.get('provider.' + id + '.imported', null);
         const connected = id === 'demo' || !!(cfg.token || cfg.accessToken || (id === 'soundcloud' && cfg.clientId));
         this.state[id] = { connected, live: false, user: (imported && imported.user) || null, error: null, imported, lastSync: S.get('provider.' + id + '.synced', 0) };
       });
       NP.liveTracks = [];
-      ['spotify', 'yandex', 'soundcloud'].forEach((id) => {
+      ['spotify', 'yandex', 'soundcloud', 'vk'].forEach((id) => {
         const st = this.state[id];
         if (st.imported && st.imported.tracks) NP.liveTracks.push(...st.imported.tracks);
       });
@@ -167,7 +169,7 @@
       if (id === 'demo') return;
       const prev = this.cfg[id] || {};
       const keep = {};
-      if (id === 'yandex') {
+      if (id === 'yandex' || id === 'vk') {
         if (prev.proxy) keep.proxy = prev.proxy;
       }
       if (id === 'spotify' && prev.clientId) keep.clientId = prev.clientId;
@@ -276,7 +278,7 @@
       return {
         id: 'spotify:' + t.id, provider: 'spotify', providerId: t.id,
         title: t.name, artist: (t.artists || []).map((a) => a.name).join(', ') || 'Spotify',
-        album: (t.album && t.album.name) || '', cover: (images[0] && images[0].url) || 'assets/logo.svg',
+        album: (t.album && t.album.name) || '', cover: (images[0] && images[0].url) || 'assets/logo.svg?v=2',
         duration: (t.duration_ms || 0) / 1000, src: t.preview_url || null,
         externalUrl: (t.external_urls && t.external_urls.spotify) || null,
         year: t.album && t.album.release_date ? parseInt(t.album.release_date.slice(0, 4), 10) : null,
@@ -543,7 +545,7 @@
       if (!t) return null;
       const artists = (t.artists || []).map((a) => a.name).filter(Boolean).join(', ');
       const albums = t.albums || [];
-      let cover = 'assets/logo.svg';
+      let cover = 'assets/logo.svg?v=2';
       if (t.coverUri) cover = 'https://' + t.coverUri.replace('%%', '400x400');
       else if (albums[0] && albums[0].coverUri) cover = 'https://' + albums[0].coverUri.replace('%%', '400x400');
       return {
@@ -621,7 +623,7 @@
       track._streamAt = Date.now();
       track.src = direct;
       track._preview = !!info.preview;
-      if (info.preview && !track._previewNotified) {
+      if (info.preview && !track._previewNotified && !this._silent) {
         track._previewNotified = true;
         NP.toast('Яндекс отдал только предпросмотр', { type: 'info', sub: 'Полная версия — с подпиской Яндекс Плюс' });
       }
@@ -682,6 +684,267 @@
       }
     },
 
+    /* -------------------------------------------------------------- VK Музыка */
+    /* VK не отдаёт сторонним приложениям OAuth для Музыки, поэтому подключение —
+       по токену доступа (vk1.… от VK Web/Android или токен официального клиента).
+       Запросы идут на api.vk.ru/method/<method> через тот же прокси, что и Яндекс. */
+    parseVkToken(input) {
+      let text = String(input || '').trim();
+      if (!text) return '';
+      if (text.indexOf('access_token=') >= 0) {
+        const m = text.match(/[#?&]access_token=([^&#\s]+)/);
+        if (m) {
+          try { text = decodeURIComponent(m[1]); } catch (e) { text = m[1]; }
+        }
+      }
+      text = text.replace(/^Bearer\s+/i, '').trim();
+      return text;
+    },
+    vkProxyUrl(url) {
+      const cfg = this.cfg.vk || {};
+      const p = (cfg.proxy || '').trim();
+      if (p) {
+        if (p.includes('{url}')) return p.replace('{url}', encodeURIComponent(url));
+        if (p.includes('?')) return p + (p.endsWith('=') ? '' : '=') + encodeURIComponent(url);
+        return p.replace(/\/$/, '') + '/' + encodeURIComponent(url);
+      }
+      if (this.localShell) return this.localProxy(url);
+      return url;
+    },
+    async vkApi(method, params) {
+      const cfg = this.cfg.vk || {};
+      const token = this.parseVkToken(cfg.token);
+      if (!token) throw new Error('Укажите токен доступа VK');
+      const modern = /^vk1\./.test(token);
+      const qs = [];
+      const add = (k, v) => { if (v !== undefined && v !== null && v !== '') qs.push(encodeURIComponent(k) + '=' + encodeURIComponent(String(v))); };
+      add('v', /^catalog\./.test(method) ? '5.282' : '5.131');
+      add('access_token', token);
+      add('lang', 'ru');
+      if (modern) add('client_id', VK_MOBILE_CLIENT_ID);
+      Object.keys(params || {}).forEach((k) => add(k, params[k]));
+      const raw = 'https://api.vk.ru/method/' + method + '?' + qs.join('&');
+      let data;
+      try {
+        data = await request(this.vkProxyUrl(raw), { timeout: 20000 });
+      } catch (e) {
+        const msg = String((e && e.message) || e);
+        if (/Failed to fetch|NetworkError|Load failed|Network request failed|abort/i.test(msg)) {
+          if (this.localShell || (cfg.proxy || '').trim()) throw new Error('Не удалось связаться с VK API. Проверьте подключение к интернету и повторите попытку.');
+          throw new Error('VK API не отдаёт CORS-заголовки: укажите CORS-прокси в карточке VK Музыки или используйте Novera.exe.');
+        }
+        throw e;
+      }
+      if (typeof data === 'string') {
+        try { data = JSON.parse(data); } catch (e) { throw new Error('VK вернул неожиданный ответ'); }
+      }
+      if (data && data.error) {
+        const code = Number(data.error.error_code || 0);
+        if (code === 5) throw new Error('Токен VK не подошёл или истёк. Получите новый токен и вставьте его в карточку VK Музыки.');
+        if (code === 15) throw new Error('VK запретил доступ к аудио (Access denied). Нужен токен с доступом к VK Музыке — получите новый токен.');
+        if (code === 6) throw new Error('Слишком много запросов к VK. Подождите минуту и повторите.');
+        if (code === 14) throw new Error('VK запросил проверку капчей — повторите позже.');
+        throw new Error('VK API: ' + (data.error.error_msg || ('ошибка ' + code)));
+      }
+      if (data && Object.prototype.hasOwnProperty.call(data, 'response')) return data.response;
+      return data;
+    },
+    vkPhoto(thumb) {
+      if (!thumb) return null;
+      if (typeof thumb === 'string') return /^https?:\/\//.test(thumb) ? thumb : null;
+      const keys = Object.keys(thumb).filter((k) => typeof thumb[k] === 'string' && /^https?:\/\//.test(thumb[k]));
+      if (!keys.length) return null;
+      const size = (k) => { const m = k.match(/(\d+)(?!.*\d)/); return m ? parseInt(m[1], 10) : 0; };
+      keys.sort((a, b) => size(b) - size(a));
+      return thumb[keys[0]];
+    },
+    vkUsableUrl(url) {
+      const u = String(url || '');
+      return /^https?:\/\//.test(u) && u.indexOf('audio_api_unavailable') < 0;
+    },
+    mapVkTrack(raw) {
+      if (!raw || raw.id == null) return null;
+      const ownerId = raw.owner_id != null ? raw.owner_id : raw.ownerId;
+      if (ownerId == null) return null;
+      const url = String(raw.url || raw.fileUrl || '');
+      const playable = this.vkUsableUrl(url);
+      const artist = raw.artist || ((raw.main_artists || []).map((a) => a && a.name).filter(Boolean).join(', ')) || 'VK Музыка';
+      const cover = this.vkPhoto(raw.thumb) || this.vkPhoto(raw.album && raw.album.thumb) || 'assets/logo.svg?v=2';
+      const fullId = ownerId + '_' + raw.id;
+      const now = Date.now();
+      return {
+        id: 'vk:' + fullId, provider: 'vk', providerId: fullId, ownerId: ownerId, audioId: raw.id,
+        accessKey: raw.access_key || (raw.album && raw.album.access_key) || '',
+        title: raw.title || 'Без названия', artist: artist, album: (raw.album && raw.album.title) || '',
+        cover: cover, duration: raw.duration || 0,
+        src: playable ? url : null, _vkUrl: playable ? url : null, _streamUrl: playable ? url : null, _streamAt: playable ? now : 0,
+        externalUrl: 'https://vk.com/audio?z=audio_' + fullId,
+        colors: ['#7aa7f0', '#223353'], playable: playable, _vkFailed: false,
+      };
+    },
+    mapVkPlaylist(raw) {
+      if (!raw || raw.id == null) return null;
+      const ownerId = raw.owner_id != null ? raw.owner_id : raw.ownerId;
+      if (ownerId == null) return null;
+      const key = ownerId + '_' + raw.id;
+      const thumbs = Array.isArray(raw.thumbs) ? raw.thumbs : [];
+      const cover = this.vkPhoto(raw.photo) || this.vkPhoto(thumbs[0]) || null;
+      const orig = raw.original || {};
+      return {
+        id: 'vk:pl:' + key, provider: 'vk', _plId: raw.id, _plOwner: ownerId,
+        _accessKey: raw.access_key || orig.access_key || '',
+        title: raw.title || 'Плейлист', description: raw.description || '', trackIds: [],
+        _count: Number(raw.count || 0), colors: ['#7aa7f0', '#1d2b47'], cover: cover,
+        externalUrl: 'https://vk.com/music/playlist/' + key,
+      };
+    },
+    async vkVerify() {
+      const data = await this.vkApi('users.get', { fields: 'photo_100' });
+      const u = Array.isArray(data) ? data[0] : (((data && (data.items || data.users)) || [])[0] || {});
+      const uid = u.id || u.uid || null;
+      this.state.vk.connected = true;
+      this.state.vk.user = { name: [u.first_name, u.last_name].filter(Boolean).join(' ') || 'Аккаунт VK', id: uid, avatar: u.photo_100 || '' };
+      this.vkUserId = uid;
+      NP.bus.emit('providers');
+      return { user: this.state.vk.user, uid: uid };
+    },
+    async vkSection(sectionId, maxPages) {
+      const out = { audios: [], playlists: [] };
+      let startFrom;
+      const pages = Math.max(1, maxPages || 1);
+      for (let page = 0; page < pages; page++) {
+        const data = await this.vkApi('catalog.getSection', { section_id: sectionId, start_from: startFrom });
+        if (!data) break;
+        (data.audios || []).forEach((a) => out.audios.push(a));
+        (data.playlists || []).forEach((p) => out.playlists.push(p));
+        const next = data.section && data.section.next_from;
+        if (!next || next === startFrom) break;
+        startFrom = next;
+      }
+      return out;
+    },
+    async vkPlaylistTracks(pl, modern) {
+      const pick = (data) => (Array.isArray(data) ? data : ((data && (data.items || data.audios)) || []));
+      if (modern) {
+        try {
+          const data = await this.vkApi('execute.getPlaylist', { id: pl._plId, owner_id: pl._plOwner, access_key: pl._accessKey || undefined, audio_count: 100, audio_offset: 0, need_playlist: 0, need_owner: 0 });
+          const items = pick(data);
+          if (items.length) return items;
+        } catch (e) { console.warn('vk execute.getPlaylist', e); }
+      }
+      return pick(await this.vkApi('audio.get', { owner_id: pl._plOwner, album_id: pl._plId, access_key: pl._accessKey || undefined, count: 100, offset: 0 }));
+    },
+    async syncVk() {
+      try {
+        const cfg = this.cfg.vk || {};
+        const token = this.parseVkToken(cfg.token);
+        if (!token) throw new Error('Укажите токен доступа VK');
+        const verified = await this.vkVerify();
+        const uid = verified.uid;
+        const modern = /^vk1\./.test(token);
+        const imported = { user: this.state.vk.user, tracks: [], playlists: [] };
+        const seen = new Set();
+        const addTrack = (raw) => {
+          const t = this.mapVkTrack(raw);
+          if (t && !seen.has(t.id)) { seen.add(t.id); imported.tracks.push(t); }
+          return t;
+        };
+        const playlists = new Map();
+        const addPlaylist = (raw) => {
+          const pl = this.mapVkPlaylist(raw);
+          if (pl && !playlists.has(pl.id)) playlists.set(pl.id, pl);
+          return pl;
+        };
+        let gotCatalog = false;
+        if (modern) {
+          try {
+            const home = (await this.vkApi('catalog.getAudio', { need_blocks: 1 })) || {};
+            gotCatalog = true;
+            (home.audios || []).forEach(addTrack);
+            (home.playlists || []).forEach(addPlaylist);
+            const cat = home.catalog || {};
+            const defId = cat.default_section;
+            const sections = (Array.isArray(cat.sections) ? cat.sections.slice(0, 8) : []).filter((s) => s && s.id);
+            sections.sort((a, b) => (b.id === defId ? 1 : 0) - (a.id === defId ? 1 : 0));
+            for (const sec of sections) {
+              try {
+                const part = await this.vkSection(sec.id, sec.id === defId ? 3 : 1);
+                part.audios.forEach(addTrack);
+                part.playlists.forEach(addPlaylist);
+              } catch (e) { console.warn('vk section', sec.id, e); }
+            }
+          } catch (e) {
+            console.warn('vk catalog', e);
+            if (!/CORS|связаться с VK API/i.test(String((e && e.message) || e))) throw e;
+          }
+        }
+        if (!modern || !imported.tracks.length) {
+          try {
+            const mine = await this.vkApi('audio.get', { owner_id: uid || undefined, count: 100, offset: 0 });
+            const items = Array.isArray(mine) ? mine : ((mine && (mine.items || mine.audios)) || []);
+            items.forEach(addTrack);
+          } catch (e) {
+            console.warn('vk audio.get', e);
+            if (!gotCatalog) throw e;
+          }
+        }
+        if (!modern) {
+          try {
+            const pls = await this.vkApi('audio.getPlaylists', { owner_id: uid || undefined, count: 50 });
+            const items = Array.isArray(pls) ? pls : ((pls && (pls.items || pls.playlists)) || []);
+            items.forEach(addPlaylist);
+          } catch (e) { console.warn('vk playlists', e); }
+        }
+        for (const pl of Array.from(playlists.values()).slice(0, 8)) {
+          try {
+            const raws = await this.vkPlaylistTracks(pl, modern);
+            const ids = [];
+            raws.forEach((raw) => { const t = addTrack(raw); if (t) ids.push(t.id); });
+            if (ids.length) pl.trackIds = ids;
+          } catch (e) { console.warn('vk playlist tracks', pl.id, e); }
+        }
+        imported.playlists = Array.from(playlists.values()).filter((p) => p.trackIds.length > 0 || !p._count);
+        imported.live = true;
+        this.setImported('vk', imported);
+        this.state.vk.live = true;
+        this.state.vk.error = null;
+        NP.bus.emit('providers');
+        return imported;
+      } catch (e) {
+        this.state.vk.error = String((e && e.message) || e);
+        this.state.vk.connected = !!this.parseVkToken((this.cfg.vk || {}).token);
+        this.state.vk.live = false;
+        NP.bus.emit('providers');
+        throw e;
+      }
+    },
+    async resolveVkStream(track) {
+      if (!track || track.provider !== 'vk') return null;
+      const fresh = track._streamUrl && track._streamAt && !track._vkFailed && Date.now() - track._streamAt < 10 * 60 * 1000;
+      if (fresh) { track.src = track._streamUrl; return track._streamUrl; }
+      let url = null;
+      const cfg = this.cfg.vk || {};
+      const token = this.parseVkToken(cfg.token);
+      if (token && track.ownerId != null && track.audioId != null) {
+        try {
+          const data = await this.vkApi('audio.getById', { audios: track.ownerId + '_' + track.audioId });
+          const raw = Array.isArray(data) ? data[0] : ((data && (data.items || data.audios)) || [])[0];
+          const candidate = raw && (raw.url || raw.fileUrl);
+          if (this.vkUsableUrl(candidate)) url = candidate;
+        } catch (e) { console.warn('vk refresh url', e); }
+      }
+      if (!url && !track._vkFailed) url = track._vkUrl || null;
+      if (!url) return null;
+      track._vkUrl = url;
+      track._streamUrl = url; track._streamAt = Date.now(); track._vkFailed = false; track.src = url;
+      return url;
+    },
+    async vkSearch(q) {
+      const data = await this.vkApi('audio.search', { q: q, count: 30, offset: 0, sort: 0, autocomplete: 1 });
+      const items = Array.isArray(data) ? data : ((data && (data.items || data.audios)) || []);
+      return items.map((t) => this.mapVkTrack(t)).filter((t) => t && t.playable);
+    },
+
     /* -------------------------------------------------------------- SoundCloud */
     soundcloudUrl(path) {
       const base = 'https://api-v2.soundcloud.com' + path;
@@ -708,7 +971,7 @@
       return {
         id: 'soundcloud:' + t.id, provider: 'soundcloud', providerId: String(t.id),
         title: t.title || 'Без названия', artist: (t.user && t.user.username) || 'SoundCloud',
-        album: '', cover: art || 'assets/logo.svg',
+        album: '', cover: art || 'assets/logo.svg?v=2',
         duration: (t.duration || 0) / 1000, src: null,
         externalUrl: t.permalink_url || null,
         colors: ['#FF5500', '#ff8a50'], playable: t.streamable !== false && t.access !== 'blocked',
@@ -750,6 +1013,7 @@
     async resolveStream(track) {
       if (!track) return null;
       if (track.provider === 'yandex') return this.resolveYandexStream(track);
+      if (track.provider === 'vk') return this.resolveVkStream(track);
       if (track.provider !== 'soundcloud') return null;
       if (track._streamUrl) return track._streamUrl;
       if (!track._transcodings || !track._transcodings.length) return null;
@@ -759,6 +1023,7 @@
       const data = await request(url);
       if (data && data.url) {
         track._streamUrl = data.url;
+        track._streamAt = Date.now();
         track.src = data.url;
         return data.url;
       }
@@ -773,6 +1038,8 @@
       if (track.provider === 'demo' || track.provider === 'local') return !!track.src;
       if (track.provider === 'spotify') return !!track.src;
       if (track.provider === 'yandex') return true;
+      /* VK: ссылка на поток временная, поэтому даже без сохранённого src пробуем обновить её через audio.getById. */
+      if (track.provider === 'vk') return true;
       if (track.provider === 'soundcloud') return !!(track._streamUrl || (track._transcodings && track._transcodings.length));
       return false;
     },
@@ -780,15 +1047,16 @@
     /* -------------------------------------------------------------- search */
     async search(q, ids) {
       const query = q.trim().toLowerCase();
-      const out = { demo: [], spotify: [], yandex: [], soundcloud: [] };
+      const out = { demo: [], spotify: [], yandex: [], soundcloud: [], vk: [] };
       if (NP.TRACKS) {
         out.demo = NP.TRACKS.filter((t) => (t.title + ' ' + t.artist + ' ' + t.album + ' ' + t.genre).toLowerCase().includes(query));
       }
       const jobs = [];
-      const want = ids || ['spotify', 'yandex', 'soundcloud'];
+      const want = ids || ['spotify', 'yandex', 'soundcloud', 'vk'];
       if (want.includes('spotify') && this.state.spotify.connected && this.cfg.spotify.accessToken) jobs.push(this.spotifySearch(q).then((r) => { out.spotify = r; }).catch((e) => { out.spotifyError = e.message; }));
       if (want.includes('yandex') && this.state.yandex.connected && this.cfg.yandex.token) jobs.push(this.yandexSearch(q).then((r) => { out.yandex = r; }).catch((e) => { out.yandexError = e.message; }));
       if (want.includes('soundcloud') && this.state.soundcloud.connected && this.cfg.soundcloud.clientId) jobs.push(this.soundcloudSearch(q).then((r) => { out.soundcloud = r; }).catch((e) => { out.soundcloudError = e.message; }));
+      if (want.includes('vk') && this.state.vk.connected && this.cfg.vk.token) jobs.push(this.vkSearch(q).then((r) => { out.vk = r; }).catch((e) => { out.vkError = e.message; }));
       await Promise.allSettled(jobs);
       return out;
     },
@@ -796,6 +1064,7 @@
       if (id === 'spotify') return this.syncSpotify();
       if (id === 'yandex') return this.syncYandex();
       if (id === 'soundcloud') return this.syncSoundcloud();
+      if (id === 'vk') return this.syncVk();
       return Promise.resolve(null);
     },
     playlists(id) {

@@ -29,7 +29,7 @@
     const out = [];
     (NP.player.state.userPlaylists || []).forEach((p) => out.push(p));
     (NP.CURATED_PLAYLISTS || []).forEach((p) => out.push(p));
-    ['spotify', 'yandex', 'soundcloud'].forEach((id) => { (NP.providers.playlists(id) || []).forEach((p) => out.push(p)); });
+    ['spotify', 'yandex', 'soundcloud', 'vk'].forEach((id) => { (NP.providers.playlists(id) || []).forEach((p) => out.push(p)); });
     return out;
   }
   function remember(list) {
@@ -108,8 +108,8 @@
     <section class="hero reveal">
       <div class="hero-copy">
         <div class="hero-eyebrow"><span class="hero-pulse"></span>${esc(U.greeting())} · ${esc(dateStr)}</div>
-        <h1 class="hero-title">Музыка, которая <em>дышит</em> вместе с тобой</h1>
-        <p class="hero-sub">Восемь авторских треков, восемь анимированных тем и твои сервисы — Spotify, Яндекс Музыка и SoundCloud — в одном премиальном плеере.</p>
+        <h1 class="hero-title">Твоя музыка. <em>Ничего лишнего.</em></h1>
+        <p class="hero-sub">Авторские треки, спокойный интерфейс и любимые сервисы — Яндекс Музыка, VK Музыка, Spotify и SoundCloud — в одном плеере.</p>
         <div class="hero-actions">
           <button class="btn primary lg" data-action="play-playlist" data-id="for-you">${icon('play')}Слушать подборку</button>
           <button class="btn glass lg" data-action="shuffle-demo">${icon('shuffle')}Смешать всё</button>
@@ -118,7 +118,7 @@
         <div class="hero-stats">
           <div><b>${NP.TRACKS.length}</b><span>треков</span></div>
           <div><b>${NP.THEMES.length}</b><span>тем</span></div>
-          <div><b>3</b><span>сервиса</span></div>
+          <div><b>4</b><span>сервиса</span></div>
           <div><b>8</b><span>EQ-пресетов</span></div>
         </div>
       </div>
@@ -147,13 +147,13 @@
       <aside class="duo-side">
         <div class="side-panel reveal">
           <h3>${icon('plug')}Твои сервисы рядом</h3>
-          <p>Подключи Spotify, Яндекс Музыку или SoundCloud — импортируй плейлисты и лайки в Novera.</p>
-          <div class="svc-logos"><span class="svc-logo src-spotify">Spotify</span><span class="svc-logo src-yandex">Яндекс Музыка</span><span class="svc-logo src-soundcloud">SoundCloud</span></div>
+          <p>Подключи Spotify, Яндекс Музыку, SoundCloud или VK Музыку — импортируй плейлисты и лайки в Novera.</p>
+          <div class="svc-logos"><span class="svc-logo src-spotify">Spotify</span><span class="svc-logo src-yandex">Яндекс Музыка</span><span class="svc-logo src-soundcloud">SoundCloud</span><span class="svc-logo src-vk">VK Музыка</span></div>
           <a class="btn primary block" href="#/integrations">${icon('plug')}Настроить интеграции</a>
         </div>
         <div class="side-panel reveal">
           <h3>${icon('palette')}Студия тем</h3>
-          <p>Восемь живых фонов: северное сияние, неоновая сетка, сакура, матрица и другие. Переключай на лету.</p>
+          <p>Восемь спокойных акцентов и светлая тема. Выбери настроение — интерфейс изменится на лету.</p>
           <div class="theme-dots-row">${NP.THEMES.map((t) => `<button class="theme-dot-btn" data-action="set-theme" data-theme-id="${t.id}" title="${esc(t.name)} — ${esc(t.ru)}" style="--c1:${t.colors[0]};--c2:${t.colors[1]}"><i></i></button>`).join('')}</div>
           <button class="btn glass block" data-action="open-theme-studio">${icon('sparkles')}Открыть студию</button>
         </div>
@@ -179,7 +179,7 @@
       <div id="search-body">${q ? this.searchResultsHTML() : this.searchOverviewHTML()}</div>`;
   };
   ui.prepareSearch = function (q) {
-    const connected = ['spotify', 'yandex', 'soundcloud'].filter((id) => NP.providers.state[id] && NP.providers.state[id].connected);
+    const connected = ['spotify', 'yandex', 'soundcloud', 'vk'].filter((id) => NP.providers.state[id] && NP.providers.state[id].connected);
     this.searchState = { q: q || '', loading: !!(q && connected.length), remote: {} };
   };
   ui.setSearch = function (q) {
@@ -207,7 +207,7 @@
     const token = ++this._searchSeq;
     if (!q) return;
     if (this.searchState && this.searchState.q !== q) this.prepareSearch(q);
-    const connected = ['spotify', 'yandex', 'soundcloud'].filter((id) => NP.providers.state[id] && NP.providers.state[id].connected);
+    const connected = ['spotify', 'yandex', 'soundcloud', 'vk'].filter((id) => NP.providers.state[id] && NP.providers.state[id].connected);
     if (!connected.length) return;
     if (this.searchState.remote && Object.keys(this.searchState.remote).length) return;
     this._searchTimer = setTimeout(async () => {
@@ -216,7 +216,7 @@
       catch (e) { res = {}; connected.forEach((id) => { res[id] = []; res[id + ':error'] = (e && e.message) || 'Ошибка сети'; }); }
       if (token !== this._searchSeq) return;
       if (this.route.name !== 'search' || (this.searchQuery || '').trim() !== q) return;
-      ['spotify', 'yandex', 'soundcloud'].forEach((id) => remember((res || {})[id]));
+      ['spotify', 'yandex', 'soundcloud', 'vk'].forEach((id) => remember((res || {})[id]));
       this.searchState.loading = false;
       this.searchState.remote = res || {};
       this.refreshSearchBody();
@@ -264,7 +264,7 @@
       parts.push(this.searchSection(`Треки <span class="cnt">Novera Local · ${local.tracks.length}</span>`, this.trackListHTML(key, local.tracks, {})));
     }
     const remote = st.remote || {};
-    ['spotify', 'yandex', 'soundcloud'].forEach((id) => {
+    ['spotify', 'yandex', 'soundcloud', 'vk'].forEach((id) => {
       const info = NP.providers.state[id];
       if (!info || !info.connected) return;
       const meta = NP.PROVIDERS_META[id];
@@ -500,7 +500,7 @@
     return `<section class="page-head reveal">
         <div><div class="eyebrow">Экосистема</div><h1 class="page-title">Сервисы и интеграции</h1><p class="page-sub">Подключите любимые сервисы — Novera импортирует плейлисты, лайки и метаданные. Демо-каталог работает всегда.</p></div>
       </section>
-      <div class="prov-grid">${['demo', 'spotify', 'yandex', 'soundcloud'].map((id) => this.providerCard(id)).join('')}</div>
+      <div class="prov-grid">${['demo', 'spotify', 'yandex', 'soundcloud', 'vk'].map((id) => this.providerCard(id)).join('')}</div>
       <div class="fine-print-block reveal">${icon('info')}<p>Токены и ключи хранятся только в локальном хранилище Novera на этом компьютере. Плеер не отправляет их третьим лицам, кроме API самих сервисов. Демо-треки синтезированы специально для Novera.</p></div>`;
   };
   ui.providerCard = function (id) {

@@ -19,7 +19,7 @@
         try { await NP.providers.oauthCallback(); } catch (e) { console.warn('[oauth callback]', e); }
       }
 
-      setNote('Рисуем анимированный фон…');
+      setNote('Готовим оформление…');
       const bgCanvas = $('#bg-canvas');
       if (bgCanvas && NP.background) {
         NP.bg = new NP.background.Background(bgCanvas);

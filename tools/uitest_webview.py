@@ -65,6 +65,30 @@ with sync_playwright() as p:
     pg.wait_for_timeout(1500)
     st2 = ev("() => { const el = NP.audio.activeDeck().el; const c = document.querySelector('#pb-viz'); return { t: el.currentTime, paused: el.paused, cur: document.querySelector('#pb-time-cur').innerText, fill: document.querySelector('#pb-progress .slider-fill').style.width }; }")
     print('after seek(40):', st2)
+    # --- визуализаторы в WebView2: все 4 режима должны рисовать в «Сейчас играет»
+    viz = ev("""async () => {
+      NP.ui.openNowPlaying();
+      const out = { ver: NP.player.state.visualizerV, modes: [] };
+      for (const m of ['columns', 'horizon', 'dots', 'mirror']) {
+        NP.player.setVisualizer(m);
+        await new Promise((r) => setTimeout(r, 750));
+        const c = document.querySelector('#np-viz');
+        const x = c.getContext('2d');
+        const d = x.getImageData(0, 0, c.width, c.height).data;
+        let lit = 0;
+        for (let i = 3; i < d.length; i += 4) if (d[i] > 12) lit++;
+        out.modes.push({ m, lit, w: c.width, h: c.height, label: ((document.querySelector('#np-viz-label') || {}).innerText || '').trim(), playing: !!NP.player.state.playing });
+      }
+      NP.player.setVisualizer('columns');
+      await new Promise((r) => setTimeout(r, 700));
+      return out;
+    }""")
+    print('visualizer:', json.dumps(viz, ensure_ascii=False))
+    shot('wv-now-playing')
+    assert viz['ver'] == 2 and len(viz['modes']) == 4 and all(m['lit'] > 500 and m['playing'] for m in viz['modes']), 'visualizers must draw in WebView2: %r' % (viz,)
+    assert [m['label'] for m in viz['modes']] == ['Столбцы', 'Горизонт', 'Точки', 'Зеркало'], 'visualizer labels wrong: %r' % (viz,)
+    ev("() => { NP.ui.closeNowPlaying(); return 1; }")
+    pg.wait_for_timeout(500)
     # --- drawer / modal / theme / palette inside WebView2
     ev("() => { NP.ui.openThemeStudio(); return 1; }")
     pg.wait_for_timeout(1200)
@@ -104,6 +128,12 @@ with sync_playwright() as p:
       const c = document.querySelector('#prov-yandex');
       out.oldYandexApi = typeof NP.providers.yandexLogin !== 'undefined' || typeof NP.providers.yandexClientId !== 'undefined';
       out.card = c ? { loginBtn: !!c.querySelector('[data-action="yandex-login"]'), syncBtn: !!c.querySelector('[data-action="sync-provider"][data-provider="yandex"]'), connected: c.classList.contains('connected'), clientInput: !!c.querySelector('[data-provider-field="clientId"]'), readonly: !!c.querySelector('.field.readonly'), hint: ((c.querySelector('.oauth-head small') || {}).innerText || '').trim(), link: (c.querySelector('.prov-actions a[href="https://ya.ru/device"]') || {}).href || '', tag: ((c.querySelector('.prov-tag') || {}).innerText || '').trim() } : null;
+      try {
+        const r = await fetch('__novera/proxy?url=' + encodeURIComponent('https://api.vk.ru/method/users.get?v=5.131'), { cache: 'no-store' });
+        out.vkProxy = { status: r.status, type: r.type, body: (await r.text()).slice(0, 90) };
+      } catch (e) { out.vkProxy = 'ERR ' + e; }
+      const vc = document.querySelector('#prov-vk');
+      out.vkCard = vc ? { name: ((vc.querySelector('.prov-title h2') || {}).innerText || '').trim(), token: !!vc.querySelector('[data-provider-field="token"]'), proxy: !!vc.querySelector('[data-provider-field="proxy"]'), tokenType: (vc.querySelector('[data-provider-field="token"]') || {}).type, btn: ((vc.querySelector('.prov-actions .btn.primary') || {}).innerText || '').trim() } : null;
       return out;
     }""")
     print('shell/proxy:', json.dumps(sh, ensure_ascii=False))
@@ -117,6 +147,9 @@ with sync_playwright() as p:
     assert sh['card'] and (sh['card']['loginBtn'] or sh['card']['syncBtn']) and not sh['card']['clientInput'] and not sh['card']['readonly'], 'yandex device-flow card missing or legacy fields still present: %r' % sh['card']
     assert 'код' in sh['card']['hint'].lower() and 'ya.ru/device' in sh['card']['hint'].lower() and sh['card']['link'] == 'https://ya.ru/device', 'device-flow hint/link missing in exe: %r' % sh['card']
     assert not sh['oldYandexApi'] and 'код' in sh['card']['tag'].lower() and 'pkce' not in sh['card']['tag'].lower(), 'old PKCE code still present in exe'
+    assert 'api.vk.ru' in (sh['ping'].get('proxy') or []) and 'api.vk.com' in (sh['ping'].get('proxy') or []), 'proxy must allow VK API hosts: %r' % (sh['ping'],)
+    assert isinstance(sh['vkProxy'], dict) and sh['vkProxy']['status'] == 200, 'VK API must be reachable through the built-in proxy: %r' % (sh['vkProxy'],)
+    assert sh['vkCard'] and sh['vkCard']['name'] == 'VK Музыка' and sh['vkCard']['token'] and sh['vkCard']['proxy'] and sh['vkCard']['tokenType'] == 'password', 'VK card missing in exe: %r' % (sh['vkCard'],)
     shot('wv-integrations')
     ev("() => { location.hash = '#/home'; return 1; }")
     pg.wait_for_timeout(500)

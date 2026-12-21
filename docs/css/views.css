@@ -28,6 +28,8 @@
 .src-chip.src-yandex i { background: #ffcc00; }
 .src-chip.src-soundcloud { color: #fdba74; border-color: rgba(253, 186, 116, .3); background: rgba(255, 119, 51, .12); }
 .src-chip.src-soundcloud i { background: #ff7733; }
+.src-chip.src-vk { color: #93b8f2; border-color: rgba(122, 167, 240, .3); background: rgba(64, 130, 230, .13); }
+.src-chip.src-vk i { background: #7aa7f0; }
 .src-chip.src-local { color: #7dd3fc; border-color: rgba(125, 211, 252, .28); background: rgba(56, 189, 248, .1); }
 .src-chip.src-local i { background: #38bdf8; }
 
@@ -149,6 +151,7 @@ html[data-theme="minimal"] .hero { background: linear-gradient(135deg, rgba(255,
 .svc-logo.src-spotify { background: rgba(29, 185, 84, .16); color: #4ade80; }
 .svc-logo.src-yandex { background: rgba(255, 204, 0, .14); color: #fde047; }
 .svc-logo.src-soundcloud { background: rgba(255, 119, 51, .16); color: #fdba74; }
+.svc-logo.src-vk { background: rgba(64, 130, 230, .16); color: #93b8f2; }
 .theme-dots-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 6px; }
 .theme-dot-btn { width: 32px; height: 32px; padding: 3px; border-radius: 50%; background: var(--surface); border: 1px solid var(--border); transition: transform .22s var(--ease), border-color .2s, box-shadow .2s; }
 .theme-dot-btn i { display: block; width: 100%; height: 100%; border-radius: 50%; background: linear-gradient(135deg, var(--c1), var(--c2)); }

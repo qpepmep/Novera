@@ -1049,10 +1049,384 @@ def scenario_oauth(s):
     s.dump('oauth')
 
 
+def scenario_vk(s):
+    """VK Музыка: подключение по токену, каталог/поиск/плейлисты, плеер, обновление ссылки и ошибки.
+
+    Сеть api.vk.ru и CDN VK замокана через page.route; живого токена VK в тесте нет.
+    """
+    print('== vk ==')
+    pg = s.pg
+    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'docs', 'assets', 'audio', 'aurora-drift.mp3'), 'rb') as _f:
+        MP3_BYTES = _f.read()
+
+    def raw_audio(aid, title, url, owner=777, artist='Артист VK'):
+        return {
+            'id': aid, 'owner_id': owner, 'artist': artist, 'title': title, 'duration': 181,
+            'url': url, 'access_key': 'key%d' % aid,
+            'thumb': {'photo_270': 'https://sun9.vk.test/%d-270.jpg' % aid, 'photo_600': 'https://sun9.vk.test/%d-600.jpg' % aid},
+            'album': {'id': 1, 'owner_id': owner, 'title': 'Альбом VK', 'access_key': 'albkey', 'thumb': {'photo_270': 'https://sun9.vk.test/alb.jpg'}},
+        }
+
+    def build_catalog():
+        a = {
+            101: raw_audio(101, 'Первый трек', 'https://cs1.vk.test/mock/track1.mp3'),
+            102: raw_audio(102, 'Закрытый трек', 'https://cs1.vk.test/s/v1/ac/audio_api_unavailable.mp3'),
+            103: raw_audio(103, 'Третий трек', 'https://cs1.vk.test/mock/track3.mp3'),
+            104: raw_audio(104, 'Четвёртый трек', 'https://cs1.vk.test/mock/track4.mp3'),
+            105: raw_audio(105, 'Найденный трек', 'https://cs1.vk.test/mock/track5.mp3'),
+        }
+        a[101]['url'] = 'https://cs1.vk.test/mock/track1.mp3'
+        pl = {'id': 10, 'owner_id': 777, 'type': 'playlist', 'title': 'Мой VK плейлист', 'description': 'Из теста', 'count': 2,
+              'photo': {'photo_300': 'https://sun9.vk.test/pl300.jpg'}, 'access_key': 'plkey',
+              'original': {'playlist_id': 10, 'owner_id': 777, 'access_key': 'plkey'}}
+        return a, pl
+
+    audios, playlist = build_catalog()
+    mock = {'calls': [], 'mode': 'ok'}
+
+    def json_route(route, payload, status=200):
+        route.fulfill(status=status, headers={'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json; charset=utf-8'},
+                      body=json.dumps(payload, ensure_ascii=False))
+
+    def on_api(route):
+        req = route.request
+        if req.method == 'OPTIONS':
+            route.fulfill(status=204, headers={'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS'})
+            return
+        u = urllib.parse.urlparse(req.url)
+        qs = urllib.parse.parse_qs(u.query)
+        method = u.path.rsplit('/', 1)[-1]
+        call = {'method': method, 'v': (qs.get('v') or [''])[0], 'token': (qs.get('access_token') or [''])[0],
+                'client_id': (qs.get('client_id') or [''])[0], 'qs': qs, 'url': req.url}
+        mock['calls'].append(call)
+        mode = mock['mode']
+        if mode == 'net':
+            route.abort('failed')
+            return
+        if mode == 'expired':
+            json_route(route, {'error': {'error_code': 5, 'error_msg': 'User authorization failed'}}); return
+        if mode == 'denied':
+            json_route(route, {'error': {'error_code': 15, 'error_msg': 'Access denied'}}); return
+        if mode == 'flood':
+            json_route(route, {'error': {'error_code': 6, 'error_msg': 'Too many requests per second'}}); return
+        if mode == 'captcha':
+            json_route(route, {'error': {'error_code': 14, 'error_msg': 'Captcha needed'}}); return
+        if method == 'users.get':
+            json_route(route, {'response': [{'id': 777, 'first_name': 'Иван', 'last_name': 'Тестов', 'photo_100': 'https://sun9.vk.test/ava.jpg'}]})
+        elif method == 'catalog.getAudio':
+            json_route(route, {'response': {
+                'catalog': {'default_section': 'sec_music', 'sections': [{'id': 'sec_music', 'title': 'Для вас', 'url': ''}, {'id': 'sec_new', 'title': 'Новинки', 'url': ''}]},
+                'audios': [audios[101], audios[102]], 'playlists': [playlist],
+            }})
+        elif method == 'catalog.getSection':
+            sid = (qs.get('section_id') or [''])[0]
+            if sid == 'sec_music':
+                json_route(route, {'response': {'section': {'id': sid, 'title': 'Для вас', 'url': '', 'blocks': [], 'next_from': None}, 'audios': [audios[102], audios[103]], 'playlists': []}})
+            elif sid == 'sec_new':
+                json_route(route, {'response': {'section': {'id': sid, 'title': 'Новинки', 'url': '', 'blocks': [], 'next_from': None}, 'audios': [audios[104]], 'playlists': []}})
+            else:
+                json_route(route, {'error': {'error_code': 100, 'error_msg': 'Unknown section'}})
+        elif method == 'execute.getPlaylist':
+            json_route(route, {'response': {'count': 2, 'items': [audios[101], audios[103]]}})
+        elif method == 'audio.get':
+            album = (qs.get('album_id') or [''])[0]
+            if album == '10':
+                json_route(route, {'response': {'count': 2, 'items': [audios[101], audios[103]]}})
+            else:
+                json_route(route, {'response': {'count': 2, 'items': [audios[101], audios[102]]}})
+        elif method == 'audio.getPlaylists':
+            json_route(route, {'response': {'count': 1, 'items': [playlist]}})
+        elif method == 'audio.search':
+            json_route(route, {'response': {'count': 2, 'items': [audios[103], audios[105]]}})
+        elif method == 'audio.getById':
+            ids = (qs.get('audios') or [''])[0]
+            if ids == '777_101':
+                fresh = raw_audio(101, 'Первый трек', 'https://cs1.vk.test/mock/track1-refreshed.mp3')
+                json_route(route, {'response': [fresh]})
+            elif ids == '777_102':
+                json_route(route, {'response': [raw_audio(102, 'Закрытый трек', '')]})
+            else:
+                json_route(route, {'response': []})
+        else:
+            json_route(route, {'error': {'error_code': 3, 'error_msg': 'Unknown method passed: ' + method}})
+
+    def on_stream(route):
+        req = route.request
+        if req.method == 'OPTIONS':
+            route.fulfill(status=204, headers={'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'range', 'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS'})
+            return
+        if mock.get('cdn_410'):
+            route.fulfill(status=410, headers={'Access-Control-Allow-Origin': '*', 'Content-Type': 'text/plain'}, body='gone')
+            return
+        route.fulfill(status=200, headers={'Access-Control-Allow-Origin': '*', 'Content-Type': 'audio/mpeg', 'Accept-Ranges': 'bytes', 'Content-Length': str(len(MP3_BYTES))}, body=MP3_BYTES)
+
+    pg.route('https://api.vk.ru/method/**', on_api)
+    pg.route('https://cs1.vk.test/**', on_stream)
+
+    def clear_toasts():
+        s.ev("() => { [...document.querySelectorAll('#toasts .toast')].forEach(t => t.remove()); return 1; }")
+    def toast_texts():
+        return s.ev("() => [...document.querySelectorAll('#toasts .toast')].map(t => t.innerText.replace(/\\n/g, ' | ').slice(0, 200))")
+
+    s.ev("() => { window.__opened = []; window.open = (u) => { window.__opened.push(String(u)); return null; }; return 1; }")
+
+    # 1) Карточка VK Музыки: поля токена и прокси, статус, кнопка подключения
+    s.go('#/integrations', 700)
+    card = s.ev("""() => {
+      const c = document.querySelector('#prov-vk'); if (!c) return null;
+      return { name: ((c.querySelector('.prov-title h2') || {}).innerText || '').trim(), status: ((c.querySelector('.prov-status') || {}).innerText || '').trim(),
+               token: !!c.querySelector('[data-provider-field="token"]'), proxy: !!c.querySelector('[data-provider-field="proxy"]'),
+               tokenType: (c.querySelector('[data-provider-field="token"]') || {}).type,
+               btn: ((c.querySelector('.prov-actions .btn.primary') || {}).innerText || '').trim(), steps: c.querySelectorAll('.prov-steps li').length,
+               grid: [...document.querySelectorAll('#view .prov-card')].map(x => x.id) };
+    }""")
+    print('  vk card:', json.dumps(card, ensure_ascii=False))
+    assert card and card['name'] == 'VK Музыка' and card['token'] and card['proxy'] and card['tokenType'] == 'password', 'vk card fields missing: %r' % card
+    assert 'Не подключено' in card['status'] and 'Подключить' in card['btn'] and card['steps'] >= 3, 'vk card initial state wrong: %r' % card
+    assert card['grid'] == ['prov-demo', 'prov-spotify', 'prov-yandex', 'prov-soundcloud', 'prov-vk'], 'provider grid wrong: %r' % card['grid']
+    s.ev("() => { document.querySelector('#prov-vk').scrollIntoView({ block: 'center' }); return 1; }")
+    s.wait(300)
+    s.shot('vk-card')
+    s.clear_logs()
+
+    # 2) Пустой токен -> подсказка, запросов нет
+    s.ev("() => { document.querySelector('#prov-vk [data-action=\"connect-provider\"]').click(); return 1; }")
+    s.wait(400)
+    t_empty = toast_texts()
+    print('  empty token:', t_empty, '| calls:', len(mock['calls']))
+    assert any('Укажите токен доступа VK' in t for t in t_empty) and len(mock['calls']) == 0, 'empty vk token should not call API: %r' % t_empty
+    clear_toasts()
+
+    # 3) Подключение по ссылке с access_token (vk1.) -> синхронизация каталога, секций и плейлиста
+    n0 = len(mock['calls'])
+    s.ev("""() => { const i = document.querySelector('#prov-vk [data-provider-field="token"]');
+      i.value = 'https://oauth.vk.com/blank.html#access_token=vk1.a.mock-token&expires_in=0&user_id=777'; document.querySelector('#prov-vk [data-action="connect-provider"]').click(); return 1; }""")
+    pg.wait_for_function("() => NP.providers.state.vk.live && !document.querySelector('#prov-vk .is-loading')", timeout=12000)
+    s.wait(450)
+    post = s.ev("""() => {
+      const p = NP.providers, cfg = p.cfg.vk || {}, st = p.state.vk, imp = st.imported || {}, c = document.querySelector('#prov-vk');
+      return { connected: !!st.connected, live: !!st.live, error: st.error || null, user: st.user && st.user.name, uid: st.user && st.user.id, avatar: st.user && st.user.avatar,
+               token: cfg.token || null, keys: Object.keys(cfg).sort(), proxy: cfg.proxy || null,
+               tracks: (imp.tracks || []).map(t => ({ id: t.id, title: t.title, artist: t.artist, album: t.album, cover: t.cover, src: t.src, ext: t.externalUrl, prov: t.providerId })),
+               playlists: (imp.playlists || []).map(pl => ({ id: pl.id, title: pl.title, ids: pl.trackIds, cover: pl.cover, ext: pl.externalUrl, c1: pl.colors && pl.colors[0] })),
+               liveTracks: NP.liveTracks.filter(t => t.provider === 'vk').length,
+               cardConnected: c.classList.contains('connected'), status: (c.querySelector('.prov-status').innerText || '').trim(),
+               stats: (c.querySelector('.prov-stats') || {}).innerText || '', warn: (c.querySelector('.inline-note.warn') || {}).innerText || '',
+               toasts: [...document.querySelectorAll('#toasts .toast')].map(t => t.innerText.replace(/\\n/g, ' | ').slice(0, 120)) };
+    }""")
+    print('  connected:', json.dumps({k: post[k] for k in post if k not in ('tracks', 'playlists', 'toasts', 'stats')}, ensure_ascii=False))
+    print('  tracks:', json.dumps(post['tracks'], ensure_ascii=False))
+    print('  playlists:', json.dumps(post['playlists'], ensure_ascii=False))
+    assert post['connected'] and post['live'] and post['error'] is None and post['token'] == 'vk1.a.mock-token' and post['keys'] == ['proxy', 'token'] and not post['proxy'], 'vk config/state wrong: %r' % post
+    assert post['user'] == 'Иван Тестов' and post['uid'] == 777 and post['avatar'] == 'https://sun9.vk.test/ava.jpg', 'vk profile wrong: %r' % post
+    assert len(post['tracks']) == 4 and post['liveTracks'] == 4, 'vk tracks not imported/deduped: %r' % [t['id'] for t in post['tracks']]
+    t101 = [t for t in post['tracks'] if t['id'] == 'vk:777_101'][0]
+    assert t101['title'] == 'Первый трек' and t101['artist'] == 'Артист VK' and t101['album'] == 'Альбом VK' and t101['cover'] == 'https://sun9.vk.test/101-600.jpg', 'vk track mapping wrong: %r' % t101
+    assert t101['src'] == 'https://cs1.vk.test/mock/track1.mp3' and t101['ext'] == 'https://vk.com/audio?z=audio_777_101' and t101['prov'] == '777_101', 'vk track src/ext wrong: %r' % t101
+    t102 = [t for t in post['tracks'] if t['id'] == 'vk:777_102'][0]
+    assert t102['src'] is None, 'unavailable track must have no src: %r' % t102
+    assert len(post['playlists']) == 1 and post['playlists'][0]['id'] == 'vk:pl:777_10' and post['playlists'][0]['title'] == 'Мой VK плейлист', 'vk playlist mapping wrong: %r' % post['playlists']
+    assert post['playlists'][0]['ids'] == ['vk:777_101', 'vk:777_103'] and post['playlists'][0]['cover'] == 'https://sun9.vk.test/pl300.jpg', 'vk playlist tracks/cover wrong: %r' % post['playlists']
+    assert post['playlists'][0]['ext'] == 'https://vk.com/music/playlist/777_10' and post['cardConnected'] and 'Иван Тестов' in post['status'] and not post['warn'], 'vk card not re-rendered: %r' % post
+    assert any('VK Музыка подключён' in t for t in post['toasts']), 'vk connect toast missing: %r' % post['toasts']
+    calls = mock['calls'][n0:]
+    seq = [(c['method'], c['v'], c['client_id']) for c in calls]
+    print('  api calls:', seq)
+    assert seq[0] == ('users.get', '5.131', '6287487'), 'users.get params wrong: %r' % (seq[0],)
+    assert seq[1] == ('catalog.getAudio', '5.282', '6287487'), 'catalog.getAudio params wrong: %r' % (seq[1],)
+    assert ('catalog.getSection', '5.282', '6287487') in seq and sum(1 for c in seq if c[0] == 'catalog.getSection') == 2, 'catalog sections wrong: %r' % seq
+    assert all(c['token'] == 'vk1.a.mock-token' for c in calls), 'access_token not passed'
+    cat_sec = [c for c in calls if c['method'] == 'catalog.getSection']
+    assert [c['qs'].get('section_id') for c in cat_sec] == [['sec_music'], ['sec_new']], 'default section should go first: %r' % cat_sec
+    pl_call = [c for c in calls if c['method'] == 'execute.getPlaylist']
+    assert len(pl_call) == 1 and pl_call[0]['qs'].get('id') == ['10'] and pl_call[0]['qs'].get('owner_id') == ['777'] and pl_call[0]['qs'].get('access_key') == ['plkey'], 'execute.getPlaylist params wrong: %r' % pl_call
+    assert pl_call[0]['v'] == '5.131' and pl_call[0]['client_id'] == '6287487', 'execute.getPlaylist version/client wrong'
+    s.ev("() => { document.querySelector('#prov-vk').scrollIntoView({ block: 'center' }); return 1; }")
+    s.wait(300)
+    s.shot('vk-connected')
+    s.clear_logs()
+    clear_toasts()
+
+    # 4) Маппинг ошибок VK API -> понятные сообщения в поиске
+    for mode, expect in (('expired', 'Токен VK не подошёл или истёк'), ('denied', 'VK запретил доступ к аудио'), ('flood', 'Слишком много запросов к VK'), ('captcha', 'капче')):
+        mock['mode'] = mode
+        r = s.ev("async () => { const r = await NP.providers.search('тест', ['vk']); return { n: r.vk.length, err: r.vkError || null }; }")
+        print('  api error %s: %r' % (mode, r['err']))
+        assert r['n'] == 0 and expect in (r['err'] or ''), 'vk error %s mapped wrong: %r' % (mode, r)
+        s.clear_logs()
+    mock['mode'] = 'net'
+    rnet = s.ev("async () => { const r = await NP.providers.search('тест', ['vk']); return { n: r.vk.length, err: r.vkError || null, shell: !!NP.providers.localShell }; }")
+    print('  network/cors error:', rnet)
+    assert rnet['n'] == 0 and ('CORS-прокси' in (rnet['err'] or '') or 'связаться с VK API' in (rnet['err'] or '')), 'network error message wrong: %r' % rnet
+    if not rnet['shell']:
+        assert 'CORS-прокси' in rnet['err'] and 'Novera.exe' in rnet['err'], 'web build should suggest CORS proxy: %r' % rnet
+    mock['mode'] = 'ok'
+    s.clear_logs()
+
+    # 5) Поиск VK: параметры запроса и разметка треков
+    n1 = len(mock['calls'])
+    sr = s.ev("async () => { const r = await NP.providers.search('найденный', ['vk']); return { list: r.vk.map(t => ({ id: t.id, title: t.title, src: t.src, cover: t.cover })), err: r.vkError || null }; }")
+    print('  search:', json.dumps(sr, ensure_ascii=False))
+    sc = [c for c in mock['calls'][n1:] if c['method'] == 'audio.search']
+    assert sr['err'] is None and [t['id'] for t in sr['list']] == ['vk:777_103', 'vk:777_105'], 'vk search results wrong: %r' % sr
+    assert len(sc) == 1 and sc[0]['qs'].get('q') == ['найденный'] and sc[0]['qs'].get('count') == ['30'] and sc[0]['v'] == '5.131' and sc[0]['client_id'] == '6287487', 'audio.search params wrong: %r' % sc
+    s.clear_logs()
+
+    # 6) Воспроизведение трека VK в плеере Novera
+    play = s.ev("""() => { const t = NP.liveTracks.find(x => x.id === 'vk:777_101'); return { can: NP.providers.canPlay(t), title: t.title }; }""")
+    print('  play vk track:', play)
+    assert play['can'] is True and play['title'] == 'Первый трек'
+    s.ev("() => { const t = NP.liveTracks.find(x => x.id === 'vk:777_101'); NP.player.playContext([t], 0); return 1; }")
+    pg.wait_for_function("() => NP.player.state.playing && NP.audio.activeDeck().el.currentTime > 0.35", timeout=15000)
+    st = s.ev("""() => { const t = NP.player.current(), d = NP.audio.activeDeck(), el = d.el;
+      return { id: t.id, src: t.src, playing: NP.player.state.playing, paused: el.paused, time: el.currentTime, ready: el.readyState, pbTitle: document.querySelector('#pb-title').innerText, chip: (document.querySelector('.np-track-src, #pb .src-chip') || {}).innerText || '' }; }""")
+    print('  vk playback:', json.dumps(st, ensure_ascii=False))
+    assert st['id'] == 'vk:777_101' and st['src'] == 'https://cs1.vk.test/mock/track1.mp3' and st['playing'] and not st['paused'] and st['time'] > 0.35 and st['ready'] >= 2, 'vk track did not play: %r' % st
+    assert 'Первый трек' in st['pbTitle'], 'player bar should show vk track: %r' % st['pbTitle']
+    s.pg.evaluate("() => { NP.audio.pause(); return 1; }")
+    s.wait(250)
+    s.clear_logs()
+    clear_toasts()
+
+    # 7) Обновление временной ссылки через audio.getById
+    n2 = len(mock['calls'])
+    rf = s.ev("""async () => { const t = NP.liveTracks.find(x => x.id === 'vk:777_101'); t._streamAt = 0; t._streamUrl = null; t.src = null;
+      const u = await NP.providers.resolveStream(t); return { u, src: t.src, at: t._streamAt > 0 }; }""")
+    print('  refresh stream:', rf)
+    rc = mock['calls'][n2:]
+    assert rf['u'] == 'https://cs1.vk.test/mock/track1-refreshed.mp3' and rf['src'] == rf['u'] and rf['at'], 'vk stream was not refreshed: %r' % rf
+    assert len(rc) == 1 and rc[0]['method'] == 'audio.getById' and rc[0]['qs'].get('audios') == ['777_101'] and rc[0]['v'] == '5.131' and rc[0]['client_id'] == '6287487', 'audio.getById params wrong: %r' % rc
+    s.clear_logs()
+
+    # 8) Недоступный трек (пустой url / audio_api_unavailable) -> «VK не отдал поток» + «Открыть»
+    s.ev("() => { const t = NP.liveTracks.find(x => x.id === 'vk:777_102'); NP.player.playContext([t], 0); return { can: NP.providers.canPlay(t) }; }")
+    pg.wait_for_function("() => [...document.querySelectorAll('#toasts .toast')].some(t => t.innerText.indexOf('VK не отдал поток') >= 0)", timeout=8000)
+    s.wait(250)
+    no = s.ev("""() => { const t = NP.liveTracks.find(x => x.id === 'vk:777_102');
+      return { can: NP.providers.canPlay(t), playing: NP.player.state.playing, src: t.src || null,
+               toasts: [...document.querySelectorAll('#toasts .toast')].map(x => ({ text: x.innerText.replace(/\\n/g, ' | ').slice(0, 200), btn: !!x.querySelector('.toast-action') })) }; }""")
+    print('  unavailable track:', json.dumps(no, ensure_ascii=False))
+    assert no['playing'] is False and no['src'] is None, 'unavailable vk track must not play: %r' % no
+    assert any('VK не отдал поток' in t['text'] and 'Открыть' in t['text'] and t['btn'] for t in no['toasts']), 'vk toast wrong: %r' % no['toasts']
+    s.ev("() => { const b = [...document.querySelectorAll('#toasts .toast')].find(t => t.innerText.indexOf('VK не отдал поток') >= 0); const a = b && b.querySelector('.toast-action'); if (a) a.click(); return !!a; }")
+    s.wait(350)
+    opened = s.ev("() => (window.__opened || []).slice(-1)[0] || null")
+    print('  open external:', opened)
+    assert opened == 'https://vk.com/audio?z=audio_777_102', 'vk external fallback url wrong: %r' % opened
+    s.shot('vk-unplayable')
+    s.clear_logs()
+    clear_toasts()
+
+    # 9) Ошибка синхронизации по кнопке (токен истёк) -> карточка показывает причину
+    mock['mode'] = 'expired'
+    s.go('#/integrations', 600)
+    s.ev("() => { document.querySelector('#prov-vk [data-action=\"sync-provider\"]').click(); return 1; }")
+    pg.wait_for_function("() => { const e = NP.providers.state.vk.error || ''; return e.indexOf('Токен VK') >= 0 && !document.querySelector('#prov-vk .is-loading'); }", timeout=8000)
+    s.wait(350)
+    err = s.ev("""() => { const c = document.querySelector('#prov-vk'), st = NP.providers.state.vk;
+      return { error: st.error, connected: !!st.connected, live: !!st.live, warn: ((c.querySelector('.inline-note.warn') || {}).innerText || '').trim(),
+               status: ((c.querySelector('.prov-status') || {}).innerText || '').trim(), syncBtn: ((c.querySelector('.prov-actions .btn.primary') || {}).innerText || '').trim(),
+               toasts: [...document.querySelectorAll('#toasts .toast')].map(t => t.innerText.replace(/\\n/g, ' | ').slice(0, 140)) }; }""")
+    print('  sync error:', json.dumps({k: err[k] for k in err if k != 'toasts'}, ensure_ascii=False), '| toasts:', err['toasts'])
+    assert err['connected'] and not err['live'] and 'Токен VK не подошёл или истёк' in (err['error'] or ''), 'vk sync error state wrong: %r' % err
+    assert 'Токен VK' in err['warn'] and 'Синхронизировать' in err['syncBtn'], 'vk card should show error note: %r' % err
+    assert any('Не удалось синхронизировать VK Музыка' in t for t in err['toasts']), 'vk sync error toast missing: %r' % err['toasts']
+    mock['mode'] = 'ok'
+    clear_toasts()
+    s.ev("() => { document.querySelector('#prov-vk [data-action=\"sync-provider\"]').click(); return 1; }")
+    pg.wait_for_function("() => NP.providers.state.vk.live && !document.querySelector('#prov-vk .is-loading')", timeout=10000)
+    s.wait(250)
+    assert s.ev("() => !(NP.providers.state.vk.error) && NP.liveTracks.filter(t => t.provider === 'vk').length === 4"), 'vk sync should recover'
+    s.clear_logs()
+    clear_toasts()
+
+    # 10) Прокси: разбор адреса и сохранение при отключении
+    px = s.ev("""() => { const P = NP.providers; P.save('vk', { proxy: 'https://p.test/?url={url}' });
+      const a = P.vkProxyUrl('https://api.vk.ru/method/users.get?v=5.131&a=1'); P.save('vk', { proxy: 'https://p.test/proxy' });
+      const b = P.vkProxyUrl('https://api.vk.ru/method/users.get?a=1'); P.save('vk', { proxy: 'https://p.test/api?key=1' });
+      const c = P.vkProxyUrl('https://api.vk.ru/method/users.get?a=1'); P.save('vk', { proxy: '' });
+      const d = P.vkProxyUrl('https://api.vk.ru/method/users.get?a=1'); return { a, b, c, d }; }""")
+    print('  proxy url formats:', {k: v[:64] for k, v in px.items()})
+    assert px['a'] == 'https://p.test/?url=' + urllib.parse.quote('https://api.vk.ru/method/users.get?v=5.131&a=1', safe=''), 'vk proxy {url} format wrong: %r' % px['a']
+    assert px['b'] == 'https://p.test/proxy/' + urllib.parse.quote('https://api.vk.ru/method/users.get?a=1', safe=''), 'vk proxy prefix format wrong: %r' % px['b']
+    assert px['c'] == 'https://p.test/api?key=1=' + urllib.parse.quote('https://api.vk.ru/method/users.get?a=1', safe=''), 'vk proxy query format wrong: %r' % px['c']
+    assert px['d'] == 'https://api.vk.ru/method/users.get?a=1', 'vk direct url wrong: %r' % px['d']
+
+    s.ev("() => { NP.providers.save('vk', { proxy: 'https://proxy.example/' }); NP.providers.disconnect('vk'); return 1; }")
+    s.wait(450)
+    disc = s.ev("""() => { const p = NP.providers, cfg = p.cfg.vk || {}, st = p.state.vk, c = document.querySelector('#prov-vk');
+      return { cfg: cfg, connected: !!st.connected, imported: st.imported || null, live: NP.liveTracks.filter(t => t.provider === 'vk').length,
+               status: c ? ((c.querySelector('.prov-status') || {}).innerText || '').trim() : '', stored: localStorage.getItem('novera.provider.vk') }; }""")
+    print('  after disconnect:', disc)
+    assert disc['cfg'] == {'proxy': 'https://proxy.example/'} and not disc['connected'] and disc['imported'] is None and disc['live'] == 0, 'vk disconnect should keep proxy only: %r' % disc
+    s.clear_logs()
+    clear_toasts()
+
+    # 11) Устаревший токен (не vk1.): audio.get / audio.getPlaylists / audio.get(album_id), без client_id
+    n3 = len(mock['calls'])
+    s.ev("""() => { const c = document.querySelector('#prov-vk');
+      c.querySelector('[data-provider-field="token"]').value = 'legacy-token-123';
+      c.querySelector('[data-provider-field="proxy"]').value = '';
+      c.querySelector('[data-action="connect-provider"]').click(); return 1; }""")
+    pg.wait_for_function("() => NP.providers.state.vk.live && !document.querySelector('#prov-vk .is-loading')", timeout=12000)
+    s.wait(350)
+    leg = s.ev("""() => { const p = NP.providers, cfg = p.cfg.vk || {}, st = p.state.vk, imp = st.imported || {};
+      return { token: cfg.token, keys: Object.keys(cfg).sort(), live: !!st.live, error: st.error || null,
+               tracks: (imp.tracks || []).map(t => t.id), playlists: (imp.playlists || []).map(pl => pl.id + ':' + pl.trackIds.join('+')),
+               tokenField: document.querySelector('#prov-vk [data-provider-field="token"]').value }; }""")
+    print('  legacy token sync:', json.dumps(leg, ensure_ascii=False))
+    lc = mock['calls'][n3:]
+    lseq = [(c['method'], c['v'], c['client_id'], (c['qs'].get('album_id') or [''])[0]) for c in lc]
+    print('  legacy calls:', lseq)
+    assert leg['live'] and leg['error'] is None and leg['token'] == 'legacy-token-123' and leg['keys'] == ['proxy', 'token'], 'legacy vk token not saved: %r' % leg
+    assert leg['tracks'] == ['vk:777_101', 'vk:777_103', 'vk:777_102'] or set(leg['tracks']) == {'vk:777_101', 'vk:777_102', 'vk:777_103'}, 'legacy vk tracks wrong: %r' % leg['tracks']
+    assert leg['playlists'] == ['vk:pl:777_10:vk:777_101+vk:777_103'], 'legacy vk playlist tracks wrong: %r' % leg['playlists']
+    assert all(c['client_id'] == '' for c in lc), 'legacy token must not send client_id: %r' % lseq
+    assert all(c['v'] == '5.131' and c['token'] == 'legacy-token-123' for c in lc), 'legacy token params wrong: %r' % lseq
+    lmethods = [c[0] for c in lseq]
+    assert lmethods[0] == 'users.get' and 'execute.getPlaylist' not in lmethods and 'catalog.getAudio' not in lmethods, 'legacy token must use audio.* methods: %r' % lseq
+    assert lmethods.count('audio.get') == 2 and lmethods.count('audio.getPlaylists') == 1, 'legacy vk API sequence wrong: %r' % lseq
+    assert any(c[0] == 'audio.get' and c[3] == '10' for c in lseq), 'legacy playlist tracks should use audio.get with album_id: %r' % lseq
+    s.clear_logs()
+
+    # 12) Ошибка воспроизведения (410) сбрасывает ссылку VK и помечает _vkFailed
+    clear_toasts()
+    mock['cdn_410'] = True
+    s.ev("() => { const t = NP.liveTracks.find(x => x.id === 'vk:777_101'); t._streamAt = 0; t._streamUrl = null; t.src = null; t._vkFailed = false; NP.player.playContext([t], 0); return 1; }")
+    pg.wait_for_function("() => !NP.player.state.playing && !!NP.audio.activeDeck().el.error", timeout=10000)
+    s.wait(400)
+    st410 = s.ev("""() => { const t = NP.liveTracks.find(x => x.id === 'vk:777_101');
+      return { src: t.src || null, stream: t._streamUrl || null, at: t._streamAt || 0, failed: !!t._vkFailed,
+               toasts: [...document.querySelectorAll('#toasts .toast')].map(x => x.innerText.replace(/\\n/g, ' | ').slice(0, 160)) }; }""")
+    print('  cdn 410:', st410)
+    assert st410['src'] is None and st410['stream'] is None and st410['at'] == 0 and st410['failed'], 'stale vk stream not invalidated: %r' % st410
+    assert any('Ошибка воспроизведения' in t for t in st410['toasts']), 'audio error toast missing: %r' % st410['toasts']
+    mock['cdn_410'] = False
+    n5 = len(mock['calls'])
+    s.clear_logs()
+    clear_toasts()
+    retry = s.ev("""async () => { const t = NP.liveTracks.find(x => x.id === 'vk:777_101');
+      const u = await NP.providers.resolveStream(t); return { u, src: t.src || null, failed: !!t._vkFailed, at: t._streamAt > 0 }; }""")
+    print('  retry after 410:', retry, '| calls:', [c['method'] for c in mock['calls'][n5:]])
+    assert retry['u'] == 'https://cs1.vk.test/mock/track1-refreshed.mp3' and retry['src'] == retry['u'] and retry['failed'] is False, 'vk stream did not recover: %r' % retry
+    assert [c['method'] for c in mock['calls'][n5:]] == ['audio.getById'], 'refresh after error should call audio.getById'
+    s.ev("() => { NP.audio.pause(); return 1; }")
+    s.clear_logs()
+    clear_toasts()
+
+    # 13) Отключаем VK и убираем моки
+    s.ev("() => { NP.providers.disconnect('vk'); return 1; }")
+    s.wait(350)
+    s.clear_logs()
+    for pattern in ('https://api.vk.ru/method/**', 'https://cs1.vk.test/**'):
+        pg.unroute(pattern)
+    s.dump('vk')
+
+
 def main():
     which = sys.argv[1:] or ['all']
     if 'all' in which:
-        which = ['views', 'playback', 'drawers', 'modals', 'themes', 'misc', 'flows', 'oauth']
+        which = ['views', 'playback', 'drawers', 'modals', 'themes', 'misc', 'flows', 'oauth', 'vk']
     with sync_playwright() as p:
         browser = p.chromium.launch(channel='chrome', headless=True, args=[
             '--autoplay-policy=no-user-gesture-required',
@@ -1087,7 +1461,7 @@ def main():
             pg.wait_for_timeout(1500)
             s.clear_logs()
             fns = {'views': scenario_views, 'playback': scenario_playback, 'drawers': scenario_drawers,
-                   'modals': scenario_modals, 'themes': scenario_themes, 'misc': scenario_misc, 'flows': scenario_flows, 'oauth': scenario_oauth}
+                   'modals': scenario_modals, 'themes': scenario_themes, 'misc': scenario_misc, 'flows': scenario_flows, 'oauth': scenario_oauth, 'vk': scenario_vk}
             for w in which:
                 if w in fns:
                     try:

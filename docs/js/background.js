@@ -4,14 +4,14 @@
   const NP = (window.NP = window.NP || {});
 
   const PALETTES = {
-    aurora: ['#3ef0c2', '#38bdf8', '#8b5cf6'],
-    nebula: ['#c084fc', '#f472b6', '#60a5fa'],
-    neon: ['#ff2e97', '#00e5ff', '#ffd319'],
-    vinyl: ['#f59e0b', '#fb7185', '#fcd34d'],
-    sakura: ['#ff8fb3', '#ffd1dc', '#c084fc'],
-    cyber: ['#00ff9d', '#00c2ff', '#faff00'],
-    sunset: ['#ff7a45', '#ff3d81', '#ffc24b'],
-    minimal: ['#4f46e5', '#0ea5e9', '#ec4899'],
+    aurora: ['#9ad1c3', '#8fb8de', '#b7a8e0'],
+    nebula: ['#b3a1e6', '#d2a0c4', '#8ea8dc'],
+    neon: ['#e88bb5', '#86c7d6', '#d4bf7c'],
+    vinyl: ['#d6a26a', '#d18a80', '#dcc089'],
+    sakura: ['#dda0b3', '#e0c3ca', '#b5a1d4'],
+    cyber: ['#86cfb4', '#89bfd4', '#d0cc8a'],
+    sunset: ['#dc977a', '#cc8191', '#d9b67f'],
+    minimal: ['#4d5cc7', '#2f8fbf', '#b05f95'],
   };
 
   function rand(a, b) { return a + Math.random() * (b - a); }

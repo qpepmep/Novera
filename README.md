@@ -1,50 +1,63 @@
 <div align="center">
 
-# Novera — sound in motion
+<img src="docs/assets/logo.svg" alt="Novera" width="72" height="72">
 
-**Премиальный музыкальный плеер для Windows и браузера:** живые анимированные темы, синхронизированные тексты, эквалайзер, визуализатор и интеграции с Яндекс Музыкой, Spotify и SoundCloud.
+# Novera
 
-[![Веб-версия](https://img.shields.io/badge/Открыть_веб--версию-qpepmep.github.io%2FNovera-3ef0c2?style=for-the-badge&logo=googlechrome&logoColor=white)](https://qpepmep.github.io/Novera/)
-[![Скачать Novera.exe](https://img.shields.io/badge/Скачать_Novera.exe-Windows_10%2F11-ffcc00?style=for-the-badge&logo=windows&logoColor=black)](https://github.com/qpepmep/Novera/releases/latest/download/Novera.exe)
+**Спокойный музыкальный плеер для Windows и браузера.**  
+Демо-каталог, локальные файлы, Яндекс Музыка, VK Музыка, Spotify и SoundCloud — в одном тихом интерфейсе.
 
-[Веб-версия](https://qpepmep.github.io/Novera/) · [Скачать для Windows](https://github.com/qpepmep/Novera/releases/latest) · [Яндекс Музыка](#яндекс-музыка-вход-по-коду-и-воспроизведение) · [CORS-прокси](#cors-прокси-для-веб-версии)
+[![Сайт Novera](https://img.shields.io/badge/сайт-Novera-9ad1c3?style=flat-square&labelColor=0b0c0e)](https://qpepmep.github.io/Novera/site/)
+[![Веб-версия](https://img.shields.io/badge/веб--версия-открыть-9ad1c3?style=flat-square&labelColor=0b0c0e)](https://qpepmep.github.io/Novera/)
+[![Скачать Novera.exe](https://img.shields.io/badge/скачать-Novera.exe-9ad1c3?style=flat-square&labelColor=0b0c0e&logo=windows&logoColor=9ad1c3)](https://github.com/qpepmep/Novera/releases/latest/download/Novera.exe)
+
+[Сайт](https://qpepmep.github.io/Novera/site/) · [Веб-версия](https://qpepmep.github.io/Novera/) · [Скачать для Windows](https://github.com/qpepmep/Novera/releases/latest) · [VK Музыка](#vk-музыка) · [Яндекс Музыка](#яндекс-музыка-вход-по-коду-и-воспроизведение) · [CORS-прокси](#cors-прокси-для-веб-версии)
 
 </div>
 
-![Главная страница Novera](screenshots/home-1440.jpg)
+![Главная страница Novera в теме Aurora](screenshots/home-1440.jpg)
 
-## Что умеет
+## Что такое Novera
 
-- **8 оригинальных треков** — синтезированы специально для Novera, лежат в репозитории вместе с обложками. Работают полностью офлайн и всегда доступны.
-- **8 анимированных тем** — Aurora, Nebula, Neon, Vinyl, Sakura, Cyber, Sunset, Minimal. Темы меняют не только цвета, но и фон, свечение, винил и анимацию; есть Студия тем с живым предпросмотром и созданием своих тем.
-- **Полноценный плеер** — очередь, перемешивание, повтор, громкость, кроссфейд, таймер сна, скорость, эквалайзер с пресетами, визуализатор, избранное, недавно прослушанное.
-- **Синхронизированные тексты** песен, полноэкранный режим «Сейчас играет», мини-плеер и адаптивная вёрстка для узких окон.
-- **Библиотека** — свои плейлисты, лайки, локальные MP3-файлы (импорт с устройства, хранение в IndexedDB), история.
-- **Поиск и командная палитра** (`Ctrl+K`) — быстрый переход по разделам, трекам и действиям.
-- **Интеграции**: Яндекс Музыка (вход через Яндекс ID по коду и воспроизведение треков), Spotify (OAuth PKCE), SoundCloud, а также демо-каталог.
-- **Горячие клавиши**, контекстные меню, профиль, настройки, уведомления.
+Novera — лёгкий музыкальный плеер с одним акцентным цветом, плоскими поверхностями и тонкими линиями. В нём нет рекламы, бесконечных лент и визуального шума: только ваша музыка, аккуратные списки и спокойные визуализаторы.
 
-| Тема Neon | Текст песни |
+- **8 оригинальных треков** — синтезированы специально для Novera, лежат в репозитории вместе с обложками. Работают полностью офлайн и доступны сразу.
+- **8 тем оформления** — Aurora, Nebula, Neon, Vinyl, Sakura, Cyber, Sunset и светлая Minimal. Темы меняют палитру и характер фона, а в Студии тем можно собрать собственное оформление.
+- **4 спокойных визуализатора** — «Столбцы», «Горизонт», «Точки» и «Зеркало». Двигаются в такт треку, на паузе затихают.
+- **Полноценный плеер** — очередь, перемешивание, повтор, громкость, кроссфейд, таймер сна, скорость, эквалайзер с восемью пресетами, избранное, недавно прослушанное.
+- **Синхронизированные тексты**, полноэкранный режим «Сейчас играет», боковая панель с очередью, текстом и звуком, адаптивная вёрстка для узких окон.
+- **Библиотека** — свои плейлисты, лайки, локальные MP3/WAV/FLAC/OGG/M4A-файлы (хранятся в IndexedDB на устройстве), история.
+- **Поиск и командная палитра** (`Ctrl+K`), горячие клавиши, контекстные меню, уведомления.
+- **Интеграции**: Яндекс Музыка (вход через Яндекс ID по коду и воспроизведение), VK Музыка (по токену доступа), Spotify (OAuth PKCE), SoundCloud и демо-каталог.
+
+| Сейчас играет | Сервисы и интеграции |
 | --- | --- |
-| ![Тема Neon](screenshots/theme-neon.jpg) | ![Текст песни](screenshots/drawer-lyrics.jpg) |
+| ![Сейчас играет](screenshots/nowplaying.jpg) | ![Сервисы](screenshots/integrations.jpg) |
 
-| Тема Sakura | Сейчас играет |
+| Тема Neon | Тема Sakura |
 | --- | --- |
-| ![Тема Sakura](screenshots/theme-sakura.jpg) | ![Сейчас играет](screenshots/nowplaying.jpg) |
+| ![Тема Neon](screenshots/theme-neon.jpg) | ![Тема Sakura](screenshots/theme-sakura.jpg) |
+
+| Светлая тема Minimal | Текст песни и очередь |
+| --- | --- |
+| ![Тема Minimal](screenshots/theme-minimal.jpg) | ![Текст песни](screenshots/drawer-lyrics.jpg) |
+
+![Студия тем](screenshots/modal-theme-studio.jpg)
 
 ## Скачать и запустить
 
 ### Windows: `Novera.exe`
 
 1. Скачайте [**Novera.exe**](https://github.com/qpepmep/Novera/releases/latest/download/Novera.exe) (~30 МБ).
-2. Запустите файл. Это портативное приложение: установка не нужна, рядом ничего не создаётся.
+2. Запустите файл. Это портативное приложение: установка не нужна, рядом с exe ничего не создаётся.
 3. При первом запуске Windows SmartScreen может предупредить, что издатель не указан (файл не подписан сертификатом) — нажмите **«Подробнее» → «Выполнить в любом случае»**.
 
 Как это работает: `Novera.exe` — это Python-оболочка (`launcher.py`), упакованная PyInstaller. Она поднимает локальный сервер на `http://127.0.0.1:47317/` (с поддержкой HTTP Range для перемотки аудио и встроенным CORS-прокси) и открывает интерфейс в нативном окне через WebView2 (Microsoft Edge WebView2 Runtime уже есть в Windows 10/11). Повторный запуск той же версии не открывает второе окно, а показывает уже работающее; если в памяти осталась старая версия, новая сборка откроется на следующем свободном порту со своим окном.
 
-### Веб-версия
+### Веб-версия и сайт
 
-Откройте **[qpepmep.github.io/Novera](https://qpepmep.github.io/Novera/)** — та же Novera прямо в браузере. Сайт раздаётся GitHub Pages из папки [`docs/`](docs/) ветки `main` и обновляется автоматически после каждого пуша.
+- **[Сайт Novera](https://qpepmep.github.io/Novera/site/)** — что это за плеер, возможности, скриншоты, ответы на вопросы и кнопка скачивания.
+- **[Веб-версия](https://qpepmep.github.io/Novera/)** — та же Novera прямо в браузере. Раздаётся GitHub Pages из папки [`docs/`](docs/) ветки `main` и обновляется автоматически после каждого пуша. Лендинг лежит в [`docs/site/`](docs/site/).
 
 ## Интеграции
 
@@ -78,14 +91,33 @@ Novera входит в Яндекс Музыку по **OAuth Device Flow** (к�
 
 - перед стартом трека Novera запрашивает `GET /tracks/{id}/download-info` (с `Authorization: OAuth <токен>` и заголовком мобильного клиента `X-Yandex-Music-Client`) и выбирает лучший MP3 без пометки `preview` (обычно 320 кбит/с);
 - по `downloadInfoUrl` (`storage.mds.yandex.net` и другие хосты `*.yandex.net`, без передачи токена) загружается JSON/XML с полями `host`, `path`, `ts`, `s`, из которых вычисляется подпись `md5('XGRlBW9FXlekgbPrRHuSiA' + path[1:] + s)` и собирается прямая ссылка `https://{host}/get-mp3/{sign}/{ts}{path}`;
-- ссылка живёт в памяти трека 10 минут и затем получается заново; `<audio>` играет поток напрямую с CDN Яндекса (без CORS-заголовков, как и SoundCloud);
+- ссылка живёт в памяти трека 10 минут и затем получается заново; `<audio>` играет поток напрямую с CDN Яндекса, а следующий трек очереди разрешается заранее — переключение происходит без паузы;
 - если Яндекс отдаёт только предпросмотр (`preview: true`), трек всё равно играет, а Novera предупреждает, что полная версия доступна с подпиской Яндекс Плюс; если поток не получен — показывается причина (VPN/451, истёкший токен, нет подписки) и кнопка «Открыть» в Яндекс Музыке.
 
-> **CORS.** `api.music.yandex.net` не отдаёт CORS-заголовки, поэтому браузер не может обращаться к нему напрямую с чужого домена. В `Novera.exe` запросы к API и к `downloadInfoUrl` идут через встроенный локальный прокси (`http://127.0.0.1:47317/__novera/proxy?url=…`, разрешены `api.music.yandex.net`, `api-v2.soundcloud.com`, `api.spotify.com` и `*.yandex.net`) — там вход, синхронизация и воспроизведение работают сразу. В веб-версии на GitHub Pages укажите свой CORS-прокси в карточке интеграции — готовый воркер лежит в [`server/cloudflare-worker`](server/cloudflare-worker). Без прокси сайт покажет ошибку CORS.
+> **CORS.** `api.music.yandex.net` не отдаёт CORS-заголовки, поэтому браузер не может обращаться к нему напрямую с чужого домена. В `Novera.exe` запросы к API и к `downloadInfoUrl` идут через встроенный локальный прокси (`http://127.0.0.1:47317/__novera/proxy?url=…`, разрешены `api.music.yandex.net`, `api-v2.soundcloud.com`, `api.spotify.com`, `api.vk.ru`, `api.vk.com` и `*.yandex.net`) — там вход, синхронизация и воспроизведение работают сразу. В веб-версии на GitHub Pages укажите свой CORS-прокси в карточке интеграции — готовый воркер лежит в [`server/cloudflare-worker`](server/cloudflare-worker). Без прокси сайт покажет ошибку CORS.
 
 > **VPN и HTTP 451.** Если включён VPN с зарубежным сервером (например, Германия или ЕС), API Яндекс Музыки отвечает `451 Unavailable For Legal Reasons` — поиск, синхронизация и воспроизведение не работают. Отключите VPN для Novera или выберите российский сервер: Novera покажет понятное сообщение вместо пустого списка.
 
 > API Яндекс Музыки неофициальный. Novera импортирует метаданные, плейлисты и поиск и воспроизводит треки по прямым ссылкам, которые отдаёт сам Яндекс; без подписки Яндекс Плюс часть треков может быть доступна только как 30-секундный предпросмотр. Кнопка «Открыть в сервисе» остаётся запасным вариантом.
+
+### VK Музыка
+
+Novera подключается к VK Музыке по **токену доступа** — пароль от аккаунта VK она не запрашивает.
+
+1. Откройте **Сервисы и интеграции → VK Музыка**.
+2. Вставьте токен доступа в поле «Токен доступа» (принимается и целая ссылка с `access_token=…`, и строка с префиксом `Bearer`).
+3. При необходимости укажите **CORS-прокси** — он нужен только в веб-версии на GitHub Pages. В `Novera.exe` прокси уже встроен, поле можно оставить пустым.
+4. Нажмите «Подключить и синхронизировать».
+
+Что поддерживается:
+
+- **Каталог, поиск, плейлисты и любимые треки** для современных токенов `vk1.…` — через `https://api.vk.ru/method/catalog.*` (`v=5.282`, `client_id=6287487`), а также `execute.getPlaylist` для треков плейлистов;
+- **старые токены** (не `vk1.…`) — через `audio.get`, `audio.getPlaylists` и `audio.getById` по `api.vk.ru/method/` (`v=5.131`);
+- треки воспроизводятся по прямым ссылкам `Audio.url` (MP3/HLS), которые возвращает сам VK; ссылки живут ограниченное время и автоматически обновляются через `audio.getById`;
+- если VK не отдал поток или запретил доступ к аудио, Novera объясняет причину и предлагает кнопку **«Открыть»** — трек откроется в VK (`vk.com/audio?z=audio_<owner>_<id>`);
+- ошибки сопоставляются с понятными сообщениями: истёкший токен (код 5), доступ запрещён (15), слишком много запросов (6), капча (14), недоступность API или CORS-прокси.
+
+> API VK Music неофициальный и не имеет публичной документации для сторонних плееров; набор методов и требования могут измениться со стороны VK. Novera не хранит медиатеку и использует только те потоки, которые отдаёт сервис. Токен хранится локально и отправляется только в `api.vk.ru`.
 
 ### Spotify
 
@@ -99,19 +131,20 @@ Novera входит в Яндекс Музыку по **OAuth Device Flow** (к�
 
 ## CORS-прокси для веб-версии
 
-Воркер [`server/cloudflare-worker/worker.js`](server/cloudflare-worker/worker.js) проксирует `GET`-запросы к `api.music.yandex.net`, `api-v2.soundcloud.com`, `api.spotify.com` и `*.yandex.net` (XML/JSON `downloadInfoUrl` для потоков Яндекс Музыки), пробрасывая `Authorization` (только API-хостам) и `Accept-Language`.
+Воркер [`server/cloudflare-worker/worker.js`](server/cloudflare-worker/worker.js) проксирует `GET`-запросы к `api.music.yandex.net`, `api.vk.ru`, `api.vk.com`, `api-v2.soundcloud.com`, `api.spotify.com` и `*.yandex.net` (XML/JSON `downloadInfoUrl` для потоков Яндекс Музыки), пробрасывая `Authorization` (только API-хостам) и `Accept-Language`.
 
-Деплой без CLI: [dash.cloudflare.com](https://dash.cloudflare.com) → **Workers & Pages** → **Create Worker** → вставить `worker.js` → **Deploy**. Полученный адрес `https://novera-proxy.<поддомен>.workers.dev` вставьте в поле **«CORS-прокси»** в карточке Яндекс Музыки (или SoundCloud) на сайте. Подробнее — в [server/cloudflare-worker/README.md](server/cloudflare-worker/README.md).
+Деплой без CLI: [dash.cloudflare.com](https://dash.cloudflare.com) → **Workers & Pages** → **Create Worker** → вставить `worker.js` → **Deploy**. Полученный адрес `https://novera-proxy.<поддомен>.workers.dev` вставьте в поле **«CORS-прокси»** в карточке нужного сервиса на сайте. Подробнее — в [server/cloudflare-worker/README.md](server/cloudflare-worker/README.md).
 
 ## Структура репозитория
 
 ```
-docs/                      веб-приложение (раздаётся GitHub Pages из ветки main)
-  index.html
-  css/                     style.css, views.css, overlays.css, modals.css
+docs/                      веб-приложение и сайт (GitHub Pages раздаёт папку docs/ из ветки main)
+  index.html               веб-версия плеера
+  css/                     style.css, views.css, overlays.css, modals.css, minimal.css
   js/                      core, data, catalog, lyrics, audio, player, visualizer,
                            background, providers, ui, views, ui-modals, app
   assets/                  8 MP3-треков, 8 SVG-обложек, логотип, иконка
+  site/                    сайт-лендинг: index.html, site.css, site.js, assets/
 launcher.py                настольная оболочка: локальный сервер + Range + CORS-прокси + WebView2
 Novera.spec                конфигурация PyInstaller (onefile, без консоли)
 icon.ico                   иконка приложения
@@ -126,8 +159,8 @@ screenshots/               скриншоты для README
 ## Разработка
 
 ```powershell
-# 1) Только веб-версия (статика из docs/, без встроенного прокси)
-python tools/serve.py                  # http://127.0.0.1:4173/
+# 1) Только веб-версия и сайт (статика из docs/, без встроенного прокси)
+python tools/serve.py                  # http://127.0.0.1:4173/ и /site/
 
 # 2) Полноценный локальный запуск: сервер 127.0.0.1:47317 + прокси + окно WebView2
 python -m pip install -r requirements-build.txt
@@ -140,12 +173,15 @@ python launcher.py --no-window         # только сервер (для от�
 .\build.ps1                            # dist\Novera.exe (~30 МБ)
 
 # 4) UI-тесты (нужны Google Chrome и playwright: pip install playwright pillow)
+#    для сценариев с подменой API (oauth, vk) нужен dev-сервер без встроенного прокси:
 $env:NOVERA_URL = 'http://127.0.0.1:4173/'
-python tools/uitest.py all             # views, playback, drawers, modals, themes, misc, flows, oauth
+python tools/uitest.py all             # views, playback, drawers, modals, themes, misc, flows, oauth, vk
 python tools/smoke_live.py             # проверка опубликованной веб-версии на GitHub Pages
 ```
 
 Сценарий `oauth` в `tools/uitest.py` проверяет вход через Яндекс ID без реального Яндекса: перехватывает `oauth.yandex.ru/device/code`, `oauth.yandex.ru/token`, `api.music.yandex.net` и `*.yandex.net`, проверяет окно с кодом, опрос `authorization_pending` → токен, синхронизацию, воспроизведение трека (`download-info` → JSON/XML → подписанная ссылка `get-mp3` → звук в `<audio>`), обновление токена, отключение, миграцию старого PKCE-токена и ошибки (HTTP 451, CORS/анонимный токен, `expired_token`, `access_denied`, отмена).
+
+Сценарий `vk` проверяет VK Музыку с перехватом `api.vk.ru/method/**`: подключение по токену из ссылки, каталог и плейлисты, поиск, воспроизведение и обновление ссылки через `audio.getById`, кнопку «Открыть» для недоступного трека, ошибки 5/15/6/14 и CORS, отключение, а также устаревший путь для старых токенов.
 
 `tools/uitest_webview.py` проверяет уже собранный `Novera.exe` через CDP:
 
@@ -163,7 +199,7 @@ git add -A; git commit -m "…"; git push
 
 # exe — вручную прикладываем к GitHub Release
 .\build.ps1
-gh release create v1.0.1 dist\Novera.exe --title "Novera 1.0.1" --notes "Что нового"
+gh release upload v1.0.0 dist\Novera.exe --clobber
 ```
 
 ## Технологии
@@ -175,8 +211,8 @@ gh release create v1.0.1 dist\Novera.exe --title "Novera 1.0.1" --notes "Что 
 
 ## Лицензия и правовая информация
 
-Код и контент репозитория распространяются по лицензии [MIT](LICENSE). Демо-треки и обложки синтезированы специально для Novera. Spotify, Яндекс Музыка и SoundCloud — товарные знаки соответствующих правообладателей; Novera не аффилирована с ними, использует публичные (для Яндекса и SoundCloud — неофициальные) API и не хранит медиатеку сервисов.
+Код и контент репозитория распространяются по лицензии [MIT](LICENSE). Демо-треки и обложки синтезированы специально для Novera. Яндекс Музыка, VK Музыка, Spotify и SoundCloud — товарные знаки соответствующих правообладателей; Novera не аффилирована с ними, использует публичные (для Яндекса, VK и SoundCloud — неофициальные) API и не хранит медиатеку сервисов.
 
 ---
 
-**English (short):** Novera is a premium Russian-language music player available as a [web app](https://qpepmep.github.io/Novera/) and a portable Windows executable ([Novera.exe](https://github.com/qpepmep/Novera/releases/latest/download/Novera.exe)). It ships with 8 originally synthesized tracks, 8 animated themes, synchronized lyrics, an equalizer, a visualizer, local file import and integrations with Yandex Music (OAuth device-code login via Yandex ID), Spotify and SoundCloud. Sources live in [`docs/`](docs/); build with `.\build.ps1` (see [requirements-build.txt](requirements-build.txt)).
+**English (short):** Novera is a calm, minimalist Russian-language music player available as a [web app](https://qpepmep.github.io/Novera/), a [landing site](https://qpepmep.github.io/Novera/site/) and a portable Windows executable ([Novera.exe](https://github.com/qpepmep/Novera/releases/latest/download/Novera.exe)). It ships with 8 originally synthesized tracks, 8 themes, 4 calm visualizers, synchronized lyrics, an equalizer, local file import and integrations with Yandex Music (OAuth device-code login), VK Music (access token), Spotify and SoundCloud. Sources live in [`docs/`](docs/); build with `.\build.ps1` (see [requirements-build.txt](requirements-build.txt)).

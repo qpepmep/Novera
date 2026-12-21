@@ -4,26 +4,26 @@
   const NP = (window.NP = window.NP || {});
 
   NP.THEMES = [
-    { id: 'aurora', name: 'Aurora', ru: 'Северное сияние', desc: 'Ледяное сияние и мягкие волны', colors: ['#3ef0c2', '#38bdf8', '#8b5cf6'], mode: 'dark' },
-    { id: 'nebula', name: 'Nebula', ru: 'Туманность', desc: 'Глубокий космос и звёздная пыль', colors: ['#c084fc', '#f472b6', '#60a5fa'], mode: 'dark' },
-    { id: 'neon', name: 'Neon', ru: 'Ретровейв', desc: 'Неоновая сетка и закатное солнце', colors: ['#ff2e97', '#00e5ff', '#ffd319'], mode: 'dark' },
-    { id: 'vinyl', name: 'Vinyl', ru: 'Тёплый винил', desc: 'Аналоговое тепло и пылинки в луче', colors: ['#f59e0b', '#fb7185', '#fcd34d'], mode: 'dark' },
-    { id: 'sakura', name: 'Sakura', ru: 'Сакура', desc: 'Лепестки на ночной воде', colors: ['#ff8fb3', '#ffd1dc', '#c084fc'], mode: 'dark' },
-    { id: 'cyber', name: 'Cyber', ru: 'Киберпанк', desc: 'Цифровой дождь и зелёный код', colors: ['#00ff9d', '#00c2ff', '#faff00'], mode: 'dark' },
-    { id: 'sunset', name: 'Sunset', ru: 'Закат', desc: 'Тёплые волны и янтарный свет', colors: ['#ff7a45', '#ff3d81', '#ffc24b'], mode: 'dark' },
-    { id: 'minimal', name: 'Minimal', ru: 'Минимализм', desc: 'Светлая тишина и чистая геометрия', colors: ['#4f46e5', '#0ea5e9', '#ec4899'], mode: 'light' },
+    { id: 'aurora', name: 'Aurora', ru: 'Северное сияние', desc: 'Мягкий нефритовый акцент', colors: ['#9ad1c3', '#8fb8de', '#b7a8e0'], mode: 'dark' },
+    { id: 'nebula', name: 'Nebula', ru: 'Туманность', desc: 'Сдержанная лаванда', colors: ['#b3a1e6', '#d2a0c4', '#8ea8dc'], mode: 'dark' },
+    { id: 'neon', name: 'Neon', ru: 'Ретровейв', desc: 'Приглушённые розовый и циан', colors: ['#e88bb5', '#86c7d6', '#d4bf7c'], mode: 'dark' },
+    { id: 'vinyl', name: 'Vinyl', ru: 'Тёплый винил', desc: 'Тёплый янтарь и терракота', colors: ['#d6a26a', '#d18a80', '#dcc089'], mode: 'dark' },
+    { id: 'sakura', name: 'Sakura', ru: 'Сакура', desc: 'Пыльная роза', colors: ['#dda0b3', '#e0c3ca', '#b5a1d4'], mode: 'dark' },
+    { id: 'cyber', name: 'Cyber', ru: 'Киберпанк', desc: 'Холодный шалфей и сталь', colors: ['#86cfb4', '#89bfd4', '#d0cc8a'], mode: 'dark' },
+    { id: 'sunset', name: 'Sunset', ru: 'Закат', desc: 'Тёплый закат без лишнего', colors: ['#dc977a', '#cc8191', '#d9b67f'], mode: 'dark' },
+    { id: 'minimal', name: 'Minimal', ru: 'Минимализм', desc: 'Светлая тема и чистая геометрия', colors: ['#4d5cc7', '#2f8fbf', '#b05f95'], mode: 'light' },
   ];
 
   NP.PROVIDERS_META = {
     demo: {
-      id: 'demo', name: 'Novera Local', short: 'Локально', color: '#3ef0c2', bg: 'linear-gradient(135deg,#0c4a42,#0b2a3a)',
+      id: 'demo', name: 'Novera Local', short: 'Локально', color: '#9ad1c3', bg: '#18211f',
       tag: 'Встроено', icon: 'N', desc: 'Восемь оригинальных треков, синтезированных специально для Novera. Работают всегда и полностью офлайн.',
       features: ['Полное воспроизведение', 'Тексты с синхронизацией', 'Плейлисты и лайки', 'Без интернета'],
       auth: null,
       note: 'Демо-каталог всегда доступен и не требует подключения.',
     },
     spotify: {
-      id: 'spotify', name: 'Spotify', short: 'Spotify', color: '#1DB954', bg: 'linear-gradient(135deg,#0b3d22,#071c12)',
+      id: 'spotify', name: 'Spotify', short: 'Spotify', color: '#73c08c', bg: '#16231b',
       tag: 'OAuth PKCE', icon: 'S', desc: 'Импортируйте свои плейлисты, ищите треки и слушайте превью. Вход напрямую, без сервера.',
       features: ['Поиск по каталогу', 'Импорт плейлистов и лайков', 'Обложки и метаданные', '30-сек превью, если доступны'],
       auth: [
@@ -41,7 +41,7 @@
       link: 'https://developer.spotify.com/dashboard',
     },
     yandex: {
-      id: 'yandex', name: 'Яндекс Музыка', short: 'Яндекс', color: '#FFCC00', bg: 'linear-gradient(135deg,#3a2c04,#1a1402)',
+      id: 'yandex', name: 'Яндекс Музыка', short: 'Яндекс', color: '#dcc35a', bg: '#242014',
       tag: 'Вход по коду · Яндекс ID', icon: 'Я', desc: 'Поиск, библиотека и плейлисты Яндекс Музыки. Вход через Яндекс ID по коду устройства — без Client ID и ручного токена.',
       features: ['Вход через Яндекс ID по коду', 'Поиск треков', 'Импорт плейлистов', 'Воспроизведение в Novera'],
       auth: null,
@@ -56,7 +56,7 @@
       link: 'https://ya.ru/device',
     },
     soundcloud: {
-      id: 'soundcloud', name: 'SoundCloud', short: 'SoundCloud', color: '#FF5500', bg: 'linear-gradient(135deg,#401204,#1c0903)',
+      id: 'soundcloud', name: 'SoundCloud', short: 'SoundCloud', color: '#dd9670', bg: '#241a15',
       tag: 'Client ID', icon: 'SC', desc: 'Поиск и стриминг независимой музыки. Подключение по client_id приложения SoundCloud.',
       features: ['Поиск треков', 'Стриминг, если доступен', 'Обложки и волны', 'Ссылки на оригинал'],
       auth: [
@@ -70,6 +70,23 @@
         'При ошибках CORS укажите прокси.',
       ],
       link: 'https://developers.soundcloud.com',
+    },
+    vk: {
+      id: 'vk', name: 'VK Музыка', short: 'VK', color: '#7aa7f0', bg: '#1b2740',
+      tag: 'Токен доступа', icon: 'VK', desc: 'Поиск, плейлисты и любимые треки VK Музыки. Подключение по токену доступа — пароль от аккаунта вводить не нужно.',
+      features: ['Поиск по каталогу VK', 'Моя музыка и плейлисты', 'Обложки и метаданные', 'Воспроизведение в Novera'],
+      auth: [
+        { key: 'token', label: 'Токен доступа VK', type: 'password', placeholder: 'vk1.a… или ссылка с access_token=…', hint: 'Токен с доступом к VK Музыке (начинается с vk1.… у новых токенов). Можно вставить и ссылку вида https://…/blank.html#access_token=… — Novera сама достанет токен. Хранится только на этом устройстве.' },
+        { key: 'proxy', label: 'CORS-прокси (необязательно)', type: 'text', placeholder: 'https://your-proxy/?url=', hint: 'Нужен только на сайте (github.io): VK API не отдаёт CORS-заголовки. В приложении Novera запросы уже идут через встроенный локальный прокси — поле можно не заполнять.' },
+      ],
+      note: 'VK не выдаёт сторонним приложениям официальный вход в Музыку, поэтому Novera подключается по вашему токену доступа: пароль вводится только на сайте VK. Ссылки на потоки VK действуют ограниченное время — Novera обновляет их автоматически. Часть треков может быть недоступна для прослушивания вне приложения VK.',
+      steps: [
+        'Получите токен доступа VK Музыки (vk1.…) — например, через открытый проект vk-audio-token или инструкции для VK Web в его README.',
+        'Вставьте токен (или ссылку с access_token) в поле выше и нажмите «Подключить».',
+        'Novera проверит вход, импортирует вашу музыку и плейлисты из VK.',
+        'На сайте (github.io) укажите CORS-прокси — Cloudflare Worker из папки server/. В Novera.exe прокси уже встроен.',
+      ],
+      link: 'https://github.com/ilyhalight/vk-audio',
     },
   };
 

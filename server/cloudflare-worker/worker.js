@@ -1,7 +1,7 @@
 /**
  * Novera CORS proxy — Cloudflare Worker
  * -------------------------------------
- * Нужен только веб-версии Novera (GitHub Pages): API Яндекс Музыки и SoundCloud
+ * Нужен только веб-версии Novera (GitHub Pages): API Яндекс Музыки, VK Музыки и SoundCloud
  * не отдают CORS-заголовки, поэтому браузер не может обращаться к ним напрямую.
  * В приложении Novera.exe такой прокси уже встроен в launcher.py и не требуется.
  *
@@ -19,6 +19,8 @@ const ALLOWED_HOSTS = new Set([
   'api.music.yandex.net',
   'api-v2.soundcloud.com',
   'api.spotify.com',
+  'api.vk.ru',
+  'api.vk.com',
 ]);
 const ALLOWED_SUFFIXES = ['.yandex.net']; // storage.mds.yandex.net и др. — download-info для потоков Яндекс Музыки
 function isAllowedHost(host) {
