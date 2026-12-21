@@ -48,16 +48,20 @@ def main():
             return {
                 login: !!c.querySelector('[data-action="yandex-login"]'),
                 client: !!c.querySelector('[data-provider-field="clientId"]'),
-                clientValue: (c.querySelector('[data-provider-field="clientId"]') || {}).value || '',
+                readonly: !!c.querySelector('.field.readonly'),
                 hint: ((c.querySelector('.oauth-head small') || {}).innerText || '').trim(),
-                redirect: ((c.querySelector('.field.readonly code') || {}).textContent || '').trim(),
-                fallback: !!c.querySelector('details.prov-advanced')
+                tag: ((c.querySelector('.prov-tag') || {}).innerText || '').trim(),
+                link: (c.querySelector('.prov-actions a[href="https://ya.ru/device"]') || {}).href || '',
+                proxy: !!c.querySelector('[data-provider-field="proxy"]'),
+                fallback: !!c.querySelector('details.prov-advanced'),
+                oldApi: typeof NP.providers.yandexLogin !== 'undefined' || typeof NP.providers.yandexClientId !== 'undefined',
             };
         }""")
         print('yandex card:', json.dumps(card, ensure_ascii=False))
-        assert card and card['login'] and card['client'] and card['fallback'], 'yandex card incomplete: %r' % (card,)
-        assert card['redirect'] == URL, 'card redirect %r != %r' % (card['redirect'], URL)
-        assert card['clientValue'] == '194391ed8f5644169fa04d21e50e4a29' and 'встроенный' in card['hint'].lower(), 'embedded Yandex Client ID not prefilled on live site: %r' % (card,)
+        assert card and card['login'] and card['fallback'] and card['proxy'], 'yandex card incomplete: %r' % (card,)
+        assert not card['client'] and not card['readonly'] and not card['oldApi'], 'legacy Yandex PKCE UI still live: %r' % (card,)
+        assert 'код' in card['hint'].lower() and 'ya.ru/device' in card['hint'].lower() and card['link'] == 'https://ya.ru/device', 'device-flow hint missing on live site: %r' % (card,)
+        assert 'код' in card['tag'].lower() and 'pkce' not in card['tag'].lower(), 'device-flow tag missing on live site: %r' % (card,)
 
         # воспроизведение и перемотка (Range-запросы к GitHub Pages)
         pg.evaluate("() => { location.hash = '#/home'; return 1; }")

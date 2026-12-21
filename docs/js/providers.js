@@ -7,12 +7,16 @@
 
   const SPOTIFY_SCOPES = 'user-read-private user-read-email playlist-read-private playlist-read-collaborative user-library-read streaming user-read-playback-state user-modify-playback-state';
   const SPOTIFY_TOKEN = 'https://accounts.spotify.com/api/token';
-  const YANDEX_AUTHORIZE = 'https://oauth.yandex.ru/authorize';
   const YANDEX_TOKEN = 'https://oauth.yandex.ru/token';
-  /* Client ID приложения «Для авторизации пользователей» с oauth.yandex.ru.
-     Это не секрет: Client ID передаётся в URL authorize, Client Secret не нужен — вход идёт по PKCE.
-     Значение можно переопределить в карточке интеграции. */
-  const YANDEX_DEFAULT_CLIENT_ID = '194391ed8f5644169fa04d21e50e4a29';
+  const YANDEX_DEVICE_CODE = 'https://oauth.yandex.ru/device/code';
+  const YANDEX_DEVICE_URL = 'https://ya.ru/device';
+  /* Публичные client_id/client_secret официального клиента Яндекс Музыки — их используют
+     открытые клиенты (MarshalX/yandex-music-token, yamu и др.). Обычное приложение с
+     oauth.yandex.ru получает токен только для Яндекс ID, и API Музыки его не принимает.
+     Вход идёт по Device Flow: код подтверждается на ya.ru/device, пароль вводится только
+     на сайте Яндекса, а Novera сама забирает токен и синхронизирует библиотеку. */
+  const YANDEX_MUSIC_CLIENT_ID = '23cabbbdc6cd418abb4b39c32c41195d';
+  const YANDEX_MUSIC_CLIENT_SECRET = '53bc75238f0c4d08a118e51fe9203300';
 
   function b64url(bytes) {
     let s = '';
@@ -55,8 +59,24 @@
     init() {
       ['demo', 'spotify', 'yandex', 'soundcloud'].forEach((id) => {
         this.cfg[id] = S.get('provider.' + id, null) || {};
+      });
+      /* Миграция: раньше вход шёл по PKCE через своё приложение oauth.yandex.ru. Такой токен
+         годится только для Яндекс ID — API Яндекс Музыки его не принимает. Сбрасываем его,
+         чтобы пользователь вошёл заново по коду устройства (Device Flow). */
+      const ycfg = this.cfg.yandex || {};
+      if (ycfg.oauth && ycfg.method !== 'device') {
+        const keep = {};
+        if (ycfg.proxy) keep.proxy = ycfg.proxy;
+        this.cfg.yandex = keep;
+        if (Object.keys(keep).length) S.set('provider.yandex', keep); else S.del('provider.yandex');
+        S.del('provider.yandex.imported');
+        S.del('provider.yandex.synced');
+        S.del('yandex.pkce');
+      }
+      ['demo', 'spotify', 'yandex', 'soundcloud'].forEach((id) => {
+        const cfg = this.cfg[id] || {};
         const imported = S.get('provider.' + id + '.imported', null);
-        const connected = id === 'demo' || !!(this.cfg[id] && (this.cfg[id].token || this.cfg[id].accessToken || (id === 'soundcloud' && this.cfg[id].clientId)));
+        const connected = id === 'demo' || !!(cfg.token || cfg.accessToken || (id === 'soundcloud' && cfg.clientId));
         this.state[id] = { connected, live: false, user: (imported && imported.user) || null, error: null, imported, lastSync: S.get('provider.' + id + '.synced', 0) };
       });
       NP.liveTracks = [];
@@ -104,7 +124,6 @@
       const prev = this.cfg[id] || {};
       const keep = {};
       if (id === 'yandex') {
-        if (prev.clientId) keep.clientId = prev.clientId;
         if (prev.proxy) keep.proxy = prev.proxy;
       }
       if (id === 'spotify' && prev.clientId) keep.clientId = prev.clientId;
@@ -266,10 +285,6 @@
     },
 
     /* -------------------------------------------------------------- Yandex */
-    yandexClientId() {
-      const cfg = this.cfg.yandex || {};
-      return String(cfg.clientId || YANDEX_DEFAULT_CLIENT_ID || '').trim();
-    },
     yandexUrl(path) {
       const base = 'https://api.music.yandex.net' + path;
       const cfg = this.cfg.yandex || {};
@@ -299,7 +314,7 @@
       if (!cfg.refreshToken) throw new Error('Нет refresh token');
       const body = new URLSearchParams({
         grant_type: 'refresh_token', refresh_token: cfg.refreshToken,
-        client_id: cfg.clientId || YANDEX_DEFAULT_CLIENT_ID || '',
+        client_id: YANDEX_MUSIC_CLIENT_ID, client_secret: YANDEX_MUSIC_CLIENT_SECRET,
       });
       const data = await request(YANDEX_TOKEN, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() });
       if (!data || !data.access_token) throw new Error((data && data.error_description) || 'Не удалось обновить токен');
@@ -309,86 +324,143 @@
       });
       return data;
     },
-    async yandexAuthUrl() {
-      const cfg = this.cfg.yandex || {};
-      const clientId = this.yandexClientId();
-      if (!clientId) throw new Error('Сначала укажите Client ID приложения Яндекс OAuth');
-      if (location.protocol === 'file:') throw new Error('OAuth не работает с file:// — откройте приложение через локальный сервер, exe или сайт');
-      const verifier = randomString(64);
-      const challenge = await pkceChallenge(verifier);
-      const state = randomString(16);
-      const redirect = this.redirectUri();
-      S.set('yandex.pkce', { verifier, state, ts: Date.now(), clientId, redirect });
-      const params = new URLSearchParams({
-        response_type: 'code', client_id: clientId, redirect_uri: redirect,
-        state, code_challenge: challenge, code_challenge_method: 'S256',
-      });
-      return YANDEX_AUTHORIZE + '?' + params.toString();
+
+    /* Вход по коду устройства (OAuth Device Flow). Пароль вводится только на ya.ru/device;
+       client_id/client_secret принадлежат официальному клиенту Яндекс Музыки — токены
+       сторонних OAuth-приложений API Музыки не принимает. */
+    yandexOAuthPost(url, params) {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 15000);
+      return fetch(url, {
+        method: 'POST', signal: ctrl.signal,
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams(params).toString(),
+      }).then(async (res) => {
+        let data = {};
+        try { data = (await res.json()) || {}; } catch (e) {}
+        return { ok: res.ok, status: res.status, data };
+      }).finally(() => clearTimeout(timer));
     },
-    async yandexLogin() {
-      const url = await this.yandexAuthUrl();
-      location.href = url;
+    yandexDeviceId() {
+      let id = S.get('yandex.deviceId', '');
+      if (!id) {
+        const arr = new Uint8Array(12);
+        crypto.getRandomValues(arr);
+        id = 'novera-' + Array.from(arr).map((b) => b.toString(16).padStart(2, '0')).join('');
+        S.set('yandex.deviceId', id);
+      }
+      return id;
     },
-    async yandexCallback() {
-      const q = new URLSearchParams(location.search);
-      const code = q.get('code');
-      const oauthError = q.get('error');
-      const saved = S.get('yandex.pkce', null);
-      const back = () => { try { history.replaceState({}, document.title, location.pathname + '#/integrations'); } catch (e) {} };
-      if (oauthError) {
-        S.del('yandex.pkce'); back();
-        NP.toast('Вход через Яндекс отменён', { type: 'info', sub: q.get('error_description') || oauthError });
-        return false;
-      }
-      if (!code) return false;
-      if (!saved || q.get('state') !== saved.state || (saved.ts && Date.now() - saved.ts > 15 * 60 * 1000)) {
-        S.del('yandex.pkce'); back();
-        NP.toast('OAuth: неверный state', { type: 'error', sub: 'Попробуйте войти через Яндекс ещё раз' });
-        return false;
-      }
+    async yandexDeviceStart() {
+      let res;
       try {
-        const cfg = this.cfg.yandex || {};
-        const clientId = saved.clientId || cfg.clientId || YANDEX_DEFAULT_CLIENT_ID;
-        const body = new URLSearchParams({
-          grant_type: 'authorization_code', code, client_id: clientId, code_verifier: saved.verifier,
+        res = await this.yandexOAuthPost(YANDEX_DEVICE_CODE, {
+          client_id: YANDEX_MUSIC_CLIENT_ID, device_id: this.yandexDeviceId(), device_name: 'Novera',
         });
-        const data = await request(YANDEX_TOKEN, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() });
-        if (!data || !data.access_token) throw new Error((data && data.error_description) || 'Яндекс не вернул токен');
-        S.del('yandex.pkce');
-        this.save('yandex', {
-          clientId, token: data.access_token, refreshToken: data.refresh_token || '',
-          expiresAt: data.expires_in ? Date.now() + data.expires_in * 1000 : 0,
-          oauth: true, connected: true,
-        });
-        this.state.yandex.connected = true;
-        this.state.yandex.error = null;
-        this.state.yandex.user = { name: 'Яндекс ID' };
-        back();
-        NP.toast('Вход выполнен', { type: 'success', sub: 'Синхронизируем Яндекс Музыку…' });
-        try {
-          await this.syncYandex();
-          NP.toast('Яндекс Музыка подключена', { type: 'success', sub: 'Плейлисты и треки импортированы' });
-        } catch (syncErr) {
-          NP.toast('Вход выполнен, но синхронизация не удалась', { type: 'info', sub: String((syncErr && syncErr.message) || syncErr) });
-        }
-        return true;
       } catch (e) {
-        S.del('yandex.pkce'); back();
-        this.state.yandex.error = e.message;
-        NP.toast('Не удалось войти через Яндекс', { type: 'error', sub: String((e && e.message) || e) });
-        return false;
+        const msg = String((e && e.message) || e);
+        if (/Failed to fetch|NetworkError|Load failed|Network request failed|abort/i.test(msg)) {
+          throw new Error('Не удалось связаться с oauth.yandex.ru. Проверьте подключение к интернету и повторите попытку.');
+        }
+        throw e;
       }
+      const d = res.data || {};
+      if (!res.ok || !d.device_code || !d.user_code) {
+        throw new Error('Яндекс не выдал код устройства: ' + (d.error_description || d.error || ('HTTP ' + res.status)));
+      }
+      return {
+        deviceCode: d.device_code,
+        userCode: String(d.user_code),
+        verificationUrl: d.verification_url || YANDEX_DEVICE_URL,
+        interval: Math.max(1, parseInt(d.interval, 10) || 5),
+        expiresIn: Math.max(30, parseInt(d.expires_in, 10) || 300),
+        startedAt: Date.now(),
+      };
+    },
+    async yandexDevicePoll(device) {
+      const res = await this.yandexOAuthPost(YANDEX_TOKEN, {
+        grant_type: 'device_code', code: device.deviceCode,
+        client_id: YANDEX_MUSIC_CLIENT_ID, client_secret: YANDEX_MUSIC_CLIENT_SECRET,
+      });
+      const d = res.data || {};
+      if (res.ok && d.access_token) return { status: 'ok', data: d };
+      const err = String(d.error || '');
+      if (err === 'authorization_pending') return { status: 'pending' };
+      if (err === 'slow_down') return { status: 'slow_down', interval: d.interval };
+      if (err === 'expired_token') return { status: 'expired' };
+      if (err === 'access_denied') return { status: 'denied' };
+      return { status: 'error', message: d.error_description || err || ('HTTP ' + res.status) };
+    },
+    async yandexApplyToken(data) {
+      const expiresAt = data.expires_in ? Date.now() + Number(data.expires_in) * 1000 : 0;
+      this.save('yandex', {
+        method: 'device', oauth: true, connected: true,
+        token: data.access_token, refreshToken: data.refresh_token || '',
+        expiresAt,
+      });
+      this.state.yandex.connected = true;
+      this.state.yandex.error = null;
+      if (!this.state.yandex.user) this.state.yandex.user = { name: 'Яндекс' };
+      NP.bus.emit('providers');
+      return { expiresAt };
+    },
+    /* Опрашивает /token, пока код не подтвердят на ya.ru/device.
+       Возвращает { ok:true, syncError } или { ok:false, reason:'cancelled'|'expired'|'denied'|'error', message }. */
+    async yandexDeviceComplete(device, opts = {}) {
+      const stop = opts.shouldStop || (() => false);
+      const emit = (s) => { if (opts.onStatus) { try { opts.onStatus(s); } catch (e) {} } };
+      let interval = device.interval || 5;
+      const expiresAt = (device.startedAt || Date.now()) + (device.expiresIn || 300) * 1000;
+      let netFails = 0;
+      const pause = async (ms) => {
+        const until = Date.now() + ms;
+        while (Date.now() < until) {
+          if (stop()) return false;
+          await new Promise((r) => setTimeout(r, Math.min(150, Math.max(10, until - Date.now()))));
+        }
+        return !stop();
+      };
+      while (!stop()) {
+        if (Date.now() >= expiresAt) return { ok: false, reason: 'expired' };
+        emit({ state: 'waiting', expiresAt, interval });
+        const okWait = await pause(Math.min(interval * 1000, expiresAt - Date.now()));
+        if (!okWait) break;
+        if (Date.now() >= expiresAt) return { ok: false, reason: 'expired' };
+        let r;
+        try {
+          r = await this.yandexDevicePoll(device);
+        } catch (e) {
+          netFails += 1;
+          if (netFails >= 3) return { ok: false, reason: 'error', message: 'Не удалось связаться с oauth.yandex.ru. Проверьте подключение к интернету.' };
+          emit({ state: 'retry', expiresAt, interval });
+          continue;
+        }
+        netFails = 0;
+        if (r.status === 'pending') { emit({ state: 'pending', expiresAt, interval }); continue; }
+        if (r.status === 'slow_down') {
+          interval = Math.max(interval + 1, parseInt(r.interval, 10) || 0);
+          emit({ state: 'slow_down', expiresAt, interval });
+          continue;
+        }
+        if (r.status === 'expired') return { ok: false, reason: 'expired' };
+        if (r.status === 'denied') return { ok: false, reason: 'denied' };
+        if (r.status === 'error') return { ok: false, reason: 'error', message: r.message };
+        if (r.status === 'ok') {
+          if (stop()) break;
+          await this.yandexApplyToken(r.data);
+          emit({ state: 'ok', expiresAt });
+          let syncError = null;
+          try { await this.syncYandex(); } catch (e) { syncError = String((e && e.message) || e); }
+          return { ok: true, syncError };
+        }
+      }
+      return { ok: false, reason: 'cancelled' };
     },
     async oauthCallback() {
       const q = new URLSearchParams(location.search);
       if (!q.get('code') && !q.get('error')) return false;
-      const state = q.get('state') || '';
-      const ya = S.get('yandex.pkce', null);
       const sp = S.get('spotify.pkce', null);
-      if (ya && state && state === ya.state) return this.yandexCallback();
-      if (sp && state && state === sp.state) return this.spotifyCallback();
-      if (ya && !sp) return this.yandexCallback();
-      if (sp && !ya) return this.spotifyCallback();
+      if (sp) return this.spotifyCallback();
       try { history.replaceState({}, document.title, location.pathname + '#/integrations'); } catch (e) {}
       NP.toast('Не удалось завершить вход', { type: 'error', sub: q.get('error_description') || 'Сессия входа истекла — попробуйте ещё раз' });
       return false;
@@ -396,12 +468,27 @@
     async yandexApi(path) {
       await this.yandexEnsure();
       const cfg = this.cfg.yandex || {};
+      const viaProxy = this.localShell || !!(cfg.proxy || '').trim();
       try {
         return await request(this.yandexUrl(path), { headers: { Authorization: 'OAuth ' + cfg.token, 'Accept-Language': 'ru' } });
       } catch (e) {
         const msg = String((e && e.message) || e);
         if (/Failed to fetch|NetworkError|Load failed|Network request failed/i.test(msg)) {
-          throw new Error('Яндекс API недоступен из браузера (CORS). Укажите CORS-прокси в карточке интеграции.');
+          throw new Error(viaProxy
+            ? 'Не удалось связаться с API Яндекс Музыки. Проверьте подключение к интернету и повторите попытку.'
+            : 'Яндекс API недоступен из браузера (CORS). В приложении Novera прокси уже встроен, а на сайте укажите CORS-прокси в карточке интеграции.');
+        }
+        if (/^HTTP 451\b/.test(msg)) {
+          throw new Error('Яндекс Музыка недоступна из вашей сети (HTTP 451). Если включён VPN, отключите его или выберите российский сервер.');
+        }
+        if (/^HTTP 401\b/.test(msg)) {
+          throw new Error('Яндекс Музыка не приняла токен (HTTP 401). Войдите через Яндекс заново.');
+        }
+        if (/^HTTP 403\b/.test(msg)) {
+          throw new Error('Доступ к API Яндекс Музыки запрещён (HTTP 403). Проверьте CORS-прокси или войдите через Яндекс заново.');
+        }
+        if ((cfg.proxy || '').trim() && /^HTTP 5\d\d\b/.test(msg)) {
+          throw new Error('CORS-прокси не отвечает (' + msg.split(' — ')[0] + '). Проверьте адрес прокси в карточке интеграции.');
         }
         throw e;
       }
@@ -425,6 +512,9 @@
     async yandexVerify() {
       const data = await this.yandexApi('/account/status');
       const acc = (data.result && data.result.account) || {};
+      if (!acc.uid) {
+        throw new Error('Яндекс не подтвердил вход в Музыку. Нажмите «Войти через Яндекс» и подтвердите новый код.');
+      }
       this.state.yandex.connected = true;
       this.state.yandex.user = { name: acc.displayName || acc.login || 'Аккаунт', login: acc.login, id: acc.uid, avatar: acc.avatarUrl };
       NP.bus.emit('providers');
@@ -440,12 +530,12 @@
       try {
         const { acc } = await this.yandexVerify();
         const uid = acc.uid;
-        if (!uid) throw new Error('Не удалось определить uid аккаунта');
         const imported = { user: this.state.yandex.user, tracks: [], playlists: [] };
         const seen = new Set();
         const add = (t) => { if (t && !seen.has(t.id)) { seen.add(t.id); imported.tracks.push(t); } };
-        let pls = [];
-        try { pls = (await this.yandexApi('/users/' + uid + '/playlists/list')).result || []; } catch (e) { console.warn(e); }
+        /* Список плейлистов обязателен: если API вернул 451/401 или CORS-ошибку, показываем её,
+           а не «пустую» синхронизацию. Ошибки отдельных плейлистов не срывают импорт. */
+        const pls = (await this.yandexApi('/users/' + uid + '/playlists/list')).result || [];
         for (const p of pls.slice(0, 8)) {
           try {
             const full = await this.yandexApi('/users/' + uid + '/playlists/' + p.kind + '?rich=false');
@@ -462,11 +552,13 @@
         imported.live = true;
         this.setImported('yandex', imported);
         this.state.yandex.live = true;
+        this.state.yandex.error = null;
         NP.bus.emit('providers');
         return imported;
       } catch (e) {
-        this.state.yandex.error = e.message;
+        this.state.yandex.error = String((e && e.message) || e);
         this.state.yandex.connected = !!this.cfg.yandex.token;
+        this.state.yandex.live = false;
         NP.bus.emit('providers');
         throw e;
       }

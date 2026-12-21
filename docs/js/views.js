@@ -516,19 +516,16 @@
     const redirect = (location.origin && location.origin !== 'null') ? NP.providers.redirectUri() : '';
     let formHTML = '';
     if (id === 'yandex') {
-      const defId = (NP.providers.yandexClientId && NP.providers.yandexClientId()) || '';
       formHTML = `<div class="prov-form prov-form-yandex">
         <div class="oauth-head">
           <span class="oauth-ico">${icon('user')}</span>
-          <div><b>Вход через Яндекс ID</b><small>${defId && !cfg.clientId ? 'Используется встроенный Client ID — просто нажмите «Войти через Яндекс».' : 'Укажите Client ID приложения с oauth.yandex.ru — токен будет получен автоматически.'}</small></div>
+          <div><b>Вход через Яндекс ID по коду</b><small>Нажмите «Войти через Яндекс», откройте «ya.ru/device» и введите код с экрана. Пароль вводится только на сайте Яндекса — Novera его не видит.</small></div>
         </div>
-        <label class="field"><span class="field-label">Client ID приложения Яндекс OAuth <em>не секрет</em></span><input type="text" data-provider-field="clientId" data-provider="yandex" value="${esc(cfg.clientId || defId || '')}" placeholder="Например, 1a2b3c4d5e6f…" autocomplete="off" spellcheck="false"><small class="field-hint">Свойства приложения на oauth.yandex.ru → ClientID. Client Secret не нужен: используется PKCE.</small></label>
-        ${redirect ? `<div class="field readonly"><span class="field-label">Redirect URI для OAuth</span><div class="copy-row"><code>${esc(redirect)}</code><button class="btn xs ghost" data-action="copy-text" data-copy="${esc(redirect)}" type="button">${icon('link')}Копировать</button></div><small class="field-hint">Добавьте адрес в приложении: Платформы → Веб-сервисы → Redirect URI. Для exe и для сайта адреса разные — добавьте оба.</small></div>` : ''}
         <details class="prov-advanced">
           <summary>${icon('key')}<span>Ручной токен и прокси</span><small>запасной вариант</small></summary>
           <div class="prov-advanced-body">
-            <label class="field"><span class="field-label">OAuth-токен (вручную)</span><input type="password" data-provider-field="token" data-provider="yandex" value="${esc(cfg.token || '')}" placeholder="y0_Ag…" autocomplete="off" spellcheck="false"><small class="field-hint">Если вход через Яндекс недоступен. Хранится только на этом устройстве.</small></label>
-            <label class="field"><span class="field-label">CORS-прокси</span><input type="text" data-provider-field="proxy" data-provider="yandex" value="${esc(cfg.proxy || '')}" placeholder="https://novera-proxy.ваш-ник.workers.dev/" autocomplete="off" spellcheck="false"><small class="field-hint">Нужен только на сайте (github.io) для запросов к api.music.yandex.net. В приложении Novera запросы уже идут через встроенный локальный прокси — поле можно не заполнять. Подойдёт Cloudflare Worker из папки server/.</small></label>
+            <label class="field"><span class="field-label">OAuth-токен (вручную)</span><input type="password" data-provider-field="token" data-provider="yandex" value="${esc(cfg.token || '')}" placeholder="y0_Ag…" autocomplete="off" spellcheck="false"><small class="field-hint">Если вход по коду недоступен. Хранится только на этом устройстве.</small></label>
+            <label class="field"><span class="field-label">CORS-прокси</span><input type="text" data-provider-field="proxy" data-provider="yandex" value="${esc(cfg.proxy || '')}" placeholder="https://novera-proxy.ваш-ник.workers.dev/" autocomplete="off" spellcheck="false"><small class="field-hint">Нужен только на сайте (github.io) для запросов к api.music.yandex.net: браузер блокирует их напрямую. В приложении Novera запросы уже идут через встроенный локальный прокси — поле можно не заполнять. Подойдёт Cloudflare Worker из папки server/.</small></label>
             <button class="btn ghost sm" data-action="connect-yandex-token" data-provider="yandex" type="button">${icon('plug')}Подключить по токену</button>
           </div>
         </details>
@@ -551,7 +548,7 @@
             ? `<button class="btn primary yandex-login-btn" data-action="yandex-login" data-provider="yandex">${icon('login')}Войти через Яндекс</button>`
             : `<button class="btn primary" data-action="connect-provider" data-provider="${id}">${icon('plug')}${id === 'spotify' ? 'Войти и подключить' : 'Подключить'}</button>`)}
         ${connected ? `<button class="btn ghost danger-text" data-action="disconnect-provider" data-provider="${id}">${icon('logout')}Отключить</button>` : ''}
-        ${m.link ? `<a class="btn ghost" href="${m.link}" target="_blank" rel="noopener">${icon('external')}${id === 'yandex' ? 'oauth.yandex.ru' : 'Сайт сервиса'}</a>` : ''}
+        ${m.link ? `<a class="btn ghost" href="${m.link}" target="_blank" rel="noopener">${icon('external')}${id === 'yandex' ? 'ya.ru/device' : 'Сайт сервиса'}</a>` : ''}
       </div>`;
     return `<article class="prov-card prov-${id} ${connected ? 'connected' : ''} reveal" id="prov-${id}" style="--pc:${m.color};--pbg:${m.bg}">
       <header class="prov-head">
@@ -562,7 +559,7 @@
       <p class="prov-desc">${esc(m.desc)}</p>
       <ul class="prov-features">${(m.features || []).map((f) => `<li>${icon('check')}${esc(f)}</li>`).join('')}</ul>
       ${stats}
-      ${connected && status.error ? `<div class="inline-note warn">${icon('alert')}<span>${esc(status.error)}</span></div>` : ''}
+      ${connected && status.error ? `<div class="inline-note warn">${icon('alert')}<span>${esc(status.detail || '')}</span></div>` : ''}
       ${formHTML}
       ${actions}
       ${m.steps ? `<details class="prov-steps-box" ${connected ? '' : 'open'}><summary>Как подключить</summary><ol class="prov-steps">${m.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol></details>` : ''}

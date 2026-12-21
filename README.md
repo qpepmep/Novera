@@ -7,7 +7,7 @@
 [![Веб-версия](https://img.shields.io/badge/Открыть_веб--версию-qpepmep.github.io%2FNovera-3ef0c2?style=for-the-badge&logo=googlechrome&logoColor=white)](https://qpepmep.github.io/Novera/)
 [![Скачать Novera.exe](https://img.shields.io/badge/Скачать_Novera.exe-Windows_10%2F11-ffcc00?style=for-the-badge&logo=windows&logoColor=black)](https://github.com/qpepmep/Novera/releases/latest/download/Novera.exe)
 
-[Веб-версия](https://qpepmep.github.io/Novera/) · [Скачать для Windows](https://github.com/qpepmep/Novera/releases/latest) · [Яндекс OAuth](#яндекс-музыка-вход-через-яндекс-id) · [CORS-прокси](#cors-прокси-для-веб-версии)
+[Веб-версия](https://qpepmep.github.io/Novera/) · [Скачать для Windows](https://github.com/qpepmep/Novera/releases/latest) · [Яндекс Музыка](#яндекс-музыка-вход-по-коду) · [CORS-прокси](#cors-прокси-для-веб-версии)
 
 </div>
 
@@ -21,7 +21,7 @@
 - **Синхронизированные тексты** песен, полноэкранный режим «Сейчас играет», мини-плеер и адаптивная вёрстка для узких окон.
 - **Библиотека** — свои плейлисты, лайки, локальные MP3-файлы (импорт с устройства, хранение в IndexedDB), история.
 - **Поиск и командная палитра** (`Ctrl+K`) — быстрый переход по разделам, трекам и действиям.
-- **Интеграции**: Яндекс Музыка (вход через Яндекс ID), Spotify (OAuth PKCE), SoundCloud, а также демо-каталог.
+- **Интеграции**: Яндекс Музыка (вход через Яндекс ID по коду), Spotify (OAuth PKCE), SoundCloud, а также демо-каталог.
 - **Горячие клавиши**, контекстные меню, профиль, настройки, уведомления.
 
 | Тема Neon | Текст песни |
@@ -54,41 +54,29 @@
 
 Novera Local — 8 треков, работают всегда и без интернета.
 
-### Яндекс Музыка: вход через Яндекс ID
+### Яндекс Музыка: вход по коду
 
-Novera входит в Яндекс Музыку по **OAuth 2.0 Authorization Code + PKCE** — как обычный сайт: вы нажимаете «Войти через Яндекс», входите или регистрируете Яндекс ID и возвращаетесь в Novera. Вставлять токен вручную не нужно (ручной токен остался запасным вариантом в разделе «Ручной токен и прокси»).
+Novera входит в Яндекс Музыку по **OAuth Device Flow** (как на ТВ-приставках): вы нажимаете «Войти через Яндекс», Novera показывает код и открывает `ya.ru/device`, вы вводите код на сайте Яндекса и подтверждаете вход. Пароль вводится только на сайте Яндекса — Novera его не видит. Вставлять токен вручную не нужно (ручной токен остался запасным вариантом в разделе «Ручной токен и прокси»).
 
-В Novera уже встроен Client ID приложения Novera (`194391ed8f5644169fa04d21e50e4a29` — это не секрет, он передаётся в URL), поэтому поле **Client ID** в карточке заполнено автоматически: достаточно нажать **«Войти через Яндекс»**. Для этого приложения на oauth.yandex.ru зарегистрированы Redirect URI:
-
-- `http://127.0.0.1:47317/` — для приложения `Novera.exe`;
-- `https://qpepmep.github.io/Novera/` — для веб-версии.
+Почему так, а не через «обычное» OAuth-приложение с oauth.yandex.ru: токены сторонних приложений Яндекс ID API Яндекс Музыки не принимает (аккаунт возвращается анонимным, `/account/status` без `uid`, поиск и плейлисты — `401`). Поэтому используется Device Flow с публичными ключами официального клиента Яндекс Музыки — теми же, что в открытых клиентах (MarshalX/yandex-music-token, yamu и др.).
 
 Вход выполняется за несколько секунд:
 
 1. Откройте **Сервисы и интеграции → Яндекс Музыка**.
-2. Нажмите **«Войти через Яндекс»** — откроется страница Яндекс ID.
-3. Войдите в свой Яндекс ID (или зарегистрируйтесь) и разрешите доступ.
-4. Яндекс вернёт вас на страницу интеграций: Novera получит токен и синхронизирует аккаунт, плейлисты и треки.
-
-<details>
-<summary>Своё приложение OAuth (если хотите использовать собственный Client ID)</summary>
-
-1. Откройте [oauth.yandex.ru](https://oauth.yandex.ru/) → **Создать приложение** → выберите **«Для авторизации пользователей»** (не «Для доступа к API или отладке»).
-2. На шаге **Платформы приложения** включите **«Веб-сервисы»** и добавьте Redirect URI `http://127.0.0.1:47317/` и/или `https://qpepmep.github.io/Novera/`. На шаге «Права доступа» отметьте хотя бы одно базовое право (например, «Доступ к логину, имени и фамилии, полу»). Специальные права Музыки не нужны.
-3. Скопируйте **Client ID** из свойств приложения (Client Secret **не нужен**: используется PKCE).
-4. Вставьте Client ID в поле карточки Яндекс Музыки — он переопределит встроенный.
-
-</details>
+2. Нажмите **«Войти через Яндекс»** — откроется окно с кодом (например, `iarucnra`) и страница `ya.ru/device` в браузере.
+3. Введите код на `ya.ru/device` и подтвердите вход под своим Яндекс ID.
+4. Novera сама заметит подтверждение, получит токен и синхронизирует аккаунт, плейлисты и треки. Код действует 5 минут; если истёк — нажмите «Получить новый код».
 
 Что происходит под капотом:
 
-- перед редиректом генерируются `code_verifier` (64 случайных байта) и `code_challenge = BASE64URL(SHA-256(verifier))`, а также случайный `state`;
-- редирект идёт на `https://oauth.yandex.ru/authorize` с `response_type=code`, `client_id`, `redirect_uri`, `state`, `code_challenge`, `code_challenge_method=S256`;
-- на `https://oauth.yandex.ru/token` отправляется `POST` с `grant_type=authorization_code`, `code`, `client_id`, `code_verifier` — без `client_secret`;
-- при истечении токена выполняется попытка `grant_type=refresh_token`; если Яндекс отклонит обновление, Novera попросит войти заново;
-- `state` проверяется, а `code_verifier` и токены никуда не пересылаются, кроме `oauth.yandex.ru`.
+- `POST https://oauth.yandex.ru/device/code` (`client_id`, `device_id`, `device_name=Novera`) возвращает `device_code`, `user_code`, `verification_url` и интервал опроса;
+- Novera опрашивает `POST https://oauth.yandex.ru/token` (`grant_type=device_code`, `code`, `client_id`, `client_secret`), пока Яндекс не вернёт токен; ответы `authorization_pending` / `slow_down` / `expired_token` / `access_denied` обрабатываются, а при закрытии окна опрос останавливается;
+- токен, `refresh_token` и срок действия сохраняются только в локальном хранилище; при истечении выполняется `grant_type=refresh_token`;
+- старые токены, полученные через собственное OAuth-приложение (вход по PKCE в версиях до 1.0.0), при запуске автоматически отбрасываются: API Музыки их не принимает, поэтому нужно войти заново по коду.
 
-> **CORS.** `api.music.yandex.net` не отдаёт CORS-заголовки, поэтому браузер не может обращаться к нему напрямую с чужого домена. В `Novera.exe` запросы к API идут через встроенный локальный прокси (`http://127.0.0.1:47317/__novera/proxy?url=…`) — там вход и синхронизация работают сразу. В веб-версии на GitHub Pages укажите свой CORS-прокси в карточке интеграции — готовый воркер лежит в [`server/cloudflare-worker`](server/cloudflare-worker).
+> **CORS.** `api.music.yandex.net` не отдаёт CORS-заголовки, поэтому браузер не может обращаться к нему напрямую с чужого домена. В `Novera.exe` запросы к API идут через встроенный локальный прокси (`http://127.0.0.1:47317/__novera/proxy?url=…`) — там вход и синхронизация работают сразу. В веб-версии на GitHub Pages укажите свой CORS-прокси в карточке интеграции — готовый воркер лежит в [`server/cloudflare-worker`](server/cloudflare-worker). Без прокси сайт покажет ошибку CORS.
+
+> **VPN и HTTP 451.** Если включён VPN с зарубежным сервером (например, Германия или ЕС), API Яндекс Музыки отвечает `451 Unavailable For Legal Reasons` — поиск и синхронизация не работают. Отключите VPN для Novera или выберите российский сервер: Novera покажет понятное сообщение вместо пустого списка.
 
 > API Яндекс Музыки неофициальный. Novera импортирует метаданные, плейлисты и поиск, а прослушивание открывает в Яндекс Музыке.
 
@@ -150,7 +138,7 @@ python tools/uitest.py all             # views, playback, drawers, modals, theme
 python tools/smoke_live.py             # проверка опубликованной веб-версии на GitHub Pages
 ```
 
-Сценарий `oauth` в `tools/uitest.py` проверяет весь вход через Яндекс ID без реального Яндекса: поднимает локальный `code_challenge` (PKCE S256), перехватывает `oauth.yandex.ru/authorize`, `oauth.yandex.ru/token` и `api.music.yandex.net`, проверяет обмен кода, синхронизацию, обновление токена, отключение и ошибки (`state`, `access_denied`).
+Сценарий `oauth` в `tools/uitest.py` проверяет вход через Яндекс ID без реального Яндекса: перехватывает `oauth.yandex.ru/device/code`, `oauth.yandex.ru/token` и `api.music.yandex.net`, проверяет окно с кодом, опрос `authorization_pending` → токен, синхронизацию, обновление токена, отключение, миграцию старого PKCE-токена и ошибки (HTTP 451, CORS/анонимный токен, `expired_token`, `access_denied`, отмена).
 
 `tools/uitest_webview.py` проверяет уже собранный `Novera.exe` через CDP:
 
@@ -184,4 +172,4 @@ gh release create v1.0.1 dist\Novera.exe --title "Novera 1.0.1" --notes "Что 
 
 ---
 
-**English (short):** Novera is a premium Russian-language music player available as a [web app](https://qpepmep.github.io/Novera/) and a portable Windows executable ([Novera.exe](https://github.com/qpepmep/Novera/releases/latest/download/Novera.exe)). It ships with 8 originally synthesized tracks, 8 animated themes, synchronized lyrics, an equalizer, a visualizer, local file import and integrations with Yandex Music (OAuth PKCE login via Yandex ID), Spotify and SoundCloud. Sources live in [`docs/`](docs/); build with `.\build.ps1` (see [requirements-build.txt](requirements-build.txt)).
+**English (short):** Novera is a premium Russian-language music player available as a [web app](https://qpepmep.github.io/Novera/) and a portable Windows executable ([Novera.exe](https://github.com/qpepmep/Novera/releases/latest/download/Novera.exe)). It ships with 8 originally synthesized tracks, 8 animated themes, synchronized lyrics, an equalizer, a visualizer, local file import and integrations with Yandex Music (OAuth device-code login via Yandex ID), Spotify and SoundCloud. Sources live in [`docs/`](docs/); build with `.\build.ps1` (see [requirements-build.txt](requirements-build.txt)).

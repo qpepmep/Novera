@@ -98,8 +98,8 @@ with sync_playwright() as p:
       } catch (e) { out.upstream = 'ERR ' + e; }
       out.yandexUrl = NP.providers.yandexUrl('/account/status');
       const c = document.querySelector('#prov-yandex');
-      out.yandexDefault = NP.providers.yandexClientId();
-      out.card = c ? { loginBtn: !!c.querySelector('[data-action="yandex-login"]'), clientInput: !!c.querySelector('[data-provider-field="clientId"]'), clientValue: (c.querySelector('[data-provider-field="clientId"]') || {}).value || '', hint: ((c.querySelector('.oauth-head small') || {}).innerText || '').trim(), redirect: (c.querySelector('.field.readonly code') || {}).textContent || '' } : null;
+      out.oldYandexApi = typeof NP.providers.yandexLogin !== 'undefined' || typeof NP.providers.yandexClientId !== 'undefined';
+      out.card = c ? { loginBtn: !!c.querySelector('[data-action="yandex-login"]'), clientInput: !!c.querySelector('[data-provider-field="clientId"]'), readonly: !!c.querySelector('.field.readonly'), hint: ((c.querySelector('.oauth-head small') || {}).innerText || '').trim(), link: (c.querySelector('.prov-actions a[href="https://ya.ru/device"]') || {}).href || '', tag: ((c.querySelector('.prov-tag') || {}).innerText || '').trim() } : null;
       return out;
     }""")
     print('shell/proxy:', json.dumps(sh, ensure_ascii=False))
@@ -107,8 +107,9 @@ with sync_playwright() as p:
     assert sh['denied'] == 400, 'proxy must reject foreign hosts'
     assert isinstance(sh['upstream'], dict) and sh['upstream']['status'] in (401, 403) and sh['upstream']['type'] == 'basic', 'proxy did not pass through upstream response'
     assert sh['yandexUrl'].startswith('__novera/proxy?url='), 'yandex API calls should go through the built-in proxy'
-    assert sh['card'] and sh['card']['loginBtn'] and sh['card']['clientInput'] and sh['card']['redirect'].endswith(':47317/'), 'yandex OAuth card missing or redirect mismatch'
-    assert sh['yandexDefault'] == '194391ed8f5644169fa04d21e50e4a29' and sh['card']['clientValue'] == '194391ed8f5644169fa04d21e50e4a29' and 'встроенный' in sh['card']['hint'].lower(), 'embedded Yandex Client ID missing in exe'
+    assert sh['card'] and sh['card']['loginBtn'] and not sh['card']['clientInput'] and not sh['card']['readonly'], 'yandex device-flow card missing or legacy fields still present: %r' % sh['card']
+    assert 'код' in sh['card']['hint'].lower() and 'ya.ru/device' in sh['card']['hint'].lower() and sh['card']['link'] == 'https://ya.ru/device', 'device-flow hint/link missing in exe: %r' % sh['card']
+    assert not sh['oldYandexApi'] and 'код' in sh['card']['tag'].lower() and 'pkce' not in sh['card']['tag'].lower(), 'old PKCE code still present in exe'
     shot('wv-integrations')
     ev("() => { location.hash = '#/home'; return 1; }")
     pg.wait_for_timeout(500)

@@ -327,7 +327,7 @@ html[data-theme="minimal"] .prov-status.err { color: #b91c1c; }
 .prov-note svg { width: 15px; height: 15px; margin-top: 1px; flex: 0 0 auto; }
 
 /* Yandex OAuth card */
-.oauth-head { display: flex; align-items: center; gap: 11px; padding: 10px 12px; border-radius: 14px; background: linear-gradient(135deg, rgba(255, 204, 0, .14), rgba(255, 204, 0, .03)); border: 1px solid rgba(255, 204, 0, .26); }
+.oauth-head { display: flex; align-items: center; gap: 11px; padding: 10px 12px; border-radius: 14px; background: linear-gradient(135deg, rgba(255, 204, 0, .14), rgba(255, 204, 0, .03)); border: 1px solid rgba(255, 204, 0, .26); } /* device flow */
 .oauth-head b { display: block; font-size: 13px; font-weight: 700; color: var(--text); }
 .oauth-head small { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.4; color: var(--text-2); }
 .oauth-ico { width: 36px; height: 36px; flex: 0 0 auto; display: grid; place-items: center; border-radius: 12px; background: #FFCC00; color: #1a1402; }
@@ -345,6 +345,33 @@ html[data-theme="minimal"] .prov-status.err { color: #b91c1c; }
 .prov-advanced[open] summary::after { transform: rotate(45deg); }
 .prov-advanced-body { display: flex; flex-direction: column; gap: 11px; padding: 2px 12px 12px; }
 .prov-advanced-body .btn { align-self: flex-start; }
+
+/* Yandex Device Flow: вход по коду */
+.device-flow { display: flex; flex-direction: column; gap: 13px; }
+.device-steps { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 7px; }
+.device-steps li { display: flex; align-items: flex-start; gap: 10px; padding: 9px 11px; border-radius: 13px; background: var(--surface); border: 1px solid var(--border); line-height: 1.4; }
+.device-steps li > span { flex: 0 0 auto; width: 22px; height: 22px; margin-top: 1px; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 750; color: var(--text-3); background: color-mix(in srgb, var(--text) 9%, transparent); transition: background .25s, color .25s, box-shadow .25s; }
+.device-steps li > div { min-width: 0; flex: 1; }
+.device-steps li b { display: block; font-size: 12.5px; font-weight: 700; color: var(--text); }
+.device-steps li small { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.4; color: var(--text-3); }
+.device-steps li.active > span { background: linear-gradient(135deg, #FFDD40, #FFCC00); color: #1a1402; box-shadow: 0 0 0 4px rgba(255, 204, 0, .16); }
+.device-code-box { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 16px 14px 14px; border-radius: 18px; background: linear-gradient(160deg, rgba(255, 204, 0, .17), rgba(255, 204, 0, .04)); border: 1px solid rgba(255, 204, 0, .32); }
+.device-code-label { font-size: 10.5px; font-weight: 750; letter-spacing: .15em; text-transform: uppercase; color: var(--text-3); }
+.device-code { font-family: "Cascadia Mono", Consolas, ui-monospace, monospace; font-size: 34px; font-weight: 800; letter-spacing: .16em; line-height: 1.15; color: var(--text); text-align: center; user-select: all; -webkit-user-select: all; word-break: break-all; }
+.device-code-box.expired .device-code { opacity: .4; text-decoration: line-through; }
+.device-code-box.expired [data-device-copy] { opacity: .5; pointer-events: none; }
+.device-status { display: flex; align-items: center; gap: 9px; min-height: 42px; padding: 9px 12px; border-radius: 13px; background: var(--surface); border: 1px solid var(--border); font-size: 12.5px; line-height: 1.4; color: var(--text-2); transition: background .25s, border-color .25s, color .25s; }
+.device-status .spinner { flex: 0 0 auto; }
+.device-status [data-device-status-text] { flex: 1; min-width: 0; }
+.device-status.ok { background: rgba(16, 185, 129, .12); border-color: rgba(52, 211, 153, .34); color: #6ee7b7; }
+.device-status.warn { background: rgba(245, 158, 11, .1); border-color: rgba(245, 158, 11, .3); color: #fcd34d; }
+.device-status.err { background: rgba(239, 68, 68, .12); border-color: rgba(248, 113, 113, .34); color: #fca5a5; }
+.device-timer { flex: 0 0 auto; font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--text-3); }
+.device-open { width: 100%; justify-content: center; height: 42px; }
+html[data-theme="minimal"] .device-status.ok { color: #047857; }
+html[data-theme="minimal"] .device-status.warn { color: #92400e; }
+html[data-theme="minimal"] .device-status.err { color: #b91c1c; }
+@media (max-width: 420px) { .device-code { font-size: 27px; letter-spacing: .12em; } }
 
 /* ------------------------------------------------------------------ form fields */
 .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }

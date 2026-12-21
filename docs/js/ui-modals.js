@@ -589,8 +589,8 @@
     const id = el.dataset.provider;
     const P = NP.providers, meta = NP.PROVIDERS_META[id] || {};
     const cfg = readProviderCard(id, el);
-    // Яндекс: вход по PKCE (кнопка «Войти через Яндекс»). Ручной токен — только через «Подключить по токену».
-    if (id === 'yandex') { NP.toast('Нажмите «Войти через Яндекс»', { type: 'info', sub: 'Или раскройте «Ручной токен и CORS-прокси»' }); return; }
+    // Яндекс: вход по коду устройства (кнопка «Войти через Яндекс»). Ручной токен — только через «Подключить по токену».
+    if (id === 'yandex') { NP.toast('Нажмите «Войти через Яндекс»', { type: 'info', sub: 'Или раскройте «Ручной токен и прокси»' }); return; }
     if (id === 'spotify') {
       if (cfg.token) { cfg.token = cfg.token.replace(/^Bearer\s+/i, ''); await doProviderSync('spotify', el, cfg); return; }
       P.save('spotify', cfg);
@@ -610,15 +610,143 @@
   ui.action('yandex-login', async function (el) {
     const P = NP.providers;
     const cfg = readProviderCard('yandex', el);
-    const clientId = (cfg.clientId || '').trim();
-    if (!clientId && !P.yandexClientId()) { NP.toast('Укажите Client ID приложения Яндекс OAuth', { type: 'info', sub: 'Создайте приложение на oauth.yandex.ru — инструкция в карточке ниже' }); this.focusProviderField('yandex', 'clientId', el); return; }
-    if (clientId) P.save('yandex', { clientId });
-    else if (cfg.proxy !== undefined) P.save('yandex', { proxy: cfg.proxy });
+    const prevProxy = (P.cfg.yandex || {}).proxy || '';
+    if (cfg.proxy !== undefined && cfg.proxy !== prevProxy) P.save('yandex', { proxy: cfg.proxy });
+    let device;
     try {
-      NP.toast('Переходим к Яндексу…', { type: 'info', sub: 'После входа вы вернётесь в Novera' });
-      await P.yandexLogin();
+      device = await P.yandexDeviceStart();
     } catch (err) {
       NP.toast('Вход через Яндекс недоступен', { type: 'error', sub: String((err && err.message) || err) });
+      return;
+    }
+    const url = device.verificationUrl || 'https://ya.ru/device';
+    const expiresAt = device.startedAt + device.expiresIn * 1000;
+    let cancelled = false, settled = false, tickTimer = null;
+    const fmtLeft = (ms) => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+    const m = NP.modal({
+      eyebrow: 'Яндекс Музыка',
+      title: 'Вход через Яндекс',
+      subtitle: 'Введите код на сайте Яндекса — пароль вводится только там.',
+      size: 'sm',
+      className: 'device-modal',
+      body: `<div class="device-flow" data-device-flow>
+          <ol class="device-steps">
+            <li class="active" data-step="open"><span>1</span><div><b>Откройте «ya.ru/device»</b><small>Страница откроется в браузере — или нажмите кнопку ниже.</small></div></li>
+            <li class="active" data-step="code"><span>2</span><div><b>Введите код</b><small>Код действует ${Math.round(device.expiresIn / 60)} мин и виден только на этом экране.</small></div></li>
+            <li data-step="wait"><span>3</span><div><b>Подтвердите вход</b><small>Novera сама завершит вход и синхронизирует музыку.</small></div></li>
+          </ol>
+          <div class="device-code-box">
+            <div class="device-code-label">Код для входа</div>
+            <div class="device-code" data-device-code>${esc(device.userCode)}</div>
+            <button class="btn ghost sm" data-device-copy type="button">${icon('link')}Копировать код</button>
+          </div>
+          <div class="device-status" data-device-status>
+            <span class="spinner"></span>
+            <span data-device-status-text>Ожидаем подтверждение…</span>
+            <span class="device-timer" data-device-timer>${fmtLeft(expiresAt - Date.now())}</span>
+          </div>
+          <a class="btn primary yandex-login-btn device-open" href="${esc(url)}" target="_blank" rel="noopener">${icon('external')}Открыть ya.ru/device</a>
+        </div>`,
+      footer: `<button class="btn ghost" data-device-cancel type="button">Отмена</button>`,
+      onClose: () => { cancelled = true; if (tickTimer) { clearInterval(tickTimer); tickTimer = null; } },
+    });
+    const wrap = m.wrap;
+    const q = (sel) => wrap.querySelector(sel);
+    const stopTimer = () => { if (tickTimer) { clearInterval(tickTimer); tickTimer = null; } };
+    const setStatus = (text, mode) => {
+      const box = q('[data-device-status]');
+      if (!box) return;
+      box.classList.remove('ok', 'warn', 'err');
+      if (mode) box.classList.add(mode);
+      const sp = box.querySelector('.spinner');
+      if (sp) sp.style.display = mode ? 'none' : '';
+      const t = q('[data-device-status-text]');
+      if (t) t.textContent = text;
+    };
+    const markStep = (name, cls) => { const li = q('[data-step="' + name + '"]'); if (li) li.classList.add(cls); };
+    const bindCancel = () => { const c = q('[data-device-cancel]'); if (c) c.addEventListener('click', () => m.close()); };
+    const showRetry = (text, mode, retryLabel) => {
+      settled = true;
+      stopTimer();
+      const tm = q('[data-device-timer]'); if (tm) tm.textContent = '0:00';
+      setStatus(text, mode);
+      const link = q('.device-open'); if (link) link.remove();
+      const copy = q('[data-device-copy]'); if (copy) copy.disabled = true;
+      const box = q('.device-code-box'); if (box) box.classList.add('expired');
+      const foot = wrap.querySelector('.modal-foot');
+      if (foot) foot.innerHTML = `<button class="btn ghost" data-device-cancel type="button">Закрыть</button><button class="btn primary" data-device-retry type="button">${icon('refresh')}${esc(retryLabel || 'Получить новый код')}</button>`;
+      bindCancel();
+      const retry = q('[data-device-retry]');
+      if (retry) retry.addEventListener('click', () => {
+        m.close();
+        const b = document.querySelector('#prov-yandex [data-action="yandex-login"]');
+        if (b) b.click();
+      });
+    };
+    const copyBtn = q('[data-device-copy]');
+    if (copyBtn) copyBtn.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(device.userCode);
+        NP.toast('Код скопирован', { type: 'success', sub: device.userCode });
+      } catch (e) {
+        NP.toast('Не удалось скопировать код', { type: 'info', sub: 'Выделите код на экране вручную' });
+      }
+    });
+    bindCancel();
+    tickTimer = setInterval(() => {
+      const left = expiresAt - Date.now();
+      const tm = q('[data-device-timer]');
+      if (tm) tm.textContent = fmtLeft(left);
+      if (left <= 0) stopTimer();
+    }, 250);
+    /* Пытаемся сразу открыть страницу Яндекса в браузере (в exe — в системном браузере);
+       если всплывающее окно заблокировано, в окне остаётся кнопка «Открыть ya.ru/device». */
+    try { window.open(url, '_blank', 'noopener'); } catch (e) {}
+    let res;
+    try {
+      res = await P.yandexDeviceComplete(device, {
+        shouldStop: () => cancelled || settled || !wrap.isConnected,
+        onStatus: (s) => {
+          if (settled || cancelled) return;
+          if (s.state === 'ok') {
+            settled = true;
+            stopTimer();
+            markStep('wait', 'active');
+            setStatus('Вход подтверждён! Синхронизируем музыку…', 'ok');
+            const foot = wrap.querySelector('.modal-foot'); if (foot) foot.innerHTML = '';
+            const link = q('.device-open'); if (link) link.remove();
+            const copy = q('[data-device-copy]'); if (copy) copy.disabled = true;
+          } else if (s.state === 'pending') {
+            markStep('wait', 'active');
+            setStatus('Ожидаем подтверждение на сайте Яндекса…', '');
+          } else if (s.state === 'slow_down') {
+            setStatus('Яндекс просит подождать — проверяем чуть реже…', '');
+          } else if (s.state === 'retry') {
+            setStatus('Нет связи с oauth.yandex.ru — пробуем ещё раз…', 'warn');
+          }
+        },
+      });
+    } catch (err) {
+      res = { ok: false, reason: 'error', message: String((err && err.message) || err) };
+    }
+    if (res.ok) {
+      settled = true;
+      stopTimer();
+      if (res.syncError) {
+        NP.toast('Вход выполнен, но синхронизация не удалась', { type: 'info', sub: res.syncError });
+      } else {
+        const imp = P.state.yandex.imported || {};
+        const n = (imp.tracks || []).length;
+        NP.toast('Яндекс Музыка подключена', { type: 'success', sub: n ? ('Импортировано треков: ' + n) : 'Аккаунт подключён' });
+      }
+      setTimeout(() => { if (wrap.isConnected) m.close(); }, 700);
+      return;
+    }
+    if (res.reason === 'cancelled') return;
+    if (wrap.isConnected && !cancelled) {
+      if (res.reason === 'expired') showRetry('Срок действия кода истёк. Получите новый код.', 'warn', 'Получить новый код');
+      else if (res.reason === 'denied') showRetry('Вход отклонён на сайте Яндекса. Попробуйте ещё раз.', 'err', 'Попробовать снова');
+      else showRetry('Не удалось войти: ' + (res.message || 'неизвестная ошибка'), 'err', 'Попробовать снова');
     }
   });
   ui.action('connect-yandex-token', async function (el) {

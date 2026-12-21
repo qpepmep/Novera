@@ -390,14 +390,43 @@ def scenario_flows(s):
 
 
 def scenario_oauth(s):
-    """Yandex Music OAuth (PKCE) flow with intercepted oauth.yandex.ru / api.music.yandex.net."""
+    """Yandex Music Device Flow (вход по коду) + ошибки API 451/CORS + ручной токен.
+
+    Сеть oauth.yandex.ru и api.music.yandex.net замокана через page.route.
+    """
     print('== oauth ==')
     pg = s.pg
-    mock = {'refresh_ok': True, 'token_calls': [], 'api_calls': []}
+    YANDEX_MUSIC_CLIENT_ID = '23cabbbdc6cd418abb4b39c32c41195d'
+    YANDEX_MUSIC_CLIENT_SECRET = '53bc75238f0c4d08a118e51fe9203300'
+    mock = {
+        'device_seq': 0,
+        'poll_script': ['pending', 'pending', 'ok'],
+        'token_calls': [], 'api_calls': [], 'device_calls': [], 'poll_calls': [],
+        'refresh_ok': True, 'api_mode': 'ok', 'device_start_error': False,
+        'access': 'ya-access-token',
+    }
 
     def json_route(route, payload, status=200):
         route.fulfill(status=status, headers={'Access-Control-Allow-Origin': '*', 'Content-Type': 'application/json; charset=utf-8'},
                       body=json.dumps(payload, ensure_ascii=False))
+
+    def on_device_code(route):
+        req = route.request
+        if req.method == 'OPTIONS':
+            route.fulfill(status=204, headers={'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS'})
+            return
+        body = req.post_data or ''
+        mock['device_calls'].append(body)
+        if mock['device_start_error']:
+            json_route(route, {'error': 'invalid_client', 'error_description': 'Client not found'}, status=400)
+            return
+        mock['device_seq'] += 1
+        json_route(route, {
+            'device_code': 'device-code-%d' % mock['device_seq'],
+            'user_code': 'testcode%d' % mock['device_seq'],
+            'verification_url': 'https://ya.ru/device',
+            'interval': 1, 'expires_in': 300,
+        })
 
     def on_token(route):
         req = route.request
@@ -405,15 +434,33 @@ def scenario_oauth(s):
             route.fulfill(status=204, headers={'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Methods': 'POST, OPTIONS'})
             return
         body = req.post_data or ''
-        mock['token_calls'].append({'method': req.method, 'body': body})
+        mock['token_calls'].append(body)
         params = urllib.parse.parse_qs(body)
-        if params.get('grant_type') == ['refresh_token']:
+        grant = (params.get('grant_type') or [''])[0]
+        if grant == 'refresh_token':
             if not mock['refresh_ok']:
                 json_route(route, {'error': 'invalid_grant', 'error_description': 'Token revoked'}, status=400)
             else:
                 json_route(route, {'access_token': 'ya-access-refreshed', 'refresh_token': 'ya-refresh-2', 'expires_in': 31536000, 'token_type': 'bearer'})
             return
-        json_route(route, {'access_token': 'ya-access-token', 'refresh_token': 'ya-refresh-token', 'expires_in': 31536000, 'token_type': 'bearer'})
+        if grant == 'device_code':
+            mock['poll_calls'].append(params)
+            script = mock['poll_script']
+            step = script.pop(0) if len(script) > 1 else (script[0] if script else 'pending')
+            if step == 'pending':
+                json_route(route, {'error': 'authorization_pending'}, status=400)
+            elif step == 'slow_down':
+                json_route(route, {'error': 'slow_down', 'interval': 1}, status=400)
+            elif step == 'expired':
+                json_route(route, {'error': 'expired_token'}, status=400)
+            elif step == 'denied':
+                json_route(route, {'error': 'access_denied', 'error_description': 'Пользователь отклонил доступ'}, status=400)
+            elif step == 'error':
+                json_route(route, {'error': 'invalid_grant', 'error_description': 'Device code revoked'}, status=400)
+            else:
+                json_route(route, {'access_token': mock['access'], 'refresh_token': 'ya-refresh-token', 'expires_in': 31536000, 'token_type': 'bearer'})
+            return
+        json_route(route, {'error': 'unsupported_grant_type'}, status=400)
 
     def on_api(route):
         req = route.request
@@ -422,8 +469,14 @@ def scenario_oauth(s):
             return
         mock['api_calls'].append({'method': req.method, 'url': req.url, 'auth': (req.headers or {}).get('authorization', '')})
         path = urllib.parse.urlparse(req.url).path
+        mode = mock['api_mode']
         if path == '/account/status':
-            json_route(route, {'result': {'account': {'uid': 12345, 'login': 'novera-tester', 'displayName': 'Тестер Яндекс', 'avatarUrl': ''}}})
+            if mode == 'anon':
+                json_route(route, {'result': {'account': {'now': '2026-12-21T00:00:00+00:00', 'region': 10000, 'serviceAvailable': False}}})
+            else:
+                json_route(route, {'result': {'account': {'uid': 12345, 'login': 'novera-tester', 'displayName': 'Тестер Яндекс', 'avatarUrl': ''}}})
+        elif mode == 'geo451':
+            json_route(route, {'invocationInfo': {'req-id': 'test'}, 'error': {'name': 'Unavailable For Legal Reasons', 'message': ''}}, status=451)
         elif path == '/users/12345/playlists/list':
             json_route(route, {'result': [{'kind': 3, 'title': 'Мой плейлист', 'description': 'Из теста'}]})
         elif path == '/users/12345/playlists/3':
@@ -431,228 +484,411 @@ def scenario_oauth(s):
         else:
             json_route(route, {'error': 'unexpected path', 'path': path}, status=400)
 
-    def on_authorize(route):
-        mock['authorize_url'] = route.request.url
-        route.fulfill(status=200, content_type='text/html; charset=utf-8', body='<!doctype html><html><body><h1 id="stub">Yandex OAuth stub</h1></body></html>')
-
+    pg.route('https://oauth.yandex.ru/device/code', on_device_code)
     pg.route('https://oauth.yandex.ru/token', on_token)
-    pg.route('https://oauth.yandex.ru/authorize**', on_authorize)
     pg.route('https://api.music.yandex.net/**', on_api)
 
-    # 1) Yandex card UI
-    YANDEX_DEFAULT_ID = '194391ed8f5644169fa04d21e50e4a29'
+    def modal_state():
+        return s.ev("""() => {
+          const m = document.querySelector('.modal-backdrop .modal.device-modal');
+          if (!m) return null;
+          const link = m.querySelector('.device-open');
+          const st = m.querySelector('[data-device-status]');
+          return {
+            code: ((m.querySelector('[data-device-code]') || {}).textContent || '').trim(),
+            title: ((m.querySelector('.modal-heading h2') || {}).textContent || '').trim(),
+            status: ((m.querySelector('[data-device-status-text]') || {}).textContent || '').trim(),
+            statusClass: st ? st.className : '',
+            timer: ((m.querySelector('[data-device-timer]') || {}).textContent || '').trim(),
+            link: link ? { href: link.getAttribute('href'), target: link.getAttribute('target') } : null,
+            copy: !!m.querySelector('[data-device-copy]'),
+            cancel: !!m.querySelector('[data-device-cancel]'),
+            retry: !!m.querySelector('[data-device-retry]'),
+            expiredBox: !!(m.querySelector('.device-code-box.expired')),
+            activeSteps: m.querySelectorAll('.device-steps li.active').length,
+            opened: window.__opened || [],
+          };
+        }""")
+
+    def toasts():
+        return s.ev("() => [...document.querySelectorAll('#toasts .toast')].map(t => t.innerText.replace(/\\n/g, ' | ').slice(0, 170))")
+
+    def clear_toasts():
+        s.ev("() => { [...document.querySelectorAll('#toasts .toast')].forEach(t => t.remove()); return 1; }")
+
+    # 1) Yandex card UI: only device-code login, no Client ID / redirect URI
     s.go('#/integrations', 650)
     info = s.ev("""() => {
       const c = document.querySelector('#prov-yandex');
       if (!c) return null;
-      const rc = c.querySelector('.field.readonly code');
       return {
         status: ((c.querySelector('.prov-status') || {}).innerText || '').trim(),
         loginBtn: !!c.querySelector('[data-action="yandex-login"]'),
         clientInput: !!c.querySelector('[data-provider-field="clientId"]'),
-        clientValue: (c.querySelector('[data-provider-field="clientId"]') || {}).value || '',
+        readonly: !!c.querySelector('.field.readonly'),
         hint: ((c.querySelector('.oauth-head small') || {}).innerText || '').trim(),
-        defaultId: NP.providers.yandexClientId(),
-        redirect: rc ? rc.textContent : '',
         details: !!c.querySelector('details.prov-advanced'),
         tokenFallback: !!c.querySelector('[data-action="connect-yandex-token"]'),
+        proxyField: !!c.querySelector('[data-provider-field="proxy"]'),
         tag: ((c.querySelector('.prov-tag') || {}).innerText || '').trim(),
-        loginColor: getComputedStyle(c.querySelector('[data-action="yandex-login"]')).backgroundColor,
+        link: (c.querySelector('.prov-actions a[href="https://ya.ru/device"]') || {}).href || '',
+        hasOldApi: typeof NP.providers.yandexLogin !== 'undefined' || typeof NP.providers.yandexClientId !== 'undefined',
       };
     }""")
     print('  yandex card:', json.dumps(info, ensure_ascii=False))
-    assert info and info['loginBtn'] and info['clientInput'] and info['details'] and info['tokenFallback'], 'yandex OAuth UI missing'
-    assert info['redirect'] == URL, 'redirect uri mismatch: %r vs %r' % (info['redirect'], URL)
-    assert 'PKCE' in info['tag'], 'tag should mention PKCE'
-    assert info['clientValue'] == YANDEX_DEFAULT_ID and info['defaultId'] == YANDEX_DEFAULT_ID, 'embedded Yandex Client ID not prefilled: %r / %r' % (info['clientValue'], info['defaultId'])
-    assert 'встроенный' in info['hint'].lower(), 'embedded Client ID hint missing: %r' % info['hint']
+    assert info and info['loginBtn'] and info['details'] and info['tokenFallback'] and info['proxyField'], 'yandex login UI missing'
+    assert not info['clientInput'] and not info['readonly'], 'legacy Client ID / redirect URI fields must be gone'
+    assert 'код' in info['hint'].lower() and 'ya.ru/device' in info['hint'].lower(), 'device flow hint missing: %r' % info['hint']
+    assert 'код' in info['tag'].lower() and 'pkce' not in info['tag'].lower(), 'tag should mention device code: %r' % info['tag']
+    assert info['link'] == 'https://ya.ru/device', 'ya.ru/device link missing in card: %r' % info['link']
+    assert not info['hasOldApi'], 'old PKCE methods should be removed'
     s.ev("() => { document.querySelector('#prov-yandex').scrollIntoView({ block: 'center' }); return 1; }")
     s.wait(350)
     s.shot('oauth-yandex-card')
 
-    # 2) no Client ID at all (embedded default temporarily disabled) -> toast + focus
-    s.ev("""() => { const c = document.querySelector('#prov-yandex'); const P = NP.providers; P._origYandexClientId = P.yandexClientId; P.yandexClientId = () => ''; c.querySelector('[data-provider-field="clientId"]').value = ''; c.querySelector('[data-action="yandex-login"]').click(); return 1; }""")
+    # 2) migration: old custom-app PKCE token is invalid for Music API and must be dropped
+    old_cfg = {
+        'clientId': '194391ed8f5644169fa04d21e50e4a29', 'token': 'old-custom-app-token', 'refreshToken': 'old-refresh',
+        'expiresAt': int(time.time() * 1000) + 31536000000, 'oauth': True, 'connected': True, 'proxy': 'https://proxy.example/',
+    }
+    s.ev("""(old) => {
+      localStorage.setItem('novera.provider.yandex', JSON.stringify(old));
+      localStorage.setItem('novera.provider.yandex.imported', JSON.stringify({ user: { name: 'Старый аккаунт' }, tracks: [{ id: 'yandex:1', provider: 'yandex', title: 'Старый трек' }], playlists: [] }));
+      localStorage.setItem('novera.yandex.pkce', JSON.stringify({ verifier: 'v', state: 's', ts: Date.now() }));
+      return 1;
+    }""", old_cfg)
+    pg.reload()
+    pg.wait_for_selector('#app:not(.booting)', timeout=20000)
+    s.wait(1400)
+    mig = s.ev("""() => {
+      const p = NP.providers, cfg = p.cfg.yandex || {}, st = p.state.yandex || {}, c = document.querySelector('#prov-yandex');
+      return {
+        keys: Object.keys(cfg), token: cfg.token || null, proxy: cfg.proxy || null, method: cfg.method || null,
+        connected: !!st.connected, imported: st.imported || null, error: st.error || null,
+        liveTracks: NP.liveTracks.filter(t => t.provider === 'yandex').length,
+        pkce: localStorage.getItem('novera.yandex.pkce'), storedImported: localStorage.getItem('novera.provider.yandex.imported'),
+        status: c ? ((c.querySelector('.prov-status') || {}).innerText || '').trim() : '',
+        loginBtn: !!(c && c.querySelector('[data-action="yandex-login"]')),
+        proxyVal: c ? c.querySelector('[data-provider-field="proxy"]').value : null,
+      };
+    }""")
+    print('  migration from custom-app token:', mig)
+    assert mig['token'] is None and mig['method'] is None and mig['keys'] == ['proxy'] and mig['proxy'] == 'https://proxy.example/', 'old custom-app token not invalidated: %r' % mig
+    assert not mig['connected'] and mig['imported'] is None and mig['liveTracks'] == 0 and mig['pkce'] is None and mig['storedImported'] is None, 'stale yandex data not cleared'
+    assert mig['loginBtn'] and mig['proxyVal'] == 'https://proxy.example/' and 'Не подключено' in mig['status'], 'card state wrong after migration'
+    # очищаем proxy, чтобы дальнейшие запросы шли напрямую в замоканный API
+    s.ev("() => { localStorage.removeItem('novera.provider.yandex'); return 1; }")
+    pg.reload()
+    pg.wait_for_selector('#app:not(.booting)', timeout=20000)
+    s.wait(1300)
+    s.ev("() => { window.__opened = []; window.open = (u) => { window.__opened.push(String(u)); return null; }; location.hash = '#/integrations'; return 1; }")
+    s.wait(650)
+    s.clear_logs()
+    clear_toasts()
+
+    # 3) Device Flow: start -> modal with code -> pending polls -> confirmed -> sync
+    mock['poll_script'] = ['pending', 'pending', 'ok']
+    n_dev0, n_tok0, n_api0 = len(mock['device_calls']), len(mock['token_calls']), len(mock['api_calls'])
+    s.ev("() => { document.querySelector('#prov-yandex [data-action=\"yandex-login\"]').click(); return 1; }")
+    pg.wait_for_selector('.modal-backdrop .modal.device-modal [data-device-code]', timeout=8000)
+    s.wait(250)
+    m0 = modal_state()
+    print('  device modal opened:', {k: m0[k] for k in ('code', 'title', 'status', 'timer', 'link', 'copy', 'cancel')}, '| opened =', m0['opened'])
+    assert m0['code'] == 'testcode1' and m0['title'] == 'Вход через Яндекс', 'device modal content wrong: %r' % m0
+    assert m0['link'] == {'href': 'https://ya.ru/device', 'target': '_blank'}, 'ya.ru/device button wrong: %r' % m0['link']
+    assert m0['copy'] and m0['cancel'] and not m0['retry'], 'device modal buttons missing'
+    assert m0['opened'] == ['https://ya.ru/device'], 'browser was not opened automatically: %r' % m0['opened']
+    assert m0['timer'] and ':' in m0['timer'], 'countdown timer missing: %r' % m0['timer']
+    dc = urllib.parse.parse_qs(mock['device_calls'][n_dev0])
+    print('  device/code request:', {k: (dc.get(k) or [''])[0][:44] for k in ['client_id', 'device_id', 'device_name']})
+    assert dc.get('client_id') == [YANDEX_MUSIC_CLIENT_ID] and dc.get('device_name') == ['Novera'], 'device/code params wrong: %r' % dc
+    assert (dc.get('device_id') or [''])[0].startswith('novera-'), 'device_id not generated: %r' % dc.get('device_id')
+    assert 'device-code-1' not in s.ev("() => JSON.stringify(localStorage)"), 'device_code must not be persisted'
+    # первый опрос прошёл (pending), модалка всё ещё открыта
+    s.wait(1100)
+    m1 = modal_state()
+    polls_mid = len(mock['poll_calls'])
+    print('  mid-flow:', {'polls': polls_mid, 'status': m1 and m1['status'], 'steps': m1 and m1['activeSteps'], 'open': bool(m1)})
+    assert m1 is not None, 'device modal closed while pending'
+    assert polls_mid >= 1, 'token endpoint was not polled'
+    pp = mock['poll_calls'][0]
+    assert pp.get('grant_type') == ['device_code'] and pp.get('code') == ['device-code-1'], 'device poll params wrong: %r' % pp
+    assert pp.get('client_id') == [YANDEX_MUSIC_CLIENT_ID] and pp.get('client_secret') == [YANDEX_MUSIC_CLIENT_SECRET], 'official client creds not used in device poll'
+    s.shot('oauth-device-modal')
+    pg.wait_for_function("() => NP.providers.state.yandex.live && !document.querySelector('.device-modal')", timeout=15000)
     s.wait(400)
-    r = s.ev("() => ({ toasts: [...document.querySelectorAll('#toasts .toast')].map(t => t.innerText.replace(/\\n/g, ' | ')), focus: (document.activeElement && document.activeElement.getAttribute('data-provider-field')) || '', hash: location.hash })")
-    print('  empty clientId:', r['toasts'], '| focus =', r['focus'])
-    assert any('Client ID' in t for t in r['toasts']), 'no Client ID toast'
-    assert r['focus'] == 'clientId' and r['hash'] == '#/integrations', 'clientId not focused / navigated away'
-    s.ev("() => { const P = NP.providers; if (P._origYandexClientId) { P.yandexClientId = P._origYandexClientId; delete P._origYandexClientId; } return 1; }")
-
-    # 2b) empty field + embedded default -> login proceeds with the embedded Client ID (no typing needed)
-    pg.evaluate("""() => { const c = document.querySelector('#prov-yandex'); c.querySelector('[data-provider-field="clientId"]').value = ''; c.querySelector('[data-action="yandex-login"]').click(); return 1; }""")
-    pg.wait_for_url('https://oauth.yandex.ru/authorize**', timeout=8000)
-    au0 = urllib.parse.urlparse(mock.get('authorize_url') or pg.url)
-    aq0 = urllib.parse.parse_qs(au0.query)
-    pg.goto(URL + '#/integrations')
-    pg.wait_for_selector('#app:not(.booting)', timeout=20000)
-    pkce0 = s.ev("() => JSON.parse(localStorage.getItem('novera.yandex.pkce') || 'null')")
-    print('  embedded default authorize:', {k: aq0.get(k, [''])[0][:70] for k in ['response_type', 'client_id', 'redirect_uri', 'code_challenge_method']})
-    assert aq0.get('client_id') == [YANDEX_DEFAULT_ID] and aq0.get('response_type') == ['code'] and aq0.get('redirect_uri') == [URL], 'embedded Client ID not used in authorize URL: %r' % aq0
-    assert pkce0 and pkce0.get('clientId') == YANDEX_DEFAULT_ID and aq0.get('code_challenge_method') == ['S256'], 'embedded Client ID not stored in PKCE state'
-    assert 'client_secret' not in au0.query, 'client_secret must not be sent'
-    s.ev("() => { localStorage.removeItem('novera.yandex.pkce'); localStorage.removeItem('novera.provider.yandex'); return 1; }")
-    s.wait(200)
-
-    # 3) start PKCE login: fill Client ID, click, land on Yandex stub
-    pg.evaluate("""() => { const c = document.querySelector('#prov-yandex'); const i = c.querySelector('[data-provider-field="clientId"]'); i.value = 'novera-test-client'; c.querySelector('[data-action="yandex-login"]').click(); return 1; }""")
-    pg.wait_for_url('https://oauth.yandex.ru/authorize**', timeout=8000)
-    au = urllib.parse.urlparse(mock.get('authorize_url') or pg.url)
-    aq = urllib.parse.parse_qs(au.query)
-    # вернуться на origin приложения (без code/error), чтобы прочитать сохранённые PKCE и cfg
-    pg.goto(URL + '#/integrations')
-    pg.wait_for_selector('#app:not(.booting)', timeout=20000)
-    pkce = s.ev("() => JSON.parse(localStorage.getItem('novera.yandex.pkce') || 'null')")
-    saved_cfg = s.ev("() => JSON.parse(localStorage.getItem('novera.provider.yandex') || '{}')")
-    print('  authorize:', {k: aq.get(k, [''])[0][:70] for k in ['response_type', 'client_id', 'redirect_uri', 'state', 'code_challenge_method']}, '| challenge len', len((aq.get('code_challenge') or [''])[0]))
-    assert aq.get('response_type') == ['code'] and aq.get('client_id') == ['novera-test-client'], 'bad authorize params: %r' % aq
-    assert aq.get('redirect_uri') == [URL], 'bad redirect_uri: %r' % aq.get('redirect_uri')
-    assert aq.get('code_challenge_method') == ['S256'] and len(aq['code_challenge'][0]) == 43, 'bad PKCE challenge'
-    assert 'scope' not in aq, 'unexpected scope param'
-    assert pkce and pkce.get('state') == aq['state'][0] and pkce.get('clientId') == 'novera-test-client' and len(pkce.get('verifier') or '') >= 43, 'pkce state not stored'
-    assert saved_cfg.get('clientId') == 'novera-test-client', 'clientId not saved before redirect'
-    assert 'client_secret' not in au.query and 'token' not in saved_cfg, 'secret/token must not be present at login start'
-    expected_challenge = s.ev("""async (v) => { const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)); let s = ''; new Uint8Array(d).forEach(b => { s += String.fromCharCode(b); }); return btoa(s).replace(/\\+/g, '-').replace(/\\//g, '_').replace(/=+$/, ''); }""", pkce['verifier'])
-    assert expected_challenge == aq['code_challenge'][0], 'S256(verifier) != code_challenge'
-    print('  PKCE verified: S256(verifier) == code_challenge, state saved')
-
-    # 4) simulate Yandex redirect back with code + state
-    cb_url = URL + '?code=test-auth-code-1&state=' + urllib.parse.quote(pkce['state']) + '#/integrations'
-    pg.goto(cb_url)
-    pg.wait_for_selector('#app:not(.booting)', timeout=20000)
-    s.wait(1800)
     post = s.ev("""() => {
       const p = NP.providers, cfg = p.cfg.yandex || {}, st = p.state.yandex || {}, imp = st.imported || {};
       const c = document.querySelector('#prov-yandex');
       return {
-        search: location.search, hash: location.hash,
         connected: !!st.connected, live: !!st.live, error: st.error || null,
-        user: st.user && (st.user.name || st.user.login), accrued: st.user && st.user.id,
-        token: cfg.token || null, refresh: cfg.refreshToken || null, clientId: cfg.clientId || null, oauth: !!cfg.oauth,
+        user: st.user && (st.user.name || st.user.login), uid: st.user && st.user.id,
+        token: cfg.token || null, refresh: cfg.refreshToken || null, method: cfg.method || null, oauth: !!cfg.oauth,
+        clientId: cfg.clientId || null, keys: Object.keys(cfg).sort(),
         expiresDays: cfg.expiresAt ? Math.round((cfg.expiresAt - Date.now()) / 86400000) : 0,
-        pkceLeft: localStorage.getItem('novera.yandex.pkce'),
         tracks: (imp.tracks || []).map(t => t.title + ' — ' + t.artist + ' [' + t.provider + ':' + t.providerId + ']'),
         playlists: (imp.playlists || []).map(pl => pl.title + ':' + pl.trackIds.length),
         liveTracks: NP.liveTracks.filter(t => t.provider === 'yandex').map(t => t.title),
+        modalLeft: !!document.querySelector('.device-modal'),
         cardConnected: !!(c && c.classList.contains('connected')),
         cardBtn: c ? ((c.querySelector('.prov-actions .btn.primary') || {}).innerText || '').trim() : '',
         cardStatus: c ? ((c.querySelector('.prov-status') || {}).innerText || '').trim() : '',
-        toasts: [...document.querySelectorAll('#toasts .toast')].map(t => t.innerText.replace(/\\n/g, ' | ').slice(0, 90)),
+        cardWarn: c ? ((c.querySelector('.inline-note.warn') || {}).innerText || '').trim() : '',
+        toasts: [...document.querySelectorAll('#toasts .toast')].map(t => t.innerText.replace(/\\n/g, ' | ').slice(0, 110)),
       };
     }""")
-    print('  after callback:', json.dumps({k: post[k] for k in post if k != 'toasts'}, ensure_ascii=False))
+    print('  after device login:', json.dumps({k: post[k] for k in post if k != 'toasts'}, ensure_ascii=False))
     print('  toasts:', post['toasts'])
-    assert post['search'] == '' and post['hash'] == '#/integrations', 'callback URL not cleaned: %r %r' % (post['search'], post['hash'])
-    assert post['connected'] and post['live'] and post['error'] is None, 'yandex not connected/live'
-    assert post['user'] == 'Тестер Яндекс' and post['accrued'] == 12345, 'account not loaded: %r' % post.get('user')
-    assert post['token'] == 'ya-access-token' and post['refresh'] == 'ya-refresh-token' and post['clientId'] == 'novera-test-client' and post['oauth'], 'tokens not saved properly'
+    assert post['connected'] and post['live'] and post['error'] is None, 'yandex not connected/live after device flow'
+    assert post['user'] == 'Тестер Яндекс' and post['uid'] == 12345, 'account not loaded: %r' % post.get('user')
+    assert post['token'] == 'ya-access-token' and post['refresh'] == 'ya-refresh-token' and post['method'] == 'device' and post['oauth'], 'tokens not saved properly'
+    assert post['clientId'] is None and post['keys'] == ['connected', 'expiresAt', 'method', 'oauth', 'refreshToken', 'token'], 'unexpected saved yandex config: %r' % post['keys']
     assert post['expiresDays'] >= 300, 'expiry not saved'
-    assert post['pkceLeft'] is None, 'pkce state not cleaned after exchange'
     assert post['tracks'] and 'Тестовый трек' in post['tracks'][0] and 'yandex:555' in post['tracks'][0] and 'Артист Тест' in post['tracks'][0], 'tracks not imported: %r' % post['tracks']
     assert post['playlists'] == ['Мой плейлист:1'], 'playlists not imported: %r' % post['playlists']
     assert post['liveTracks'] == ['Тестовый трек'], 'liveTracks not updated'
-    assert post['cardConnected'] and 'Синхронизировать' in post['cardBtn'] and 'Тестер Яндекс' in post['cardStatus'], 'card did not re-render connected: %r / %r' % (post['cardBtn'], post['cardStatus'])
-    assert any('Яндекс Музыка подключена' in t for t in post['toasts']), 'success toast missing'
-    tok = [c for c in mock['token_calls'] if 'grant_type=authorization_code' in c['body']]
-    assert len(tok) == 1, 'expected 1 token exchange, got %d' % len(tok)
-    tp = urllib.parse.parse_qs(tok[0]['body'])
-    print('  token exchange:', {k: (tp.get(k) or [''])[0][:70] for k in ['grant_type', 'code', 'client_id', 'code_verifier', 'client_secret']})
-    assert tp.get('grant_type') == ['authorization_code'] and tp.get('code') == ['test-auth-code-1'], 'bad token request: %r' % tp
-    assert tp.get('client_id') == ['novera-test-client'] and tp.get('code_verifier') == [pkce['verifier']], 'client_id / code_verifier mismatch'
-    assert 'client_secret' not in tp, 'client_secret must not be sent'
-    paths = [urllib.parse.urlparse(c['url']).path for c in mock['api_calls']]
-    print('  api calls:', paths, '| auth:', sorted(set(c['auth'] for c in mock['api_calls'])))
+    assert not post['modalLeft'], 'device modal should close after success'
+    assert post['cardConnected'] and 'Синхронизировать' in post['cardBtn'] and 'Тестер Яндекс' in post['cardStatus'] and not post['cardWarn'], 'card did not re-render connected: %r / %r / %r' % (post['cardBtn'], post['cardStatus'], post['cardWarn'])
+    assert any('Яндекс Музыка подключена' in t and 'Импортировано треков: 1' in t for t in post['toasts']), 'success toast missing: %r' % post['toasts']
+    dev_tok = [c for c in mock['token_calls'][n_tok0:] if 'grant_type=device_code' in c]
+    assert len(dev_tok) == 3, 'expected 3 device polls (pending, pending, ok), got %d' % len(dev_tok)
+    for tc in dev_tok:
+        tp = urllib.parse.parse_qs(tc)
+        assert tp.get('code') == ['device-code-1'] and tp.get('client_id') == [YANDEX_MUSIC_CLIENT_ID] and tp.get('client_secret') == [YANDEX_MUSIC_CLIENT_SECRET], 'bad device token request: %r' % tp
+    paths = [urllib.parse.urlparse(c['url']).path for c in mock['api_calls'][n_api0:]]
+    print('  api calls:', paths, '| auth:', sorted(set(c['auth'] for c in mock['api_calls'][n_api0:])))
     assert paths == ['/account/status', '/users/12345/playlists/list', '/users/12345/playlists/3'], 'unexpected API sequence: %r' % paths
-    assert all(c['auth'] == 'OAuth ya-access-token' for c in mock['api_calls']), 'Authorization header wrong'
+    assert all(c['auth'] == 'OAuth ya-access-token' for c in mock['api_calls'][n_api0:]), 'Authorization header wrong'
     s.ev("() => { document.querySelector('#prov-yandex').scrollIntoView({ block: 'center' }); return 1; }")
     s.wait(350)
     s.shot('oauth-yandex-connected')
+    s.clear_logs()  # 400-ответы authorization_pending — ожидаемый шум консоли
+    clear_toasts()
 
-    # 5) token refresh (expired -> refresh_token, no client_secret)
-    n_api = len(mock['api_calls'])
+    # 4) HTTP 451 (VPN/geoblock) -> понятная ошибка в поиске, синхронизации и карточке
+    mock['api_mode'] = 'geo451'
+    sr = s.ev("async () => { const r = await NP.providers.search('тест', ['yandex']); return { list: r.yandex.length, err: r.yandexError || null }; }")
+    print('  search under 451:', sr)
+    assert sr['list'] == 0 and 'HTTP 451' in (sr['err'] or '') and 'VPN' in sr['err'], 'search 451 message wrong: %r' % sr
+    n_api_451 = len(mock['api_calls'])
+    s.ev("() => { document.querySelector('#prov-yandex [data-action=\"sync-provider\"]').click(); return 1; }")
+    pg.wait_for_function("() => { const e = NP.providers.state.yandex.error || ''; return e.indexOf('HTTP 451') >= 0 && !document.querySelector('#prov-yandex .is-loading'); }", timeout=8000)
+    s.wait(350)
+    e451 = s.ev("""() => { const p = NP.providers, c = document.querySelector('#prov-yandex'); const st = p.state.yandex;
+      return { error: st.error, connected: st.connected, live: st.live, status: ((c.querySelector('.prov-status') || {}).innerText || '').trim(),
+               warn: ((c.querySelector('.inline-note.warn') || {}).innerText || '').trim(), syncBtn: ((c.querySelector('.prov-actions .btn.primary') || {}).innerText || '').trim(),
+               toasts: [...document.querySelectorAll('#toasts .toast')].map(t => t.innerText.replace(/\\n/g, ' | ').slice(0, 140)) }; }""")
+    print('  sync under 451:', json.dumps({k: e451[k] for k in e451 if k != 'toasts'}, ensure_ascii=False))
+    print('  toasts:', e451['toasts'])
+    assert e451['error'] and 'HTTP 451' in e451['error'] and 'VPN' in e451['error'], '451 error not set: %r' % e451['error']
+    assert e451['connected'] and e451['live'] is False and 'Ошибка' in e451['status'], 'card status should be Ошибка: %r' % e451
+    assert 'HTTP 451' in e451['warn'] and 'VPN' in e451['warn'], '451 note missing in card: %r' % e451['warn']
+    assert 'Синхронизировать' in e451['syncBtn'], 'sync button missing after 451'
+    assert any('Не удалось синхронизировать Яндекс Музыка' in t and 'HTTP 451' in t for t in e451['toasts']), '451 toast missing: %r' % e451['toasts']
+    calls_451 = mock['api_calls'][n_api_451:]
+    assert [urllib.parse.urlparse(c['url']).path for c in calls_451] == ['/account/status', '/users/12345/playlists/list'], '451 sync should stop at playlists/list: %r' % calls_451
+    s.ev("() => { document.querySelector('#prov-yandex').scrollIntoView({ block: 'center' }); return 1; }")
+    s.wait(300)
+    s.shot('oauth-yandex-451')
+    s.clear_logs()
+    clear_toasts()
+    # 451 ушёл (VPN выключен) -> повторная синхронизация восстанавливает карточку
+    mock['api_mode'] = 'ok'
+    s.ev("() => { document.querySelector('#prov-yandex [data-action=\"sync-provider\"]').click(); return 1; }")
+    pg.wait_for_function("() => !NP.providers.state.yandex.error && NP.providers.state.yandex.live && !document.querySelector('#prov-yandex .is-loading')", timeout=8000)
+    s.wait(400)
+    rec = s.ev("() => { const c = document.querySelector('#prov-yandex'); return { error: NP.providers.state.yandex.error, live: NP.providers.state.yandex.live, warn: !!c.querySelector('.inline-note.warn'), status: ((c.querySelector('.prov-status') || {}).innerText || '').trim(), btn: ((c.querySelector('.prov-actions .btn.primary') || {}).innerText || '').trim() }; }")
+    print('  sync recovered:', rec)
+    assert rec['error'] is None and rec['live'] and not rec['warn'] and 'Синхронизировать' in rec['btn'], 'sync did not recover after 451: %r' % rec
+    s.clear_logs()
+    clear_toasts()
+
+    # 5) token refresh uses official client credentials
+    n_api, n_tok = len(mock['api_calls']), len(mock['token_calls'])
     r1 = s.ev("""async () => { const P = NP.providers; P.save('yandex', { expiresAt: Date.now() - 5000 }); await P.syncYandex(); const cfg = P.cfg.yandex; return { token: cfg.token, refresh: cfg.refreshToken, days: Math.round((cfg.expiresAt - Date.now()) / 86400000), connected: P.state.yandex.connected, error: P.state.yandex.error || null }; }""")
-    ref = [c for c in mock['token_calls'] if 'grant_type=refresh_token' in c['body']]
+    ref = [c for c in mock['token_calls'][n_tok:] if 'grant_type=refresh_token' in c]
     print('  refresh:', r1, '| refresh calls:', len(ref))
     assert len(ref) == 1, 'refresh not requested once: %d' % len(ref)
-    rp = urllib.parse.parse_qs(ref[0]['body'])
-    assert rp.get('refresh_token') == ['ya-refresh-token'] and rp.get('client_id') == ['novera-test-client'] and 'client_secret' not in rp, 'bad refresh request: %r' % rp
+    rp = urllib.parse.parse_qs(ref[0])
+    assert rp.get('refresh_token') == ['ya-refresh-token'] and rp.get('client_id') == [YANDEX_MUSIC_CLIENT_ID] and rp.get('client_secret') == [YANDEX_MUSIC_CLIENT_SECRET], 'bad refresh request: %r' % rp
     assert r1['token'] == 'ya-access-refreshed' and r1['refresh'] == 'ya-refresh-2' and r1['days'] >= 300 and r1['connected'] and r1['error'] is None, 'refresh result not applied'
     new_calls = mock['api_calls'][n_api:]
     assert new_calls and all(c['auth'] == 'OAuth ya-access-refreshed' for c in new_calls), 'refreshed token not used: %r' % new_calls
-
     # 5b) refresh failure with truly expired token -> friendly error
     mock['refresh_ok'] = False
-    r2 = s.ev("""async () => { const P = NP.providers; P.save('yandex', { expiresAt: Date.now() - 60000 }); try { await P.syncYandex(); return { ok: true }; } catch (e) { return { ok: false, msg: e.message, error: P.state.yandex.error, cfgToken: P.cfg.yandex.token }; } }""")
+    r2 = s.ev("""async () => { const P = NP.providers; P.save('yandex', { expiresAt: Date.now() - 60000 }); try { await P.syncYandex(); return { ok: true }; } catch (e) { return { ok: false, msg: e.message, error: P.state.yandex.error, cfgToken: P.cfg.yandex.token, live: P.state.yandex.live }; } }""")
     print('  refresh failure:', r2)
     assert not r2['ok'] and 'Сессия Яндекса истекла' in r2['msg'], 'expired session not reported'
-    assert r2['error'] == r2['msg'], 'state error not set'
-    # намеренный 400 от /token в этом шаге — не ошибка приложения
+    assert r2['error'] == r2['msg'] and r2['live'] is False, 'state error/live not set'
     assert all('400' in e for e in s.errors) and all('oauth.yandex.ru/token' in w for w in s.warnings), 'unexpected console errors: %r %r' % (s.errors, s.warnings)
     s.clear_logs()
     mock['refresh_ok'] = True
     s.ev("""async () => { const P = NP.providers; P.save('yandex', { expiresAt: Date.now() + 86400000 * 300 }); await P.syncYandex(); return 1; }""")
-    s.wait(300)
+    s.wait(400)
+    clear_toasts()
 
-    # 6) disconnect via UI confirm: keeps clientId/proxy only, removes tokens + imported
+    # 6) disconnect via UI confirm: removes config entirely (no clientId anymore)
     s.ev("() => { const b = document.querySelector('#prov-yandex [data-action=\"disconnect-provider\"]'); if (b) b.click(); return !!b; }")
     s.wait(450)
     m_txt = s.ev("() => { const m = document.querySelector('.modal-backdrop .modal'); return m ? m.innerText.replace(/\\n/g, ' | ').slice(0, 140) : null; }")
     print('  disconnect confirm modal:', m_txt)
     assert m_txt and 'Отключить' in m_txt and 'Яндекс Музыка' in m_txt, 'confirm modal not shown'
     s.ev("() => { const b = document.querySelector('.modal-backdrop .modal-ok'); if (b) b.click(); return !!b; }")
-    s.wait(650)
+    s.wait(700)
     d = s.ev("""() => { const p = NP.providers, cfg = p.cfg.yandex || {}, c = document.querySelector('#prov-yandex');
-      return { connected: p.state.yandex.connected, token: cfg.token || null, clientId: cfg.clientId || null, refresh: cfg.refreshToken || null,
+      return { connected: p.state.yandex.connected, keys: Object.keys(cfg), token: cfg.token || null, refresh: cfg.refreshToken || null, method: cfg.method || null,
                imported: p.state.yandex.imported || null, liveTracks: NP.liveTracks.filter(t => t.provider === 'yandex').length,
-               loginBtn: !!(c && c.querySelector('[data-action="yandex-login"]')), inputVal: c ? c.querySelector('[data-provider-field="clientId"]').value : null,
-               stored: Object.keys(JSON.parse(localStorage.getItem('novera.provider.yandex') || '{}')), storedImported: localStorage.getItem('novera.provider.yandex.imported'),
+               loginBtn: !!(c && c.querySelector('[data-action="yandex-login"]')), hasClientInput: !!(c && c.querySelector('[data-provider-field="clientId"]')),
+               stored: localStorage.getItem('novera.provider.yandex'), storedImported: localStorage.getItem('novera.provider.yandex.imported'),
                status: ((c.querySelector('.prov-status') || {}).innerText || '').trim() }; }""")
     print('  after disconnect:', d)
-    assert not d['connected'] and d['token'] is None and d['refresh'] is None and d['clientId'] == 'novera-test-client', 'disconnect should keep clientId only'
+    assert not d['connected'] and d['keys'] == [] and d['stored'] is None, 'disconnect should remove yandex config entirely: %r' % d
     assert d['imported'] is None and d['liveTracks'] == 0 and d['storedImported'] is None, 'imported data not cleared'
-    assert d['loginBtn'] and d['inputVal'] == 'novera-test-client' and 'Не подключено' in d['status'], 'card should offer login again with saved clientId'
-    assert set(d['stored']) <= {'clientId', 'proxy'}, 'secrets left in storage: %r' % d['stored']
+    assert d['loginBtn'] and not d['hasClientInput'] and 'Не подключено' in d['status'], 'card should offer login again'
+    s.clear_logs()
+    clear_toasts()
 
-    # 7) stale/forged state -> rejected, no token exchange
-    n_tok = len(mock['token_calls'])
-    pg.evaluate("() => { localStorage.setItem('novera.yandex.pkce', JSON.stringify({ verifier: 'v'.repeat(64), state: 'expected-state', ts: Date.now(), clientId: 'novera-test-client', redirect: location.origin + '/' })); return 1; }")
+    # 7a) cancel: closes modal, stops polling, no error
+    mock['poll_script'] = ['pending']
+    n_dev, n_tok = len(mock['device_calls']), len(mock['token_calls'])
+    s.ev("() => { window.__opened = []; document.querySelector('#prov-yandex [data-action=\"yandex-login\"]').click(); return 1; }")
+    pg.wait_for_selector('.modal-backdrop .modal.device-modal [data-device-code]', timeout=8000)
+    s.wait(200)
+    s.ev("() => { document.querySelector('.modal.device-modal [data-device-cancel]').click(); return 1; }")
+    pg.wait_for_function("() => !document.querySelector('.modal.device-modal')", timeout=4000)
+    s.wait(1400)
+    c7 = s.ev("() => ({ connected: NP.providers.state.yandex.connected, error: NP.providers.state.yandex.error || null, token: NP.providers.cfg.yandex.token || null, modal: !!document.querySelector('.device-modal') })")
+    print('  cancel:', c7, '| device calls:', len(mock['device_calls']) - n_dev, '| token calls:', len(mock['token_calls']) - n_tok)
+    assert not c7['connected'] and c7['token'] is None and c7['error'] is None and not c7['modal'], 'cancel must not connect or error'
+    assert len(mock['device_calls']) - n_dev == 1 and len(mock['token_calls']) - n_tok == 0, 'polling continued after cancel'
+    assert not any('Не удалось' in t or 'Вход выполнен' in t for t in toasts()), 'unexpected toast after cancel: %r' % toasts()
+    s.clear_logs()
+
+    # 7b) expired_token -> retry button -> new code -> success
+    mock['poll_script'] = ['expired']
+    s.ev("() => { window.__opened = []; document.querySelector('#prov-yandex [data-action=\"yandex-login\"]').click(); return 1; }")
+    pg.wait_for_selector('.modal.device-modal [data-device-code]', timeout=8000)
+    pg.wait_for_function("() => { const m = document.querySelector('.modal.device-modal'); return m && m.querySelector('[data-device-retry]'); }", timeout=6000)
+    s.wait(200)
+    ex = modal_state()
+    print('  expired modal:', {k: ex[k] for k in ('status', 'statusClass', 'retry', 'expiredBox', 'link')})
+    assert ex['retry'] and ex['expiredBox'] and ex['link'] is None and 'истёк' in ex['status'].lower(), 'expired state UI wrong: %r' % ex
+    assert 'warn' in ex['statusClass'], 'expired status should be warning: %r' % ex['statusClass']
+    s.shot('oauth-device-expired')
+    s.clear_logs()
+    mock['poll_script'] = ['pending', 'ok']
+    s.ev("() => { document.querySelector('.modal.device-modal [data-device-retry]').click(); return 1; }")
+    pg.wait_for_function("(old) => { const m = document.querySelector('.modal.device-modal'); const c = m && m.querySelector('[data-device-code]'); return !!(c && c.textContent.trim() !== old && !m.querySelector('[data-device-retry]')); }", arg=ex['code'], timeout=8000)
+    pg.wait_for_function("() => NP.providers.state.yandex.live && !document.querySelector('.device-modal')", timeout=15000)
+    s.wait(300)
+    r7 = s.ev("() => { const p = NP.providers, cfg = p.cfg.yandex || {}; return { connected: p.state.yandex.connected, live: p.state.yandex.live, error: p.state.yandex.error || null, token: cfg.token || null, method: cfg.method || null, user: p.state.yandex.user && p.state.yandex.user.name }; }")
+    print('  retry after expiry:', r7)
+    assert r7['connected'] and r7['live'] and r7['error'] is None and r7['token'] == 'ya-access-token' and r7['method'] == 'device' and r7['user'] == 'Тестер Яндекс', 'retry login failed: %r' % r7
+    s.clear_logs()
+    clear_toasts()
+    s.ev("() => { NP.providers.disconnect('yandex'); return 1; }")
+    s.wait(500)
+    clear_toasts()
+    s.clear_logs()
+
+    # 7c) access_denied -> error state with retry, nothing saved
+    mock['poll_script'] = ['denied']
+    s.ev("() => { window.__opened = []; document.querySelector('#prov-yandex [data-action=\"yandex-login\"]').click(); return 1; }")
+    pg.wait_for_selector('.modal.device-modal [data-device-code]', timeout=8000)
+    pg.wait_for_function("() => { const m = document.querySelector('.modal.device-modal'); return m && m.querySelector('[data-device-retry]'); }", timeout=6000)
+    s.wait(200)
+    dn = modal_state()
+    print('  denied modal:', {k: dn[k] for k in ('status', 'statusClass', 'retry', 'expiredBox')})
+    assert dn['retry'] and 'отклонён' in dn['status'].lower() and 'err' in dn['statusClass'], 'denied state UI wrong: %r' % dn
+    s.ev("() => { document.querySelector('.modal.device-modal [data-device-cancel]').click(); return 1; }")
+    pg.wait_for_function("() => !document.querySelector('.modal.device-modal')", timeout=4000)
+    s.wait(250)
+    assert s.ev("() => !NP.providers.state.yandex.connected && !NP.providers.cfg.yandex.token") is True, 'denied flow must not connect'
+    s.clear_logs()
+
+    # 7d) unexpected token error -> message with retry
+    mock['poll_script'] = ['error']
+    s.ev("() => { window.__opened = []; document.querySelector('#prov-yandex [data-action=\"yandex-login\"]').click(); return 1; }")
+    pg.wait_for_selector('.modal.device-modal [data-device-code]', timeout=8000)
+    pg.wait_for_function("() => { const m = document.querySelector('.modal.device-modal'); return m && m.querySelector('[data-device-retry]'); }", timeout=6000)
+    s.wait(200)
+    er = modal_state()
+    print('  error modal:', {k: er[k] for k in ('status', 'statusClass', 'retry')})
+    assert er['retry'] and 'Device code revoked' in er['status'] and 'err' in er['statusClass'], 'error state UI wrong: %r' % er
+    s.ev("() => { document.querySelector('.modal.device-modal [data-device-cancel]').click(); return 1; }")
+    pg.wait_for_function("() => !document.querySelector('.modal.device-modal')", timeout=4000)
+    s.wait(250)
+    s.clear_logs()
+
+    # 7e) device/code failure -> toast, no modal
+    clear_toasts()
+    mock['device_start_error'] = True
+    s.ev("() => { document.querySelector('#prov-yandex [data-action=\"yandex-login\"]').click(); return 1; }")
+    pg.wait_for_function("() => [...document.querySelectorAll('#toasts .toast')].some(t => t.innerText.indexOf('Вход через Яндекс недоступен') >= 0)", timeout=6000)
+    st7 = s.ev("() => ({ modal: !!document.querySelector('.device-modal'), toasts: [...document.querySelectorAll('#toasts .toast')].map(t => t.innerText.replace(/\\n/g, ' | ').slice(0, 160)) })")
+    print('  start failure:', st7)
+    assert not st7['modal'] and any('Client not found' in t for t in st7['toasts']), 'start failure not reported: %r' % st7
+    mock['device_start_error'] = False
+    s.clear_logs()
+    clear_toasts()
+
+    # 7f) slow_down mapping (direct poll call, no waiting)
+    mock['poll_script'] = ['slow_down']
+    sl = s.ev("async () => { const r = await NP.providers.yandexDevicePoll({ deviceCode: 'direct' }); return r; }")
+    print('  slow_down poll:', sl)
+    assert sl == {'status': 'slow_down', 'interval': 1}, 'slow_down not mapped: %r' % sl
+    s.clear_logs()
+
+    # 7g) forged callback no longer completes Yandex login
+    n_tok_before = len(mock['token_calls'])
     pg.goto(URL + '?code=forged-code&state=wrong-state#/integrations')
     pg.wait_for_selector('#app:not(.booting)', timeout=20000)
     s.wait(900)
-    e = s.ev("() => ({ search: location.search, hash: location.hash, connected: NP.providers.state.yandex.connected, pkceLeft: localStorage.getItem('novera.yandex.pkce'), toasts: [...document.querySelectorAll('#toasts .toast')].map(t => t.innerText.replace(/\\n/g, ' | ').slice(0, 90)) })")
-    print('  bad state:', e['search'] == '' and e['hash'] == '#/integrations', '|', e['toasts'])
-    assert e['search'] == '' and e['hash'] == '#/integrations' and not e['connected'] and e['pkceLeft'] is None, 'bad state not rejected cleanly'
-    assert any('неверный state' in t for t in e['toasts']), 'no state error toast'
-    assert len(mock['token_calls']) == n_tok, 'token endpoint must not be called on state mismatch'
+    fb = s.ev("() => ({ search: location.search, hash: location.hash, connected: NP.providers.state.yandex.connected, toasts: [...document.querySelectorAll('#toasts .toast')].map(t => t.innerText.replace(/\\n/g, ' | ').slice(0, 90)) })")
+    print('  forged callback:', fb['search'] == '' and fb['hash'] == '#/integrations', '|', fb['toasts'])
+    assert fb['search'] == '' and fb['hash'] == '#/integrations' and not fb['connected'], 'forged callback not rejected cleanly'
+    assert any('Не удалось завершить вход' in t for t in fb['toasts']), 'generic callback error toast missing'
+    assert len(mock['token_calls']) == n_tok_before, 'token endpoint must not be called on forged callback'
+    s.clear_logs()
+    clear_toasts()
 
-    # 8) Yandex returned error=access_denied
-    pg.evaluate("() => { localStorage.setItem('novera.yandex.pkce', JSON.stringify({ verifier: 'v'.repeat(64), state: 'st-err', ts: Date.now(), clientId: 'novera-test-client', redirect: location.origin + '/' })); return 1; }")
-    pg.goto(URL + '?error=access_denied&error_description=' + urllib.parse.quote('Пользователь отклонил доступ') + '&state=st-err#/integrations')
-    pg.wait_for_selector('#app:not(.booting)', timeout=20000)
-    s.wait(900)
-    e2 = s.ev("() => ({ search: location.search, hash: location.hash, pkceLeft: localStorage.getItem('novera.yandex.pkce'), connected: NP.providers.state.yandex.connected, toasts: [...document.querySelectorAll('#toasts .toast')].map(t => t.innerText.replace(/\\n/g, ' | ').slice(0, 110)) })")
-    print('  access_denied:', e2['search'] == '' and e2['hash'] == '#/integrations', '|', e2['toasts'])
-    assert e2['search'] == '' and e2['pkceLeft'] is None and not e2['connected'], 'error callback not handled'
-    assert any('отменён' in t and 'отклонил доступ' in t for t in e2['toasts']), 'cancel toast with description missing'
-    assert len(mock['token_calls']) == n_tok, 'token endpoint must not be called on access_denied'
-
-    # 9) manual token fallback (details -> 「Подключить по токену」)
+    # 8) manual token fallback works; a non-Music (custom app) token is rejected with a clear error
     n_api2 = len(mock['api_calls'])
-    pg.evaluate("""() => { const c = document.querySelector('#prov-yandex'); c.querySelector('details.prov-advanced').open = true; c.querySelector('[data-provider-field="token"]').value = 'manual-ya-token'; c.querySelector('[data-action="connect-yandex-token"]').click(); return 1; }""")
-    s.wait(1500)
+    s.ev("() => { const c = document.querySelector('#prov-yandex'); c.querySelector('details.prov-advanced').open = true; c.querySelector('[data-provider-field=\"token\"]').value = 'manual-ya-token'; c.querySelector('[data-action=\"connect-yandex-token\"]').click(); return 1; }")
+    pg.wait_for_function("() => NP.providers.state.yandex.live && !document.querySelector('#prov-yandex .is-loading')", timeout=8000)
+    s.wait(350)
     f = s.ev("""() => { const p = NP.providers, cfg = p.cfg.yandex || {}, st = p.state.yandex || {}, c = document.querySelector('#prov-yandex');
-      return { connected: st.connected, live: st.live, error: st.error || null, token: cfg.token, clientId: cfg.clientId, tracks: NP.liveTracks.filter(t => t.provider === 'yandex').length,
-               btn: ((c.querySelector('.prov-actions .btn.primary') || {}).innerText || '').trim(), toasts: [...document.querySelectorAll('#toasts .toast')].map(t => t.innerText.replace(/\\n/g, ' | ').slice(0, 80)) }; }""")
+      return { connected: st.connected, live: st.live, error: st.error || null, token: cfg.token, keys: Object.keys(cfg).sort(), tracks: NP.liveTracks.filter(t => t.provider === 'yandex').length,
+               warn: !!c.querySelector('.inline-note.warn'), btn: ((c.querySelector('.prov-actions .btn.primary') || {}).innerText || '').trim() }; }""")
     last_calls = mock['api_calls'][n_api2:]
-    print('  manual token fallback:', json.dumps({k: f[k] for k in f if k != 'toasts'}, ensure_ascii=False), '| calls:', [urllib.parse.urlparse(c['url']).path for c in last_calls], '| auth:', sorted(set(c['auth'] for c in last_calls)))
+    print('  manual token fallback:', json.dumps(f, ensure_ascii=False), '| calls:', [urllib.parse.urlparse(c['url']).path for c in last_calls], '| auth:', sorted(set(c['auth'] for c in last_calls)))
     assert last_calls and all(c['auth'] == 'OAuth manual-ya-token' for c in last_calls), 'manual token not sent'
-    assert f['connected'] and f['live'] and f['error'] is None and f['token'] == 'manual-ya-token' and f['clientId'] == 'novera-test-client' and f['tracks'] == 1, 'manual token connect failed'
+    assert f['connected'] and f['live'] and f['error'] is None and f['token'] == 'manual-ya-token' and f['tracks'] == 1 and not f['warn'], 'manual token connect failed'
+    assert f['keys'] == ['connected', 'expiresAt', 'method', 'oauth', 'refreshToken', 'token'] or 'clientId' not in f['keys'], 'clientId should not be saved'
     assert 'Синхронизировать' in f['btn'], 'card not updated after manual connect'
-    assert any('Яндекс Музыка подключён' in t for t in f['toasts']), 'manual connect toast missing'
-    pg.evaluate("() => { NP.providers.disconnect('yandex'); return 1; }")
-    s.wait(400)
+    assert any('Яндекс Музыка подключён' in t for t in toasts()), 'manual connect toast missing: %r' % toasts()
+    s.ev("() => { NP.providers.disconnect('yandex'); return 1; }")
+    s.wait(450)
+    s.clear_logs()
+    clear_toasts()
+    mock['api_mode'] = 'anon'
+    s.ev("() => { const c = document.querySelector('#prov-yandex'); c.querySelector('details.prov-advanced').open = true; c.querySelector('[data-provider-field=\"token\"]').value = 'custom-app-token'; c.querySelector('[data-action=\"connect-yandex-token\"]').click(); return 1; }")
+    pg.wait_for_function("() => !!NP.providers.state.yandex.error && !document.querySelector('#prov-yandex .is-loading')", timeout=8000)
+    s.wait(350)
+    an = s.ev("""() => { const p = NP.providers, c = document.querySelector('#prov-yandex'); return { error: p.state.yandex.error, connected: p.state.yandex.connected, live: p.state.yandex.live, status: ((c.querySelector('.prov-status') || {}).innerText || '').trim(), warn: ((c.querySelector('.inline-note.warn') || {}).innerText || '').trim(), token: p.cfg.yandex.token || null, rec: p.state.yandex.imported || null }; }""")
+    print('  anonymous (non-Music) token:', json.dumps({k: an[k] for k in an if k != 'warn'}, ensure_ascii=False))
+    print('  toasts:', toasts())
+    assert an['error'] and 'не подтвердил вход в Музыку' in an['error'] and an['connected'] and an['live'] is False, 'anonymous account not rejected with clear message: %r' % an
+    assert 'Ошибка' in an['status'] and 'не подтвердил' in an['warn'], 'card should show error for anonymous token'
+    assert an['rec'] is None, 'nothing should be imported for anonymous token'
+    assert any('Не удалось синхронизировать Яндекс Музыка' in t and 'не подтвердил вход' in t for t in toasts()), 'sync error toast missing: %r' % toasts()
+    mock['api_mode'] = 'ok'
+    s.ev("() => { NP.providers.disconnect('yandex'); return 1; }")
+    s.wait(450)
+    s.clear_logs()
+    clear_toasts()
 
-    for pattern in ('https://oauth.yandex.ru/token', 'https://oauth.yandex.ru/authorize**', 'https://api.music.yandex.net/**'):
+    for pattern in ('https://oauth.yandex.ru/device/code', 'https://oauth.yandex.ru/token', 'https://api.music.yandex.net/**'):
         pg.unroute(pattern)
     s.dump('oauth')
 
