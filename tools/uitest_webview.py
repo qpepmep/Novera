@@ -103,7 +103,7 @@ with sync_playwright() as p:
       out.yandexUrl = NP.providers.yandexUrl('/account/status');
       const c = document.querySelector('#prov-yandex');
       out.oldYandexApi = typeof NP.providers.yandexLogin !== 'undefined' || typeof NP.providers.yandexClientId !== 'undefined';
-      out.card = c ? { loginBtn: !!c.querySelector('[data-action="yandex-login"]'), clientInput: !!c.querySelector('[data-provider-field="clientId"]'), readonly: !!c.querySelector('.field.readonly'), hint: ((c.querySelector('.oauth-head small') || {}).innerText || '').trim(), link: (c.querySelector('.prov-actions a[href="https://ya.ru/device"]') || {}).href || '', tag: ((c.querySelector('.prov-tag') || {}).innerText || '').trim() } : null;
+      out.card = c ? { loginBtn: !!c.querySelector('[data-action="yandex-login"]'), syncBtn: !!c.querySelector('[data-action="sync-provider"][data-provider="yandex"]'), connected: c.classList.contains('connected'), clientInput: !!c.querySelector('[data-provider-field="clientId"]'), readonly: !!c.querySelector('.field.readonly'), hint: ((c.querySelector('.oauth-head small') || {}).innerText || '').trim(), link: (c.querySelector('.prov-actions a[href="https://ya.ru/device"]') || {}).href || '', tag: ((c.querySelector('.prov-tag') || {}).innerText || '').trim() } : null;
       return out;
     }""")
     print('shell/proxy:', json.dumps(sh, ensure_ascii=False))
@@ -113,7 +113,8 @@ with sync_playwright() as p:
     assert '.yandex.net' in (sh['ping'].get('proxySuffixes') or []), 'proxy must allow *.yandex.net for Yandex download-info: %r' % (sh['ping'],)
     assert isinstance(sh['storage'], dict) and 'proxy: url not allowed' not in sh['storage']['body'], 'storage.mds.yandex.net must be allowed by the built-in proxy: %r' % (sh['storage'],)
     assert sh['yandexUrl'].startswith('__novera/proxy?url='), 'yandex API calls should go through the built-in proxy'
-    assert sh['card'] and sh['card']['loginBtn'] and not sh['card']['clientInput'] and not sh['card']['readonly'], 'yandex device-flow card missing or legacy fields still present: %r' % sh['card']
+    # В профиле пользователя Яндекс уже может быть подключён — тогда вместо «Войти по коду» показывается «Синхронизировать».
+    assert sh['card'] and (sh['card']['loginBtn'] or sh['card']['syncBtn']) and not sh['card']['clientInput'] and not sh['card']['readonly'], 'yandex device-flow card missing or legacy fields still present: %r' % sh['card']
     assert 'код' in sh['card']['hint'].lower() and 'ya.ru/device' in sh['card']['hint'].lower() and sh['card']['link'] == 'https://ya.ru/device', 'device-flow hint/link missing in exe: %r' % sh['card']
     assert not sh['oldYandexApi'] and 'код' in sh['card']['tag'].lower() and 'pkce' not in sh['card']['tag'].lower(), 'old PKCE code still present in exe'
     shot('wv-integrations')
