@@ -14,8 +14,8 @@
   - `https://<worker>/https%3A%2F%2Fapi.music.yandex.net%2Faccount%2Fstatus`
   - `https://<worker>/?url=https%3A%2F%2Fapi.music.yandex.net%2Faccount%2Fstatus`
   - `https://<worker>/api.music.yandex.net/account/status`
-- разрешает только HTTPS-хосты `api.music.yandex.net`, `api-v2.soundcloud.com`, `api.spotify.com`;
-- пробрасывает заголовки `Authorization` и `Accept-Language`, возвращает статус и тело ответа.
+- разрешает только HTTPS-хосты `api.music.yandex.net`, `api-v2.soundcloud.com`, `api.spotify.com` и поддомены `*.yandex.net` (`storage.mds.yandex.net` и др. — download-info для потоков Яндекс Музыки);
+- пробрасывает заголовок `Authorization` (только хостам из списка, не в `*.yandex.net`), `Accept-Language`, а для `download-info` — `X-Yandex-Music-Client`; возвращает статус и тело ответа.
 
 ## Деплой
 

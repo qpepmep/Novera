@@ -5,6 +5,7 @@ Usage:  python tools/uitest.py [views] [playback] [drawers] [modals] [themes] [m
 Screenshots: %TEMP%/opencode/novera-shots/.
 """
 import base64
+import hashlib
 import json
 import os
 import sys
@@ -401,8 +402,8 @@ def scenario_oauth(s):
     mock = {
         'device_seq': 0,
         'poll_script': ['pending', 'pending', 'ok'],
-        'token_calls': [], 'api_calls': [], 'device_calls': [], 'poll_calls': [],
-        'refresh_ok': True, 'api_mode': 'ok', 'device_start_error': False,
+        'token_calls': [], 'api_calls': [], 'device_calls': [], 'poll_calls': [], 'storage_calls': [], 'cdn_calls': [],
+        'refresh_ok': True, 'api_mode': 'ok', 'device_start_error': False, 'stream_format': 'json',
         'access': 'ya-access-token',
     }
 
@@ -481,12 +482,69 @@ def scenario_oauth(s):
             json_route(route, {'result': [{'kind': 3, 'title': 'Мой плейлист', 'description': 'Из теста'}]})
         elif path == '/users/12345/playlists/3':
             json_route(route, {'result': {'tracks': [{'track': {'id': 555, 'title': 'Тестовый трек', 'artists': [{'name': 'Артист Тест'}], 'albums': [{'id': 77, 'title': 'Альбом Тест'}], 'durationMs': 200000}}]}})
+        elif path == '/tracks/555/download-info':
+            if mock.get('stream_preview'):
+                json_route(route, {'result': [
+                    {'codec': 'mp3', 'bitrateInKbps': 128, 'preview': True, 'downloadInfoUrl': 'https://storage.mds.yandex.net/get-download-info/preview'},
+                ]})
+            elif mode == 'stream403':
+                json_route(route, {'error': 'access denied'}, status=403)
+            else:
+                json_route(route, {'result': [
+                    {'codec': 'mp3', 'bitrateInKbps': 192, 'preview': False, 'downloadInfoUrl': 'https://storage.mds.yandex.net/get-download-info/192'},
+                    {'codec': 'mp3', 'bitrateInKbps': 320, 'preview': False, 'downloadInfoUrl': 'https://storage.mds.yandex.net/get-download-info/320'},
+                    {'codec': 'flac', 'bitrateInKbps': 1411, 'preview': True, 'downloadInfoUrl': 'https://storage.mds.yandex.net/get-download-info/flac'},
+                ]})
         else:
             json_route(route, {'error': 'unexpected path', 'path': path}, status=400)
+
+    STREAM_PATH = '/music/test.mp3'
+    STREAM_TS = '1700000000'
+    STREAM_S = 'abcdef0123456789abcdef0123456789'  # как у Яндекса: 32 hex-символа, MD5 считается в 2 блока
+    STREAM_SIGN = hashlib.md5(('XGRlBW9FXlekgbPrRHuSiA' + STREAM_PATH[1:] + STREAM_S).encode('utf-8')).hexdigest()
+    STREAM_URL = 'https://strm-test.strm.yandex.net/get-mp3/%s/%s%s' % (STREAM_SIGN, STREAM_TS, STREAM_PATH)
+
+    def on_storage(route):
+        req = route.request
+        if req.method == 'OPTIONS':
+            route.fulfill(status=204, headers={'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type', 'Access-Control-Allow-Methods': 'GET, OPTIONS'})
+            return
+        mock['storage_calls'].append(req.url)
+        path = urllib.parse.urlparse(req.url).path
+        if mock['stream_format'] == 'xml':
+            body = ('<?xml version="1.0" encoding="UTF-8"?><download-info><host>strm-test.strm.yandex.net</host>'
+                    '<path>%s</path><ts>%s</ts><s>%s</s></download-info>' % (STREAM_PATH, STREAM_TS, STREAM_S))
+            route.fulfill(status=200, headers={'Access-Control-Allow-Origin': '*', 'Content-Type': 'text/xml; charset=utf-8'}, body=body)
+            return
+        if path.endswith('/320'):
+            json_route(route, {'host': 'strm-test.strm.yandex.net', 'path': STREAM_PATH, 'ts': STREAM_TS, 's': STREAM_S})
+        elif path.endswith('/preview'):
+            json_route(route, {'host': 'strm-test.strm.yandex.net', 'path': STREAM_PATH, 'ts': STREAM_TS, 's': STREAM_S})
+        elif path.endswith('/192'):
+            json_route(route, {'host': 'strm-low.strm.yandex.net', 'path': '/music/low.mp3', 'ts': STREAM_TS, 's': 'low'})
+        else:
+            json_route(route, {'error': 'unexpected storage path', 'path': path}, status=404)
+
+    with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'docs', 'assets', 'audio', 'aurora-drift.mp3'), 'rb') as _f:
+        MP3_BYTES = _f.read()
+
+    def on_cdn(route):
+        req = route.request
+        if req.method == 'OPTIONS':
+            route.fulfill(status=204, headers={'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'range', 'Access-Control-Allow-Methods': 'GET, HEAD, OPTIONS'})
+            return
+        mock['cdn_calls'].append(req.url)
+        if mock.get('cdn_fail'):
+            route.fulfill(status=410, headers={'Access-Control-Allow-Origin': '*', 'Content-Type': 'text/plain'}, body='gone')
+            return
+        route.fulfill(status=200, headers={'Access-Control-Allow-Origin': '*', 'Content-Type': 'audio/mpeg', 'Accept-Ranges': 'bytes', 'Content-Length': str(len(MP3_BYTES))}, body=MP3_BYTES)
 
     pg.route('https://oauth.yandex.ru/device/code', on_device_code)
     pg.route('https://oauth.yandex.ru/token', on_token)
     pg.route('https://api.music.yandex.net/**', on_api)
+    pg.route('https://storage.mds.yandex.net/**', on_storage)
+    pg.route('https://strm-test.strm.yandex.net/**', on_cdn)
+    pg.route('https://strm-low.strm.yandex.net/**', on_cdn)
 
     def modal_state():
         return s.ev("""() => {
@@ -663,6 +721,103 @@ def scenario_oauth(s):
     s.wait(350)
     s.shot('oauth-yandex-connected')
     s.clear_logs()  # 400-ответы authorization_pending — ожидаемый шум консоли
+    clear_toasts()
+
+    # 3b) поток Яндекс Музыки: download-info -> storage JSON -> подписанная ссылка get-mp3 -> воспроизведение
+    n_api_s = len(mock['api_calls'])
+    play = s.ev("""() => { const t = NP.liveTracks.find((x) => x.provider === 'yandex'); if (!t) return null;
+      const can = NP.providers.canPlay(t); NP.player.playContext([t], 0); return { can, id: t.id, title: t.title }; }""")
+    print('  play yandex track:', play)
+    assert play and play['can'] is True and play['id'] == 'yandex:555', 'yandex track must be playable: %r' % play
+    pg.wait_for_function("() => NP.player.state.playing && NP.audio.activeDeck().el.currentTime > 0.35", timeout=15000)
+    st_ya = s.ev("""() => { const t = NP.player.current(), d = NP.audio.activeDeck(), el = d.el;
+      return { title: t.title, src: t.src || null, stream: t._streamUrl || null, preview: !!t._preview, playing: NP.player.state.playing, paused: el.paused, mode: d.mode,
+               time: el.currentTime, dur: el.duration, ready: el.readyState, pbTitle: document.querySelector('#pb-title').innerText }; }""")
+    print('  yandex playback:', json.dumps(st_ya, ensure_ascii=False))
+    assert st_ya['src'] == STREAM_URL and st_ya['stream'] == STREAM_URL, 'signed get-mp3 URL wrong: %r != %r' % (st_ya['src'], STREAM_URL)
+    assert st_ya['playing'] and not st_ya['paused'] and st_ya['time'] > 0.35 and st_ya['ready'] >= 2, 'yandex stream did not play: %r' % st_ya
+    assert st_ya['preview'] is False, 'non-preview stream flagged as preview'
+    assert st_ya['title'] == 'Тестовый трек' and 'Тестовый трек' in st_ya['pbTitle'], 'player bar should show yandex track'
+    calls_s = mock['api_calls'][n_api_s:]
+    print('  stream api calls:', [urllib.parse.urlparse(c['url']).path for c in calls_s], '| storage:', mock['storage_calls'], '| cdn:', mock['cdn_calls'])
+    assert [urllib.parse.urlparse(c['url']).path for c in calls_s] == ['/tracks/555/download-info'], 'download-info should be requested once: %r' % calls_s
+    assert calls_s[0]['auth'] == 'OAuth ya-access-token', 'download-info auth header wrong'
+    assert len(mock['storage_calls']) == 1 and 'get-download-info/320' in mock['storage_calls'][0] and 'format=json' in mock['storage_calls'][0], 'best mp3 (320) json info not requested: %r' % mock['storage_calls']
+    assert mock['cdn_calls'] and mock['cdn_calls'][0].startswith('https://strm-test.strm.yandex.net/get-mp3/%s/%s' % (STREAM_SIGN, STREAM_TS)), 'cdn url not requested: %r' % mock['cdn_calls']
+    s.shot('oauth-yandex-playing')
+    s.ev("() => { NP.audio.pause(); return 1; }")
+    s.clear_logs()
+    clear_toasts()
+
+    # 3c) XML-ответ storage (fallback) + кэш ссылки (повторный resolve не дёргает сеть)
+    mock['stream_format'] = 'xml'
+    n_st, n_api_c = len(mock['storage_calls']), len(mock['api_calls'])
+    xml_res = s.ev("""async () => { const t = NP.liveTracks.find((x) => x.provider === 'yandex'); t._streamAt = 0; t._streamUrl = null; t.src = null;
+      const u = await NP.providers.resolveStream(t); const again = await NP.providers.resolveStream(t); return { u, again, src: t.src, preview: !!t._preview }; }""")
+    print('  xml fallback:', xml_res, '| storage +', len(mock['storage_calls']) - n_st, '| api +', len(mock['api_calls']) - n_api_c)
+    assert xml_res['u'] == STREAM_URL and xml_res['again'] == STREAM_URL and xml_res['src'] == STREAM_URL and xml_res['preview'] is False, 'xml fallback failed: %r' % xml_res
+    assert len(mock['storage_calls']) - n_st == 1 and len(mock['api_calls']) - n_api_c == 1, 'cached stream URL should be reused'
+    mock['stream_format'] = 'json'
+    s.clear_logs()
+
+    # 3d) 451 при получении потока (VPN) -> понятная ошибка
+    mock['api_mode'] = 'geo451'
+    r451 = s.ev("""async () => { const t = NP.liveTracks.find((x) => x.provider === 'yandex'); t._streamAt = 0; t._streamUrl = null; t.src = null;
+      try { await NP.providers.resolveStream(t); return { ok: true }; } catch (e) { return { ok: false, msg: String(e.message || e) }; } }""")
+    print('  stream under 451:', r451)
+    assert not r451['ok'] and 'HTTP 451' in r451['msg'] and 'VPN' in r451['msg'], '451 stream message wrong: %r' % r451
+    mock['api_mode'] = 'ok'
+    s.clear_logs()
+    clear_toasts()
+
+    # 3e) только предпросмотр (preview: true) -> трек играет, показывается предупреждение
+    mock['stream_preview'] = True
+    prev = s.ev("""async () => { const t = NP.liveTracks.find((x) => x.provider === 'yandex'); t._streamAt = 0; t._streamUrl = null; t.src = null; t._previewNotified = false;
+      const u = await NP.providers.resolveStream(t);
+      return { u, preview: !!t._preview, notified: !!t._previewNotified, toasts: [...document.querySelectorAll('#toasts .toast')].map(x => x.innerText.replace(/\\n/g, ' | ').slice(0, 140)) }; }""")
+    print('  preview stream:', prev)
+    assert prev['u'] == STREAM_URL and prev['preview'] is True and prev['notified'], 'preview stream not flagged: %r' % prev
+    assert any('предпросмотр' in t and 'Яндекс Плюс' in t for t in prev['toasts']), 'preview toast missing: %r' % prev['toasts']
+    mock['stream_preview'] = False
+    s.clear_logs()
+    clear_toasts()
+
+    # 3f) 403 на download-info (нет Плюса / трек запрещён) -> понятная ошибка в тосте, playing = false
+    mock['api_mode'] = 'stream403'
+    deny = s.ev("""() => { const t = NP.liveTracks.find((x) => x.provider === 'yandex'); t._streamAt = 0; t._streamUrl = null; t.src = null;
+      NP.player.playContext([t], 0); return { playing: NP.player.state.playing }; }""")
+    pg.wait_for_function("() => [...document.querySelectorAll('#toasts .toast')].some(t => t.innerText.indexOf('Яндекс не отдал поток') >= 0)", timeout=8000)
+    deny2 = s.ev("""() => ({ playing: NP.player.state.playing, toasts: [...document.querySelectorAll('#toasts .toast')].map(t => t.innerText.replace(/\\n/g, ' | ').slice(0, 200)) })""")
+    print('  stream 403:', deny2)
+    assert deny2['playing'] is False, 'playing must be false when stream is denied: %r' % deny2
+    assert any('Яндекс не отдал поток' in t and 'HTTP 403' in t and 'Плюс' in t for t in deny2['toasts']), '403 toast wrong: %r' % deny2['toasts']
+    assert any('Открыть' in t for t in deny2['toasts']), 'external action missing in toast: %r' % deny2['toasts']
+    mock['api_mode'] = 'ok'
+    s.clear_logs()
+    clear_toasts()
+
+    # 3g) устаревшая ссылка CDN (410) -> ошибка сбрасывает поток, повторный Play получает свежую ссылку
+    mock['cdn_fail'] = True
+    s.ev("() => { const t = NP.liveTracks.find((x) => x.provider === 'yandex'); t._streamAt = 0; t._streamUrl = null; t.src = null; NP.player.playContext([t], 0); return 1; }")
+    pg.wait_for_function("() => !NP.player.state.playing && !!NP.audio.activeDeck().el.error", timeout=10000)
+    s.wait(350)
+    stale = s.ev("""() => { const t = NP.liveTracks.find((x) => x.provider === 'yandex'); return { src: t.src || null, stream: t._streamUrl || null, streamAt: t._streamAt || 0,
+      toasts: [...document.querySelectorAll('#toasts .toast')].map(x => x.innerText.replace(/\\n/g, ' | ').slice(0, 160)) }; }""")
+    print('  cdn 410:', stale)
+    assert stale['src'] is None and stale['stream'] is None and stale['streamAt'] == 0, 'stale yandex stream was not invalidated: %r' % stale
+    assert any('Ошибка воспроизведения' in t for t in stale['toasts']), 'audio error toast missing: %r' % stale['toasts']
+    mock['cdn_fail'] = False
+    n_st, n_api_c = len(mock['storage_calls']), len(mock['api_calls'])
+    s.clear_logs()
+    clear_toasts()
+    s.ev("() => { NP.player.toggle(); return 1; }")
+    pg.wait_for_function("() => NP.player.state.playing && NP.audio.activeDeck().el.currentTime > 0.3", timeout=15000)
+    rec2 = s.ev("""() => { const t = NP.player.current(), el = NP.audio.activeDeck().el; return { src: t.src || null, playing: NP.player.state.playing, paused: el.paused, time: el.currentTime, toasts: [...document.querySelectorAll('#toasts .toast')].map(x => x.innerText.replace(/\\n/g, ' | ').slice(0, 120)) }; }""")
+    print('  retry after 410:', rec2, '| storage +', len(mock['storage_calls']) - n_st, '| api +', len(mock['api_calls']) - n_api_c)
+    assert rec2['src'] == STREAM_URL and rec2['playing'] and not rec2['paused'] and rec2['time'] > 0.3, 'yandex track did not recover after cdn error: %r' % rec2
+    assert len(mock['storage_calls']) - n_st == 1 and len(mock['api_calls']) - n_api_c == 1, 'fresh stream was not requested after cdn error'
+    s.ev("() => { NP.audio.pause(); return 1; }")
+    s.clear_logs()
     clear_toasts()
 
     # 4) HTTP 451 (VPN/geoblock) -> понятная ошибка в поиске, синхронизации и карточке
@@ -888,7 +1043,8 @@ def scenario_oauth(s):
     s.clear_logs()
     clear_toasts()
 
-    for pattern in ('https://oauth.yandex.ru/device/code', 'https://oauth.yandex.ru/token', 'https://api.music.yandex.net/**'):
+    for pattern in ('https://oauth.yandex.ru/device/code', 'https://oauth.yandex.ru/token', 'https://api.music.yandex.net/**',
+                    'https://storage.mds.yandex.net/**', 'https://strm-test.strm.yandex.net/**', 'https://strm-low.strm.yandex.net/**'):
         pg.unroute(pattern)
     s.dump('oauth')
 

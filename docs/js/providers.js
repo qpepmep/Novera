@@ -17,6 +17,48 @@
      на сайте Яндекса, а Novera сама забирает токен и синхронизирует библиотеку. */
   const YANDEX_MUSIC_CLIENT_ID = '23cabbbdc6cd418abb4b39c32c41195d';
   const YANDEX_MUSIC_CLIENT_SECRET = '53bc75238f0c4d08a118e51fe9203300';
+  /* Соль из подписи прямых ссылок Яндекс Музыки (используется в открытых клиентах). */
+  const YANDEX_SIGN_SALT = 'XGRlBW9FXlekgbPrRHuSiA';
+
+  /* MD5 нужен для подписи прямой ссылки на MP3: Web Crypto умеет только SHA. */
+  function md5hex(input) {
+    const bytes = new TextEncoder().encode(String(input));
+    const padded = new Uint8Array((((bytes.length + 8) >> 6) + 1) * 64);
+    padded.set(bytes);
+    padded[bytes.length] = 0x80;
+    const bits = bytes.length * 8;
+    const dv = new DataView(padded.buffer);
+    dv.setUint32(padded.length - 8, bits >>> 0, true);
+    dv.setUint32(padded.length - 4, Math.floor(bits / 4294967296), true);
+    let a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
+    const S = [7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22, 7, 12, 17, 22,
+      5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20, 5, 9, 14, 20,
+      4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23, 4, 11, 16, 23,
+      6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21, 6, 10, 15, 21];
+    const K = new Uint32Array(64);
+    for (let i = 0; i < 64; i++) K[i] = Math.floor(Math.abs(Math.sin(i + 1)) * 4294967296) >>> 0;
+    const M = new Uint32Array(16);
+    for (let off = 0; off < padded.length; off += 64) {
+      for (let i = 0; i < 16; i++) M[i] = dv.getUint32(off + i * 4, true);
+      let A = a0, B = b0, C = c0, D = d0;
+      for (let i = 0; i < 64; i++) {
+        let F, g;
+        if (i < 16) { F = (B & C) | (~B & D); g = i; }
+        else if (i < 32) { F = (D & B) | (~D & C); g = (5 * i + 1) % 16; }
+        else if (i < 48) { F = B ^ C ^ D; g = (3 * i + 5) % 16; }
+        else { F = C ^ (B | ~D); g = (7 * i) % 16; }
+        F = (F + A + K[i] + M[g]) >>> 0;
+        A = D; D = C; C = B;
+        B = (B + (((F << S[i]) | (F >>> (32 - S[i]))) >>> 0)) >>> 0;
+      }
+      a0 = (a0 + A) >>> 0; b0 = (b0 + B) >>> 0; c0 = (c0 + C) >>> 0; d0 = (d0 + D) >>> 0;
+    }
+    const out = new Uint8Array(16);
+    const odv = new DataView(out.buffer);
+    odv.setUint32(0, a0, true); odv.setUint32(4, b0, true);
+    odv.setUint32(8, c0, true); odv.setUint32(12, d0, true);
+    return Array.from(out).map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
 
   function b64url(bytes) {
     let s = '';
@@ -95,8 +137,10 @@
     detectShell() {
       try {
         if (!/^(127\.0\.0\.1|localhost)$/i.test(location.hostname)) return;
-        const port = location.port || (location.protocol === 'https:' ? '443' : '80');
-        if (port !== '47317' && !S.get('shell.local', false)) return;
+        const port = Number(location.port || (location.protocol === 'https:' ? '443' : '80'));
+        /* Порт по умолчанию и следующие 40 портов, которые занимает launcher.py, если 47317 занят. */
+        const launcherPort = port >= 47317 && port < 47317 + 40;
+        if (!launcherPort && !S.get('shell.local', false)) return;
         fetch('__novera/ping', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((d) => {
           if (d && d.app === 'Novera') {
             this.localShell = true;
@@ -285,17 +329,19 @@
     },
 
     /* -------------------------------------------------------------- Yandex */
-    yandexUrl(path) {
-      const base = 'https://api.music.yandex.net' + path;
+    proxyUrl(url) {
       const cfg = this.cfg.yandex || {};
       const p = (cfg.proxy || '').trim();
       if (p) {
-        if (p.includes('{url}')) return p.replace('{url}', encodeURIComponent(base));
-        if (p.includes('?')) return p + (p.endsWith('=') ? '' : '=') + encodeURIComponent(base);
-        return p.replace(/\/$/, '') + '/' + encodeURIComponent(base);
+        if (p.includes('{url}')) return p.replace('{url}', encodeURIComponent(url));
+        if (p.includes('?')) return p + (p.endsWith('=') ? '' : '=') + encodeURIComponent(url);
+        return p.replace(/\/$/, '') + '/' + encodeURIComponent(url);
       }
-      if (this.localShell) return this.localProxy(base);
-      return base;
+      if (this.localShell) return this.localProxy(url);
+      return url;
+    },
+    yandexUrl(path) {
+      return this.proxyUrl('https://api.music.yandex.net' + path);
     },
     async yandexEnsure() {
       const cfg = this.cfg.yandex || {};
@@ -506,8 +552,80 @@
         album: (albums[0] && albums[0].title) || '', cover,
         duration: (t.durationMs || 0) / 1000, src: null,
         externalUrl: t.id ? 'https://music.yandex.ru/album/' + ((albums[0] && albums[0].id) || '') + '/track/' + t.id : null,
-        year: t.year || null, colors: ['#FFCC00', '#8a6d00'], playable: false,
+        year: t.year || null, colors: ['#FFCC00', '#8a6d00'], playable: true,
       };
+    },
+    async yandexDownloadInfo(trackId) {
+      const data = await this.yandexApi('/tracks/' + encodeURIComponent(trackId) + '/download-info');
+      const list = (data && data.result) || [];
+      if (!Array.isArray(list) || !list.length) throw new Error('Яндекс не вернул варианты потока для этого трека');
+      const score = (x) => (x.bitrateInKbps || 0) + ((x.codec || '') === 'mp3' ? 10000 : 0) + (x.preview ? 0 : 100000);
+      return list.slice().sort((a, b) => score(b) - score(a))[0];
+    },
+    /* Прямая ссылка на MP3: download-info → JSON/XML с подписью → get-mp3. */
+    async resolveYandexStream(track) {
+      if (!track || track.provider !== 'yandex') return null;
+      const fresh = track._streamUrl && track._streamAt && Date.now() - track._streamAt < 10 * 60 * 1000;
+      if (fresh) { track.src = track._streamUrl; return track._streamUrl; }
+      let info;
+      try {
+        info = await this.yandexDownloadInfo(track.providerId);
+      } catch (e) {
+        const msg = String((e && e.message) || e);
+        if (/HTTP 403\b/.test(msg)) {
+          throw new Error('Яндекс не разрешил воспроизведение (HTTP 403). Возможно, трек доступен только с подпиской Яндекс Плюс.');
+        }
+        if (/HTTP 404\b/.test(msg)) {
+          throw new Error('Трек не найден в Яндекс Музыке (HTTP 404). Возможно, он удалён или недоступен в вашем регионе.');
+        }
+        throw e;
+      }
+      let infoUrl = String(info.downloadInfoUrl || '');
+      if (!infoUrl) throw new Error('Яндекс не вернул ссылку на поток трека');
+      if (infoUrl.indexOf('http://') === 0) infoUrl = 'https://' + infoUrl.slice(7);
+      infoUrl += (infoUrl.includes('?') ? '&' : '?') + 'format=json';
+      let text;
+      try {
+        text = await request(this.proxyUrl(infoUrl), { timeout: 20000 });
+      } catch (e) {
+        const msg = String((e && e.message) || e);
+        if (/Failed to fetch|NetworkError|Load failed|Network request failed/i.test(msg)) {
+          const cfg = this.cfg.yandex || {};
+          throw new Error(this.localShell || (cfg.proxy || '').trim()
+            ? 'Не удалось загрузить поток Яндекс Музыки. Проверьте подключение к интернету и повторите попытку.'
+            : 'Яндекс не отдаёт поток в браузере (CORS). Укажите CORS-прокси в карточке интеграции или используйте Novera.exe.');
+        }
+        if (/^HTTP 451\b/.test(msg)) throw new Error('Яндекс Музыка недоступна из вашей сети (HTTP 451). Если включён VPN, отключите его или выберите российский сервер.');
+        if (/^HTTP 401\b/.test(msg)) throw new Error('Яндекс Музыка не приняла токен (HTTP 401). Войдите через Яндекс заново.');
+        if (/^HTTP 403\b/.test(msg)) throw new Error('Яндекс не разрешил воспроизведение (HTTP 403). Возможно, трек доступен только с подпиской Яндекс Плюс.');
+        throw e;
+      }
+      let d = (text && typeof text === 'object') ? text : null;
+      if (!d) {
+        try { d = JSON.parse(text); } catch (e) { /* XML */ }
+      }
+      if (d && typeof d === 'object' && d.result && typeof d.result === 'object') d = d.result;
+      if (!d || typeof d !== 'object' || !d.host) {
+        try {
+          const doc = new DOMParser().parseFromString(String(text), 'text/xml');
+          const tag = (n) => { const el = doc.getElementsByTagName(n)[0]; return el ? el.textContent : ''; };
+          d = { host: tag('host'), path: tag('path'), ts: tag('ts'), s: tag('s') };
+        } catch (e) { d = null; }
+      }
+      if (!d || !d.host || !d.path || d.ts == null || d.s == null || d.s === '') {
+        throw new Error('Яндекс вернул некорректную ссылку на поток. Попробуйте ещё раз.');
+      }
+      const sign = md5hex(YANDEX_SIGN_SALT + String(d.path).slice(1) + d.s);
+      const direct = 'https://' + d.host + '/get-mp3/' + sign + '/' + d.ts + d.path;
+      track._streamUrl = direct;
+      track._streamAt = Date.now();
+      track.src = direct;
+      track._preview = !!info.preview;
+      if (info.preview && !track._previewNotified) {
+        track._previewNotified = true;
+        NP.toast('Яндекс отдал только предпросмотр', { type: 'info', sub: 'Полная версия — с подпиской Яндекс Плюс' });
+      }
+      return direct;
     },
     async yandexVerify() {
       const data = await this.yandexApi('/account/status');
@@ -631,6 +749,7 @@
 
     async resolveStream(track) {
       if (!track) return null;
+      if (track.provider === 'yandex') return this.resolveYandexStream(track);
       if (track.provider !== 'soundcloud') return null;
       if (track._streamUrl) return track._streamUrl;
       if (!track._transcodings || !track._transcodings.length) return null;
@@ -653,6 +772,7 @@
       if (!track) return false;
       if (track.provider === 'demo' || track.provider === 'local') return !!track.src;
       if (track.provider === 'spotify') return !!track.src;
+      if (track.provider === 'yandex') return true;
       if (track.provider === 'soundcloud') return !!(track._streamUrl || (track._transcodings && track._transcodings.length));
       return false;
     },

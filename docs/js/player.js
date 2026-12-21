@@ -155,8 +155,11 @@
       NP.audio.on('error', (e) => {
         this.state.playing = false;
         this.emit('state');
-        if (e && e.blocked) NP.toast('Нажмите Play ещё раз', { type: 'info', sub: 'Браузер заблокировал автозапуск' });
-        else if (e && e.message) NP.toast('Ошибка воспроизведения', { type: 'error', sub: e.message });
+        if (e && e.blocked) { NP.toast('Нажмите Play ещё раз', { type: 'info', sub: 'Браузер заблокировал автозапуск' }); return; }
+        const tr = e && e.track;
+        /* Прямая ссылка Яндекс CDN могла устареть: сбрасываем её, чтобы следующий запуск получил свежую. */
+        if (tr && tr.provider === 'yandex' && tr.src) { tr._streamAt = 0; tr._streamUrl = null; tr.src = null; }
+        if (e && e.message) NP.toast('Ошибка воспроизведения', { type: 'error', sub: e.message });
       });
       NP.audio.on('volume', (d) => { this.state.volume = d.volume; this.state.muted = d.muted; this.emit('volume'); this.persist(); });
       NP.audio.on('speed', (d) => { this.state.speed = d.speed; this.emit('speed'); });
@@ -180,10 +183,23 @@
         });
         return false;
       }
-      if (track.provider === 'soundcloud' && !track.src) {
-        try { await NP.providers.resolveStream(track); } catch (e) { console.warn(e); }
+      const remote = track.provider === 'soundcloud' || track.provider === 'yandex';
+      const stale = track.provider === 'yandex' && track._streamAt && Date.now() - track._streamAt > 10 * 60 * 1000;
+      if (remote && (!track.src || stale)) {
+        if (stale) { track.src = null; track._streamUrl = null; }
+        let err = null;
+        try { await NP.providers.resolveStream(track); } catch (e) { err = e; console.warn(e); }
         if (!track.src) {
-          NP.toast('SoundCloud не отдал поток', { type: 'info', action: { label: 'Открыть', onClick: () => NP.providers.openExternal(track) } });
+          this.state.playing = false;
+          this.emit('state');
+          if (autoplay) {
+            NP.toast(track.provider === 'yandex' ? 'Яндекс не отдал поток' : 'SoundCloud не отдал поток', {
+              type: track.provider === 'yandex' ? 'error' : 'info',
+              sub: (err && err.message) || 'Откройте трек в сервисе',
+              duration: track.provider === 'yandex' ? 7000 : undefined,
+              action: { label: 'Открыть', onClick: () => NP.providers.openExternal(track) },
+            });
+          }
           return false;
         }
       }
@@ -246,7 +262,9 @@
         return;
       }
       if (!NP.providers.canPlay(cur) && !NP.audio.activeDeck().track) { this.activate(cur, true); return; }
-      if (NP.audio.activeDeck().track && NP.audio.activeDeck().track.id === cur.id) NP.audio.toggle();
+      const deck = NP.audio.activeDeck();
+      const broken = !!(deck.el && deck.el.error);
+      if (deck.track && deck.track.id === cur.id && !broken) NP.audio.toggle();
       else this.activate(cur, true);
     },
 

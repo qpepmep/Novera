@@ -10,14 +10,21 @@
  *   GET https://<worker>/?url=https%3A%2F%2Fapi.music.yandex.net%2Faccount%2Fstatus
  *   GET https://<worker>/api.music.yandex.net/account/status
  *
- * Разрешены только HTTPS-запросы к хостам из ALLOWED_HOSTS; метод — GET/HEAD.
- * Заголовки Authorization и Accept-Language пробрасываются в upstream.
+ * Разрешены только HTTPS-запросы к хостам из ALLOWED_HOSTS и их поддоменам
+ * *.yandex.net (storage.mds.yandex.net и др. — download-info для потоков);
+ * метод — GET/HEAD. Authorization и Accept-Language пробрасываются в upstream
+ * (Authorization — только хостам из ALLOWED_HOSTS).
  */
 const ALLOWED_HOSTS = new Set([
   'api.music.yandex.net',
   'api-v2.soundcloud.com',
   'api.spotify.com',
 ]);
+const ALLOWED_SUFFIXES = ['.yandex.net']; // storage.mds.yandex.net и др. — download-info для потоков Яндекс Музыки
+function isAllowedHost(host) {
+  host = (host || '').toLowerCase();
+  return ALLOWED_HOSTS.has(host) || ALLOWED_SUFFIXES.some((s) => host === s.slice(1) || host.endsWith(s));
+}
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -53,8 +60,8 @@ export default {
     const target = resolveTarget(url);
     let u;
     try { u = new URL(target); } catch (e) { return json({ error: 'proxy: bad url' }, 400); }
-    if (u.protocol !== 'https:' || u.port && u.port !== '443' || !ALLOWED_HOSTS.has(u.hostname.toLowerCase())) {
-      return json({ error: 'proxy: host not allowed', hosts: [...ALLOWED_HOSTS] }, 400);
+    if (u.protocol !== 'https:' || u.port && u.port !== '443' || !isAllowedHost(u.hostname)) {
+      return json({ error: 'proxy: host not allowed', hosts: [...ALLOWED_HOSTS], suffixes: ALLOWED_SUFFIXES }, 400);
     }
 
     const headers = new Headers();
@@ -62,7 +69,11 @@ export default {
     headers.set('Accept', 'application/json');
     headers.set('Accept-Language', request.headers.get('Accept-Language') || 'ru');
     const auth = request.headers.get('Authorization');
-    if (auth) headers.set('Authorization', auth);
+    if (auth && ALLOWED_HOSTS.has(u.hostname.toLowerCase())) headers.set('Authorization', auth);
+    if (u.hostname.toLowerCase() === 'api.music.yandex.net' && u.pathname.endsWith('/download-info')) {
+      // Как мобильный клиент: иначе Яндекс не отдаёт лучшие варианты потока (в т. ч. для Яндекс Плюса).
+      headers.set('X-Yandex-Music-Client', 'YandexMusicAndroid/24023621');
+    }
 
     let upstream;
     try {

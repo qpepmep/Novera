@@ -96,6 +96,10 @@ with sync_playwright() as p:
         const r = await fetch('__novera/proxy?url=' + encodeURIComponent('https://api.music.yandex.net/account/status'), { headers: { Authorization: 'OAuth invalid-test-token', 'Accept-Language': 'ru' } });
         out.upstream = { status: r.status, type: r.type, body: (await r.text()).slice(0, 80) };
       } catch (e) { out.upstream = 'ERR ' + e; }
+      try {
+        const r = await fetch('__novera/proxy?url=' + encodeURIComponent('https://storage.mds.yandex.net/get-download-info/__novera_probe__'), { cache: 'no-store' });
+        out.storage = { status: r.status, type: r.type, body: (await r.text()).slice(0, 120) };
+      } catch (e) { out.storage = 'ERR ' + e; }
       out.yandexUrl = NP.providers.yandexUrl('/account/status');
       const c = document.querySelector('#prov-yandex');
       out.oldYandexApi = typeof NP.providers.yandexLogin !== 'undefined' || typeof NP.providers.yandexClientId !== 'undefined';
@@ -106,6 +110,8 @@ with sync_playwright() as p:
     assert sh['localShell'] and isinstance(sh['ping'], dict) and sh['ping'].get('app') == 'Novera', 'local shell not detected'
     assert sh['denied'] == 400, 'proxy must reject foreign hosts'
     assert isinstance(sh['upstream'], dict) and sh['upstream']['status'] in (401, 403) and sh['upstream']['type'] == 'basic', 'proxy did not pass through upstream response'
+    assert '.yandex.net' in (sh['ping'].get('proxySuffixes') or []), 'proxy must allow *.yandex.net for Yandex download-info: %r' % (sh['ping'],)
+    assert isinstance(sh['storage'], dict) and 'proxy: url not allowed' not in sh['storage']['body'], 'storage.mds.yandex.net must be allowed by the built-in proxy: %r' % (sh['storage'],)
     assert sh['yandexUrl'].startswith('__novera/proxy?url='), 'yandex API calls should go through the built-in proxy'
     assert sh['card'] and sh['card']['loginBtn'] and not sh['card']['clientInput'] and not sh['card']['readonly'], 'yandex device-flow card missing or legacy fields still present: %r' % sh['card']
     assert 'код' in sh['card']['hint'].lower() and 'ya.ru/device' in sh['card']['hint'].lower() and sh['card']['link'] == 'https://ya.ru/device', 'device-flow hint/link missing in exe: %r' % sh['card']

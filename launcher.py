@@ -4,8 +4,9 @@ Novera launcher
 ---------------
 Serves the bundled web app (docs/) on a stable local port with HTTP Range support
 (needed for audio seeking), a small same-origin CORS proxy for music APIs
-(/__novera/proxy?url=... — only api.music.yandex.net, api-v2.soundcloud.com and
-api.spotify.com) and opens it in a native window via pywebview + Edge WebView2.
+(/__novera/proxy?url=... — only api.music.yandex.net, api-v2.soundcloud.com,
+api.spotify.com and *.yandex.net for Yandex track download-info) and opens it
+in a native window via pywebview + Edge WebView2.
 Falls back to the default browser if the native shell is unavailable.
 
 Flags:
@@ -25,9 +26,11 @@ import webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 APP_NAME = 'Novera'
+APP_BUILD = '2026.12.22.1'  # сборка оболочки: старая запущенная версия не переиспользуется новой
 DEFAULT_PORT = 47317
 PORT_TRIES = 40
 PROXY_HOSTS = {'api.music.yandex.net', 'api-v2.soundcloud.com', 'api.spotify.com'}
+PROXY_SUFFIXES = ('.yandex.net',)  # storage.mds.yandex.net и др. — download-info для потоков
 PROXY_MAX_BYTES = 8 * 1024 * 1024
 
 MIME = {
@@ -110,13 +113,17 @@ class NoveraHandler(BaseHTTPRequestHandler):
             port = u.port
         except Exception:
             u, host, port = None, '', None
-        if not u or u.scheme != 'https' or host not in PROXY_HOSTS or port not in (None, 443) or u.username or u.password:
+        allowed = host in PROXY_HOSTS or any(host == sfx[1:] or host.endswith(sfx) for sfx in PROXY_SUFFIXES)
+        if not u or u.scheme != 'https' or not allowed or port not in (None, 443) or u.username or u.password:
             self._send(400, denied, 'application/json; charset=utf-8', head_only=head_only)
             return
-        headers = {'User-Agent': 'Novera/1.0', 'Accept': 'application/json'}
-        auth = self.headers.get('Authorization')
+        headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Novera/1.0', 'Accept': 'application/json'}
+        auth = self.headers.get('Authorization') if host in PROXY_HOSTS else None
         if auth:
             headers['Authorization'] = auth
+        if host == 'api.music.yandex.net' and (u.path or '').endswith('/download-info'):
+            # Как мобильный клиент: иначе Яндекс не отдаёт лучшие варианты потока (в т. ч. для Яндекс Плюса).
+            headers['X-Yandex-Music-Client'] = 'YandexMusicAndroid/24023621'
         headers['Accept-Language'] = self.headers.get('Accept-Language') or 'ru'
         req = urllib.request.Request(target, headers=headers, method='GET')
         try:
@@ -169,7 +176,7 @@ class NoveraHandler(BaseHTTPRequestHandler):
         raw_path = urllib.parse.unquote(parsed.path or '/')
 
         if raw_path == '/__novera/ping':
-            self._send_json({'app': APP_NAME, 'version': 1, 'root': '', 'proxy': list(sorted(PROXY_HOSTS))})
+            self._send_json({'app': APP_NAME, 'version': 1, 'build': APP_BUILD, 'root': '', 'proxy': list(sorted(PROXY_HOSTS)), 'proxySuffixes': list(PROXY_SUFFIXES)})
             return
 
         if raw_path == '/__novera/proxy':
@@ -287,18 +294,22 @@ class NoveraServer(ThreadingHTTPServer):
 
 
 def _ping(port, timeout=0.6):
-    """Check whether an already running Novera server listens on the port."""
+    """Return the ping info of a running Novera server on the port, or None."""
     try:
         with urllib.request.urlopen('http://127.0.0.1:%d/__novera/ping' % port, timeout=timeout) as r:
             import json
             data = json.loads(r.read().decode('utf-8', 'replace'))
-            return data.get('app') == APP_NAME
+            return data if isinstance(data, dict) and data.get('app') == APP_NAME else None
     except Exception:
-        return False
+        return None
 
 
 def start_server(preferred=DEFAULT_PORT):
-    """Returns (server, port, reused). Tries the preferred port first (stable localStorage origin)."""
+    """Returns (server, port, reused). Tries the preferred port first (stable localStorage origin).
+
+    An already running server is reused only when it is the same build: otherwise the new
+    instance takes the next free port, so launching a fresh Novera.exe never shows the old UI.
+    """
     candidates = [preferred] + [preferred + i for i in range(1, PORT_TRIES)]
     for port in candidates:
         if port < 1024 or port > 65535:
@@ -311,7 +322,8 @@ def start_server(preferred=DEFAULT_PORT):
             t.start()
             return srv, port, False
         except OSError:
-            if _ping(port):
+            info = _ping(port)
+            if info is not None and info.get('build') == APP_BUILD:
                 return None, port, True
             continue
     # last resort: random free port
