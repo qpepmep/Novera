@@ -117,9 +117,9 @@
 
     const sections = [];
     if (connected.length) {
-      sections.push(`<section class="section reveal"><div class="side-panel" style="background:linear-gradient(120deg,rgba(62,240,194,.18),rgba(139,92,246,.22));border:1px solid rgba(139,92,246,.3)">
-        <h2>${icon('wave')} Моя волна</h2><p>Бесконечное радио по твоему вкусу. Учитывает лайки, историю и пропуски.</p>
-        <button class="btn primary lg" data-action="start-my-wave">${icon('play')} Слушать волну</button>
+      sections.push(`<section class="section reveal"><div class="side-panel my-wave-panel" style="background:linear-gradient(120deg,rgba(62,240,194,.18),rgba(139,92,246,.22));border:1px solid rgba(139,92,246,.3);padding:16px;gap:8px;align-items:flex-start">
+        <h2 style="display:flex;align-items:center;gap:8px;font-size:20px;line-height:1.3;margin:0"><span style="display:inline-flex;width:24px;height:24px;flex:0 0 24px">${icon('wave').replace('<svg ', '<svg width="24" height="24" style="width:24px;height:24px;flex:none" ')}</span> Моя волна</h2><p>Бесконечное радио по твоему вкусу. Учитывает лайки, историю и пропуски.</p>
+        <button class="btn primary" data-action="start-my-wave">${icon('play')} Слушать волну</button>
       </div></section>`);
     }
     if (recent.length) {
