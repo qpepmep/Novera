@@ -517,6 +517,10 @@
     const user = st.user || (imported && imported.user);
     const fld = (f) => `<label class="field"><span class="field-label">${esc(f.label)}</span><input type="${f.type}" data-provider-field="${esc(f.key)}" data-provider="${id}" value="${esc(cfg[f.key] || '')}" placeholder="${esc(f.placeholder || '')}" autocomplete="off" spellcheck="false"></label>`;
     let formHTML = '';
+    const authTok = (m.auth || []).find((f) => f.key === 'token') || {};
+    const authProxy = (m.auth || []).find((f) => f.key === 'proxy') || {};
+    const vkNative = !!(NP.providers.localShell && window.pywebview && window.pywebview.api);
+    const proxyField = `<label class="field"><span class="field-label">${esc(authProxy.label || 'CORS-прокси (необязательно)')}</span><input type="text" data-provider-field="proxy" data-provider="${id}" value="${esc(cfg.proxy || '')}" placeholder="${esc(authProxy.placeholder || 'https://your-proxy/?url=')}" autocomplete="off" spellcheck="false"></label>`;
     if (id === 'yandex') {
       formHTML = `<div class="prov-form prov-form-yandex">
         <button class="btn primary yandex-login-btn" data-action="yandex-login" data-provider="yandex" type="button">${icon('login')}${connected ? 'Войти другим аккаунтом' : 'Войти через Яндекс'}</button>
@@ -526,6 +530,32 @@
             <label class="field"><span class="field-label">OAuth-токен (вручную)</span><input type="password" data-provider-field="token" data-provider="yandex" value="${esc(cfg.token || '')}" placeholder="y0_Ag…" autocomplete="off" spellcheck="false"></label>
             <label class="field"><span class="field-label">CORS-прокси</span><input type="text" data-provider-field="proxy" data-provider="yandex" value="${esc(cfg.proxy || '')}" placeholder="https://novera-proxy.ваш-ник.workers.dev/" autocomplete="off" spellcheck="false"></label>
             <button class="btn ghost sm" data-action="connect-yandex-token" data-provider="yandex" type="button">${icon('plug')}Подключить по токену</button>
+          </div>
+        </details>
+      </div>`;
+    } else if (id === 'vk' && vkNative) {
+      formHTML = `<div class="prov-form prov-form-vk">
+        <button class="btn primary vk-login-btn" data-action="vk-login" data-provider="vk" type="button">${icon('login')}${connected ? 'Войти другим аккаунтом' : 'Войти через VK'}</button>
+        <div class="prov-hint">${icon('info')}<span>Откроется отдельное окно VK. После входа Novera сама подключит VK Музыку.</span></div>
+        <details class="prov-advanced">
+          <summary>${icon('key')}<span>Уже есть токен или ссылка</span></summary>
+          <div class="prov-advanced-body">
+            <label class="field"><span class="field-label">Токен или ссылка с access_token</span><input type="password" data-provider-field="token" data-provider="vk" value="${esc(cfg.token || '')}" placeholder="vk1.… или https://oauth.vk.ru/blank.html#access_token=…" autocomplete="off" spellcheck="false"></label>
+            ${proxyField}
+            <button class="btn ghost sm" data-action="connect-provider" data-provider="vk" type="button">${icon('plug')}Подключить вручную</button>
+          </div>
+        </details>
+      </div>`;
+    } else if (id === 'vk') {
+      formHTML = `<div class="prov-form prov-form-vk">
+        <a class="btn primary vk-login-btn" href="${esc(NP.VK_AUTH_URL)}" target="_blank" rel="noopener">${icon('login')}${connected ? 'Войти другим аккаунтом' : 'Войти через VK'}</a>
+        <div class="prov-hint">${icon('info')}<span>После входа скопируйте <b>всю ссылку</b> из адресной строки и вставьте её в поле ниже.</span></div>
+        <label class="field"><span class="field-label">${esc(authTok.label || 'Ссылка после входа или токен')}</span><input type="password" data-provider-field="token" data-provider="vk" value="${esc(cfg.token || '')}" placeholder="${esc(authTok.placeholder || 'https://oauth.vk.ru/blank.html#access_token=…')}" autocomplete="off" spellcheck="false"></label>
+        <details class="prov-advanced">
+          <summary>${icon('globe')}<span>CORS-прокси для сайта</span></summary>
+          <div class="prov-advanced-body">
+            ${proxyField}
+            ${authProxy.hint ? `<p class="prov-note">${esc(authProxy.hint)}</p>` : ''}
           </div>
         </details>
       </div>`;
@@ -541,7 +571,7 @@
         ${imported ? `<div><span>Треков</span><b>${(imported.tracks || []).length}</b></div><div><span>Плейлистов</span><b>${(imported.playlists || []).length}</b></div>` : ''}
         <div><span>Синхронизация</span><b>${esc(st.lastSync ? U.timeAgo(st.lastSync) : '—')}</b></div>
       </div>` : '';
-    const connectBtn = id === 'yandex'
+    const connectBtn = (id === 'yandex' || (id === 'vk' && vkNative))
       ? ''
       : `<button class="btn primary" data-action="connect-provider" data-provider="${id}" type="button">${icon('plug')}${id === 'spotify' ? 'Войти и подключить' : 'Подключить'}</button>`;
     const actions = `<div class="prov-actions">
@@ -582,12 +612,15 @@
     const id = el.dataset.provider;
     const m = NP.PROVIDERS_META[id];
     if (!m) return;
-    const steps = (m.steps || []).map((s, i) => `<li><span>${i + 1}</span><p>${esc(s)}</p></li>`).join('');
+    const inShell = !!(NP.providers && NP.providers.localShell);
+    const stepsSrc = (inShell && m.stepsExe) ? m.stepsExe : (m.steps || []);
+    const link = inShell && m.linkExe !== undefined ? m.linkExe : m.link;
+    const steps = stepsSrc.map((s, i) => `<li><span>${i + 1}</span><p>${esc(s)}</p></li>`).join('');
     const body = `<div class="steps-modal-body">
         <ol class="prov-steps-list">${steps}</ol>
         ${m.note ? `<div class="inline-note">${icon('info')}<span>${esc(m.note)}</span></div>` : ''}
         <div class="steps-modal-links">
-          ${m.link ? `<a class="btn glass sm" href="${esc(m.link)}" target="_blank" rel="noopener">${icon('external')}${esc(m.linkLabel || 'Открыть сайт')}</a>` : ''}
+          ${link ? `<a class="btn glass sm" href="${esc(link)}" target="_blank" rel="noopener">${icon('external')}${esc(m.linkLabel || 'Открыть сайт')}</a>` : ''}
           <button class="btn primary sm" data-action="provider-close-steps" type="button">${icon('check')}Понятно</button>
         </div>
       </div>`;

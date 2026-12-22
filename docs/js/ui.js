@@ -74,10 +74,18 @@
     syncLocalShell() {
       const on = !!(NP.providers && NP.providers.localShell);
       this.localShell = on;
-      document.documentElement.classList.toggle('shell-local', on);
-      document.documentElement.classList.toggle('shell-web', !on);
-      if (on && window.pywebview && window.pywebview.api && typeof window.pywebview.api.window_cmd === 'function') {
-        document.documentElement.classList.add('shell-native');
+      const root = document.documentElement;
+      const hadNative = root.classList.contains('shell-native');
+      const native = !!(on && window.pywebview && window.pywebview.api && typeof window.pywebview.api.window_cmd === 'function');
+      root.classList.toggle('shell-local', on);
+      root.classList.toggle('shell-web', !on);
+      root.classList.toggle('shell-native', native);
+      /* pywebview подключает JS API после загрузки страницы: если локальная оболочка
+         определилась раньше, перерисовываем карточки — VK показывает кнопку входа в приложении. */
+      if (native && !hadNative && this.booted) {
+        const r = this.route && this.route.name;
+        if (r === 'integrations' || r === 'versions' || r === 'home') this.renderView();
+        if (this._gateModal && this._gateModal.wrap && this._gateModal.wrap.isConnected && this._gateModalId) this.openProviderSetup(this._gateModalId);
       }
     },
     syncGate(force) {
@@ -90,7 +98,7 @@
       if (gate) gate.hidden = allowed;
       if (app) app.classList.toggle('is-gated', !allowed);
       document.documentElement.classList.toggle('gated', !allowed);
-      if (allowed && this._gateModal) { try { this._gateModal.close(); } catch (e) {} this._gateModal = null; }
+      if (allowed && this._gateModal) { try { this._gateModal.close(); } catch (e) {} this._gateModal = null; this._gateModalId = null; }
       if (allowed && NP.player && !NP.player.current()) {
         const ta = $('#pb-artist');
         if (ta && ta.textContent === 'Подключите сервис') ta.textContent = 'Выберите трек';
@@ -135,31 +143,22 @@
     openProviderSetup(id) {
       if (!NP.PROVIDERS_META[id]) return;
       this.closeGlobalModal();
-      if (id === 'yandex') {
-        const body = `<div class="gate-setup">${this.providerCard('yandex')}</div>`;
-        this._gateModal = NP.modal({
-          eyebrow: 'Подключение', title: 'Яндекс Музыка', size: 'sm', className: 'gate-setup-modal', body,
-          onMount: (wrap, close) => {
-            wrap.addEventListener('click', (e) => {
-              if (e.target.closest('[data-action="provider-steps"]')) { setTimeout(close, 30); return; }
-              if (e.target.closest('[data-action="connect-provider"], [data-action="connect-yandex-token"], [data-action="yandex-login"]')) {
-                const wasGated = NP.ui.gated;
-                setTimeout(() => { if (wasGated && !NP.ui.gated && wrap.isConnected) close(); }, 900);
-              }
-            });
-          },
-        });
-        return;
-      }
+      this._gateModalId = id;
       const body = `<div class="gate-setup">${this.providerCard(id)}</div>`;
       this._gateModal = NP.modal({
         eyebrow: 'Подключение', title: NP.PROVIDERS_META[id].name, size: 'sm', className: 'gate-setup-modal', body,
         onMount: (wrap, close) => {
           wrap.addEventListener('click', (e) => {
             if (e.target.closest('[data-action="provider-steps"]')) { setTimeout(close, 30); return; }
-            const btn = e.target.closest('[data-action="connect-provider"]');
-            if (btn) {
-              setTimeout(() => { if (NP.providers.state[id] && NP.providers.state[id].connected && wrap.isConnected) close(); }, 650);
+            if (e.target.closest('[data-action="connect-provider"], [data-action="connect-yandex-token"], [data-action="yandex-login"], [data-action="vk-login"]')) {
+              /* Вход через VK и код Яндекса завершаются не сразу: закрываем окно,
+                 как только сервис подключён и заглушка открыла плеер. */
+              const timer = setInterval(() => {
+                if (!wrap.isConnected) { clearInterval(timer); return; }
+                const st = NP.providers.state[id] || {};
+                if (st.connected && !NP.ui.gated) { clearInterval(timer); close(); }
+              }, 300);
+              setTimeout(() => clearInterval(timer), 15 * 60 * 1000);
             }
           });
         },
@@ -199,6 +198,7 @@
       this.route = this.parseHash(h);
       this.renderView();
       window.addEventListener('hashchange', () => this.onHashChange());
+      window.addEventListener('pywebviewready', () => this.syncLocalShell());
       this.booted = true;
     },
 

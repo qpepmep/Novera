@@ -26,8 +26,14 @@ import webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 APP_NAME = 'Novera'
-APP_BUILD = '2026.12.22.4'  # сборка оболочки: старая запущенная версия не переиспользуется новой
+APP_BUILD = '2026.12.22.5'  # сборка оболочки: старая запущенная версия не переиспользуется новой
 DEFAULT_PORT = 47317
+# Вход в VK Музыку (implicit flow официального клиента vk.com): после входа VK
+# перенаправляет на https://oauth.vk.ru/blank.html#access_token=… — этот адрес и ловит окно входа.
+VK_AUTH_URL = ('https://oauth.vk.com/authorize?client_id=6287487&scope=audio%2Coffline'
+               '&redirect_uri=https%3A%2F%2Foauth.vk.com%2Fblank.html&display=page&response_type=token&revoke=1')
+VK_AUTH_HOSTS = {'oauth.vk.ru', 'oauth.vk.com', 'vk.com', 'm.vk.com', 'vk.ru', 'm.vk.ru'}
+VK_TEST_TOKEN = 'vk1.a.mock-token'
 PORT_TRIES = 40
 PROXY_HOSTS = {'api.music.yandex.net', 'api-v2.soundcloud.com', 'api.spotify.com', 'api.vk.ru', 'api.vk.com'}
 PROXY_SUFFIXES = ('.yandex.net',)  # storage.mds.yandex.net и др. — download-info для потоков
@@ -176,7 +182,23 @@ class NoveraHandler(BaseHTTPRequestHandler):
         raw_path = urllib.parse.unquote(parsed.path or '/')
 
         if raw_path == '/__novera/ping':
-            self._send_json({'app': APP_NAME, 'version': 2, 'build': APP_BUILD, 'root': '', 'shell': 'frameless', 'proxy': list(sorted(PROXY_HOSTS)), 'proxySuffixes': list(PROXY_SUFFIXES)})
+            self._send_json({'app': APP_NAME, 'version': 2, 'build': APP_BUILD, 'root': '', 'shell': 'frameless', 'vkLogin': True, 'proxy': list(sorted(PROXY_HOSTS)), 'proxySuffixes': list(PROXY_SUFFIXES)})
+            return
+
+        # Локальная заглушка страницы входа VK для автотестов (только при NOVERA_VK_AUTH_URL=test).
+        if raw_path == '/__novera/vk-test' or raw_path.startswith('/__novera/vk-test/'):
+            if os.environ.get('NOVERA_VK_AUTH_URL', '').strip():
+                if raw_path.startswith('/__novera/vk-test/'):
+                    html = '<!doctype html><html lang="ru"><meta charset="utf-8"><title>VK вход</title><body>Готово</body></html>'
+                else:
+                    html = ('<!doctype html><html lang="ru"><meta charset="utf-8"><title>VK вход — тест Novera</title>'
+                            '<body style="font-family:Segoe UI,sans-serif;padding:40px;background:#f5f6f8;color:#222">'
+                            '<h2>Тест входа VK</h2><p>Перенаправление…</p><script>setTimeout(function(){'
+                            "location.replace('/__novera/vk-test/done#access_token=" + VK_TEST_TOKEN + "&expires_in=0&user_id=777');"
+                            '}, 2200);</script></body></html>')
+                self._send(200, html.encode('utf-8'), 'text/html; charset=utf-8', {'Cache-Control': 'no-store'})
+                return
+            self._send(404, b'Not found')
             return
 
         if raw_path == '/__novera/proxy':
@@ -375,12 +397,192 @@ def activate_existing(title=APP_NAME):
         return False
 
 
+_vk_lock = threading.Lock()
+_vk_win = [None]
+_app_url = ['http://127.0.0.1:%d/' % DEFAULT_PORT]
+
+
+def _vk_focus(win):
+    """Bring an already open VK login window to the front."""
+    try:
+        form = getattr(win, 'native', None)
+        if form is None:
+            return
+        import clr  # noqa: F401  (pythonnet уже загружен pywebview)
+        from System import Action
+
+        def _do():
+            try:
+                if int(form.WindowState) == 1:  # Minimized -> Normal
+                    from System.Windows.Forms import FormWindowState
+                    form.WindowState = FormWindowState.Normal
+                form.Activate()
+                form.BringToFront()
+            except Exception:
+                pass
+
+        form.Invoke(Action(_do))
+    except Exception:
+        pass
+
+
+def _vk_close_active():
+    with _vk_lock:
+        child = _vk_win[0]
+    if child is not None:
+        try:
+            child.destroy()
+        except Exception:
+            pass
+
+
+def _vk_parse_callback(url, allow_local=False):
+    """Return {'ok': True, token, userId} / {'ok': False, error} when the URL is the VK redirect."""
+    try:
+        u = urllib.parse.urlsplit(url or '')
+        host = (u.hostname or '').lower()
+        if host not in VK_AUTH_HOSTS and not (allow_local and host in ('127.0.0.1', 'localhost')):
+            return None
+
+        def parse(part):
+            out = {}
+            for pair in (part or '').split('&'):
+                if '=' in pair:
+                    k, v = pair.split('=', 1)
+                    out[urllib.parse.unquote(k)] = urllib.parse.unquote(v.replace('+', ' '))
+            return out
+
+        params = parse(u.fragment)
+        if 'access_token' not in params and 'error' not in params:
+            params = parse(u.query)
+        token = (params.get('access_token') or '').strip()
+        if token:
+            try:
+                expires = int(params.get('expires_in') or 0)
+            except Exception:
+                expires = 0
+            return {'ok': True, 'token': token, 'userId': str(params.get('user_id') or ''), 'expiresIn': expires}
+        err = (params.get('error') or '').strip()
+        if err:
+            if err == 'access_denied':
+                return {'ok': False, 'error': 'cancelled'}
+            return {'ok': False, 'error': (params.get('error_description') or err).strip()}
+    except Exception:
+        return None
+    return None
+
+
+def _vk_send_result(main_win, result):
+    """Push the login result to the main page (window event novera:vk-login)."""
+    try:
+        import json
+        if not main_win.events.loaded.is_set():
+            return
+        detail = json.dumps(result, ensure_ascii=False)
+        main_win.evaluate_js(
+            "window.dispatchEvent(new CustomEvent('novera:vk-login',{detail:%s}));" % detail
+        )
+    except Exception:
+        pass
+
+
+def _vk_watch(main_win, child, allow_local):
+    """Wait for the VK redirect fragment (or the window being closed), then close it and report."""
+    import time
+    started = time.monotonic()
+    result = None
+    try:
+        while True:
+            try:
+                if child.events.closed.is_set():
+                    break
+            except Exception:
+                break
+            cur = ''
+            # get_current_url ждёт загрузки страницы до 20 с, а нам нельзя зависать,
+            # если окно закрыли сразу после открытия: спрашиваем URL только у загруженной страницы.
+            try:
+                if child.events.loaded.is_set():
+                    cur = child.get_current_url() or ''
+            except Exception:
+                cur = ''
+            if cur:
+                got = _vk_parse_callback(cur, allow_local=allow_local)
+                if got is not None:
+                    result = got
+                    break
+            if time.monotonic() - started > 900:
+                result = {'ok': False, 'error': 'Время ожидания входа истекло'}
+                break
+            threading.Event().wait(0.25)
+    finally:
+        try:
+            child.destroy()
+        except Exception:
+            pass
+        with _vk_lock:
+            if _vk_win[0] is child:
+                _vk_win[0] = None
+        _vk_send_result(main_win, result if result is not None else {'ok': False, 'error': 'cancelled'})
+
+
+def vk_open_login(main_win):
+    """Create the built-in VK login window (WebView2) and start watching it."""
+    import webview
+    target = os.environ.get('NOVERA_VK_AUTH_URL', '').strip()
+    if target == 'test':
+        target = _app_url[0] + '__novera/vk-test'
+    if not target:
+        target = VK_AUTH_URL
+    allow_local = (urllib.parse.urlsplit(target).hostname or '').lower() in ('127.0.0.1', 'localhost')
+    child = webview.create_window(
+        'Вход в VK Музыка',
+        target,
+        width=500,
+        height=740,
+        min_size=(380, 520),
+        background_color='#F5F6F8',
+        text_select=True,
+        zoomable=False,
+        confirm_close=False,
+        on_top=True,
+    )
+    if child is None:
+        raise RuntimeError('Не удалось открыть окно входа VK')
+    t = threading.Thread(target=_vk_watch, args=(main_win, child, allow_local), name='novera-vk-login', daemon=True)
+    t.start()
+    return child
+
+
 class WindowApi:
     """JS API оболочки: управление окном без системной рамки.
 
     Вызывается из JS потока pywebview: все операции с WinForms-формой откладываем
     в UI-поток через Form.Invoke, иначе окно может подвиснуть.
     """
+    def vk_login(self):
+        """Открыть встроенное окно входа VK; результат придёт событием novera:vk-login."""
+        win = _main_window[0] if _main_window else None
+        if win is None:
+            return {'ok': False, 'error': 'no window'}
+        with _vk_lock:
+            child = _vk_win[0]
+            if child is not None:
+                try:
+                    alive = not child.events.closed.is_set()
+                except Exception:
+                    alive = False
+                if alive:
+                    _vk_focus(child)
+                    return {'ok': True, 'pending': True}
+                _vk_win[0] = None
+            try:
+                child = vk_open_login(win)
+            except Exception as exc:
+                return {'ok': False, 'error': str(exc)}
+            _vk_win[0] = child
+        return {'ok': True, 'pending': True}
+
     def window_cmd(self, cmd):
         cmd = str(cmd or '').strip().lower()
         win = _main_window[0] if _main_window else None
@@ -504,6 +706,7 @@ def main(argv=None):
 
     srv, port, reused = start_server(preferred)
     url = 'http://127.0.0.1:%d/' % port
+    _app_url[0] = url
 
     # Second launch while Novera is already open: just focus the existing window.
     if reused and not no_window and not browser_only and activate_existing(APP_NAME):
@@ -593,6 +796,7 @@ def main(argv=None):
         win.events.resized += lambda *a: _push_window_state(win)
         win.events.maximized += lambda: _push_window_state(win)
         win.events.restored += lambda: _push_window_state(win)
+        win.events.closed += lambda: _vk_close_active()
     except Exception:
         pass
 

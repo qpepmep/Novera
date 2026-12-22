@@ -709,9 +709,10 @@
     },
 
     /* -------------------------------------------------------------- VK Музыка */
-    /* VK не отдаёт сторонним приложениям OAuth для Музыки, поэтому подключение —
-       по токену доступа (vk1.… от VK Web/Android или токен официального клиента).
-       Запросы идут на api.vk.ru/method/<method> через тот же прокси, что и Яндекс. */
+    /* VK не отдаёт сторонним приложениям отдельный OAuth для Музыки, поэтому вход идёт
+       через официальный implicit flow клиента vk.com (страница входа VK): Novera получает
+       токен из ссылки после входа — в exe окно входа встроено, в браузере ссылка вставляется
+       вручную. Запросы идут на api.vk.ru/method/<method> через прокси. */
     parseVkToken(input) {
       let text = String(input || '').trim();
       if (!text) return '';
@@ -935,8 +936,20 @@
         NP.bus.emit('providers');
         return imported;
       } catch (e) {
-        this.state.vk.error = String((e && e.message) || e);
-        this.state.vk.connected = !!this.parseVkToken((this.cfg.vk || {}).token);
+        const msg = String((e && e.message) || e);
+        this.state.vk.error = msg;
+        const badToken = /Токен VK не подошёл|запретил доступ к аудио|Укажите токен/i.test(msg);
+        if (badToken && this.cfg.vk && this.cfg.vk.token) {
+          // Неверный или просроченный токен не сохраняем: иначе плеер откроется, но музыки не будет.
+          const keep = {};
+          if (this.cfg.vk.proxy) keep.proxy = this.cfg.vk.proxy;
+          this.cfg.vk = keep;
+          if (Object.keys(keep).length) S.set('provider.vk', keep); else S.del('provider.vk');
+          this.state.vk.connected = false;
+          this.state.vk.user = null;
+        } else {
+          this.state.vk.connected = !!this.parseVkToken((this.cfg.vk || {}).token);
+        }
         this.state.vk.live = false;
         NP.bus.emit('providers');
         throw e;

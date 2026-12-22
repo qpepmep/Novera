@@ -4,15 +4,27 @@
   const NP = (window.NP = window.NP || {});
 
   /* Версия приложения (показывается в интерфейсе и в кнопке «Скачать приложение»). */
-  NP.APP_VERSION = '1.1.0';
+  NP.APP_VERSION = '1.1.1';
   NP.APP_VERSION_NAME = '1.1';
   NP.DOWNLOAD_URL = 'https://github.com/qpepmep/Novera/releases/latest/download/Novera.exe';
   NP.RELEASES_URL = 'https://github.com/qpepmep/Novera/releases';
+  /* Страница входа VK (implicit flow официального клиента vk.com): после входа VK
+     перенаправляет на oauth.vk.ru/blank.html#access_token=… — этот адрес и разбирает Novera. */
+  NP.VK_AUTH_URL = 'https://oauth.vk.com/authorize?client_id=6287487&scope=audio%2Coffline&redirect_uri=https%3A%2F%2Foauth.vk.com%2Fblank.html&display=page&response_type=token&revoke=1';
 
   /* История версий — простыми словами, без технических подробностей. */
   NP.CHANGELOG = [
     {
-      version: '1.1.0', date: '22 декабря 2026', title: 'Плеер без лишнего', current: true,
+      version: '1.1.1', date: '22 декабря 2026', title: 'Вход через VK в один клик', current: true,
+      summary: 'VK Музыку теперь можно подключить прямо из Novera — без поиска токенов на сторонних сайтах.',
+      changes: [
+        { icon: 'login', text: 'В Novera.exe появилась кнопка «Войти через VK»: открывается отдельное окно входа VK, после входа Novera сама подключает VK Музыку и импортирует ваши треки и плейлисты.' },
+        { icon: 'globe', text: 'В веб-версии не нужно искать сторонние сервисы: нажмите «Открыть страницу входа VK», войдите, скопируйте ссылку из адресной строки и вставьте её в поле.' },
+        { icon: 'key', text: 'Ручной ввод токена остался как запасной вариант — он спрятан в «Уже есть токен или ссылка».' },
+      ],
+    },
+    {
+      version: '1.1.0', date: '22 декабря 2026', title: 'Плеер без лишнего',
       summary: 'Вход в плеер теперь только после подключения сервиса, а оформление стало компактнее.',
       changes: [
         { icon: 'plug', text: 'Чтобы начать слушать, подключите хотя бы один сервис — Яндекс Музыку, VK Музыку, Spotify или SoundCloud. Пока сервис не подключён, плеер закрыт.' },
@@ -67,22 +79,30 @@
     },
     vk: {
       id: 'vk', name: 'VK Музыка', short: 'VK', color: '#7aa7f0', bg: '#1b2740',
-      tag: 'Токен доступа', icon: 'VK',
-      desc: 'Поиск, плейлисты и любимые треки VK. Подключение по токену доступа.',
-      features: ['Поиск по каталогу VK', 'Моя музыка и плейлисты', 'Обложки и метаданные', 'Воспроизведение в Novera'],
+      tag: 'Вход через VK', icon: 'VK',
+      desc: 'Поиск, плейлисты и любимые треки VK. Вход через VK прямо в Novera — без сторонних сайтов.',
+      features: ['Вход через VK', 'Поиск по каталогу VK', 'Моя музыка и плейлисты', 'Воспроизведение в Novera'],
       auth: [
-        { key: 'token', label: 'Токен доступа VK', type: 'password', placeholder: 'vk1.a… или ссылка с access_token=…', hint: 'Можно вставить ссылку вида https://…/blank.html#access_token=… — Novera сама достанет токен.' },
-        { key: 'proxy', label: 'CORS-прокси (необязательно)', type: 'text', placeholder: 'https://your-proxy/?url=', hint: 'Нужен только на сайте. В Novera.exe прокси уже встроен.' },
+        { key: 'token', label: 'Ссылка после входа или токен', type: 'password', placeholder: 'https://oauth.vk.ru/blank.html#access_token=… или vk1.…', hint: 'Вставьте ссылку из адресной строки после входа — Novera сама достанет токен.' },
+        { key: 'proxy', label: 'CORS-прокси (только для сайта)', type: 'text', placeholder: 'https://your-proxy/?url=', hint: 'Нужен только на сайте. В Novera.exe прокси уже встроен.' },
       ],
-      note: 'VK не даёт сторонним приложениям официальный вход в Музыку, поэтому Novera подключается по вашему токену: пароль вводится только на сайте VK. Часть треков может быть недоступна вне приложения VK.',
+      note: 'Пароль вводится только на сайте VK — Novera его не видит. Часть треков может быть недоступна вне приложения VK. На сайте (github.io) запросам к VK нужен CORS-прокси — Cloudflare Worker из папки server/, в Novera.exe он уже встроен.',
       steps: [
-        'Получите токен доступа VK Музыки (начинается с vk1.…) — например, через открытый проект vk-audio-token (ссылка ниже).',
-        'Вставьте токен или ссылку с access_token в поле и нажмите «Подключить».',
-        'Novera проверит вход и импортирует вашу музыку и плейлисты.',
+        'Нажмите «Войти через VK» — откроется страница входа VK.',
+        'Войдите в аккаунт и разрешите доступ к музыке.',
+        'Скопируйте всю ссылку из адресной строки (она начинается с https://oauth.vk.ru/blank.html#access_token=…).',
+        'Вставьте ссылку в поле «Ссылка после входа или токен» и нажмите «Подключить» — Novera импортирует вашу музыку и плейлисты.',
         'На сайте (github.io) укажите CORS-прокси — Cloudflare Worker из папки server/. В Novera.exe прокси уже встроен.',
       ],
-      link: 'https://github.com/ilyhalight/vk-audio',
-      linkLabel: 'vk-audio-token',
+      stepsExe: [
+        'Нажмите «Войти через VK» — откроется отдельное окно входа VK.',
+        'Войдите в аккаунт и разрешите доступ к музыке.',
+        'Окно закроется само, Novera подключит VK Музыку и импортирует треки и плейлисты.',
+        'Если окно не открылось, раскройте «Уже есть токен или ссылка» и вставьте ссылку с access_token вручную.',
+      ],
+      link: NP.VK_AUTH_URL,
+      linkLabel: 'Открыть страницу входа VK',
+      linkExe: '',
     },
     spotify: {
       id: 'spotify', name: 'Spotify', short: 'Spotify', color: '#73c08c', bg: '#16231b',

@@ -262,7 +262,7 @@
           <input type="file" id="set-import-file" accept="application/json,.json" hidden>
         </div>
       </section>
-      <p class="set-about">Novera 1.1.0 · Яндекс Музыка, VK Музыка, Spotify, SoundCloud и локальные файлы · <a href="https://qpepmep.github.io/Novera/site/" target="_blank" rel="noopener">О Novera на сайте</a></p>
+      <p class="set-about">Novera ${esc(NP.APP_VERSION)} · Яндекс Музыка, VK Музыка, Spotify, SoundCloud и локальные файлы · <a href="https://qpepmep.github.io/Novera/site/" target="_blank" rel="noopener">О Novera на сайте</a></p>
     </div>`;
     const m = NP.modal({ eyebrow: 'Настройки', title: 'Настройки Novera', size: 'md', className: 'settings-modal', body });
     const wrap = m.wrap;
@@ -580,13 +580,56 @@
     setBtnLoading(btn, true, 'Синхронизация…');
     try {
       await runProviderSync(id);
-      NP.toast(meta.name + ' подключён', { type: 'success', sub: 'Плейлисты и треки импортированы в Novera' });
+      NP.toast(id === 'vk' ? 'VK Музыка подключена' : (meta.name + ' подключён'), { type: 'success', sub: 'Плейлисты и треки импортированы в Novera' });
     } catch (err) {
       NP.toast('Не удалось синхронизировать ' + meta.name, { type: 'error', sub: String((err && err.message) || err) });
     } finally {
       if (btn && btn.isConnected) setBtnLoading(btn, false);
     }
   }
+  /* Вход через VK: в Novera.exe открывается встроенное окно VK, токен приходит
+     событием novera:vk-login. В браузере кнопка — обычная ссылка на страницу входа. */
+  let vkLoginBtn = null, vkLoginBusy = false;
+  function vkLoginReset() {
+    const btn = vkLoginBtn;
+    vkLoginBtn = null; vkLoginBusy = false;
+    if (btn && btn.isConnected) setBtnLoading(btn, false);
+  }
+  ui.action('vk-login', async function (el) {
+    const api = window.pywebview && window.pywebview.api;
+    if (!api || typeof api.vk_login !== 'function') {
+      NP.toast('Вход через VK откроется в браузере', { type: 'info', sub: 'После входа скопируйте ссылку из адресной строки и вставьте её в «Уже есть токен или ссылка»' });
+      try { window.open(NP.VK_AUTH_URL, '_blank', 'noopener'); } catch (e) {}
+      return;
+    }
+    if (vkLoginBusy) { try { await api.vk_login(); } catch (e) {} return; }
+    vkLoginBusy = true;
+    vkLoginBtn = el;
+    setBtnLoading(el, true, 'Ожидаем вход…');
+    try {
+      const res = await api.vk_login();
+      if (res && res.ok === false) {
+        vkLoginReset();
+        NP.toast('Не удалось открыть окно входа VK', { type: 'error', sub: String(res.error || 'Попробуйте ещё раз') });
+      }
+    } catch (err) {
+      vkLoginReset();
+      NP.toast('Не удалось открыть окно входа VK', { type: 'error', sub: String((err && err.message) || err) });
+    }
+  });
+  window.addEventListener('novera:vk-login', async function (e) {
+    const d = (e && e.detail) || {};
+    vkLoginReset();
+    if (!d.ok) {
+      if (d.error === 'cancelled') NP.toast('Вход через VK отменён', { type: 'info', sub: 'Окно входа закрыто' });
+      else NP.toast('Не удалось войти через VK', { type: 'error', sub: String(d.error || 'Попробуйте ещё раз') });
+      return;
+    }
+    const P = NP.providers;
+    const token = P.parseVkToken(d.token);
+    if (!token) { NP.toast('VK не вернул токен', { type: 'error', sub: 'Попробуйте войти ещё раз' }); return; }
+    await doProviderSync('vk', null, { token: token });
+  });
   ui.action('connect-provider', async function (el) {
     const id = el.dataset.provider;
     const P = NP.providers, meta = NP.PROVIDERS_META[id] || {};
@@ -609,7 +652,7 @@
     if (id === 'soundcloud' && !cfg.clientId) { NP.toast('Укажите client_id SoundCloud', { type: 'info' }); this.focusProviderField('soundcloud', 'clientId', el); return; }
     if (id === 'vk') {
       cfg.token = P.parseVkToken(cfg.token);
-      if (!cfg.token) { NP.toast('Укажите токен доступа VK', { type: 'info', sub: 'Токен vk1.… или ссылка с access_token' }); this.focusProviderField('vk', 'token', el); return; }
+      if (!cfg.token) { NP.toast('Укажите ссылку после входа или токен VK', { type: 'info', sub: 'Нажмите «Войти через VK» или вставьте ссылку с access_token' }); this.focusProviderField('vk', 'token', el); return; }
     }
     await doProviderSync(id, el, cfg);
   });
@@ -770,7 +813,11 @@
     const card = btn && btn.closest ? btn.closest('.prov-card') : $('#prov-' + id);
     if (!card) return;
     const inp = card.querySelector('[data-provider-field="' + field + '"]');
-    if (inp) { inp.focus(); inp.classList.add('shake'); setTimeout(() => inp.classList.remove('shake'), 450); }
+    if (inp) {
+      const det = inp.closest('details');
+      if (det && !det.open) det.open = true;
+      inp.focus(); inp.classList.add('shake'); setTimeout(() => inp.classList.remove('shake'), 450);
+    }
   };
   ui.action('disconnect-provider', function (el) {
     const id = el.dataset.provider, meta = NP.PROVIDERS_META[id] || {};

@@ -154,9 +154,15 @@ def scenario_gate(s):
     # Gate card opens the same provider form in a modal.
     pg.locator('#gate-list .gate-card[data-gate="vk"]').click()
     pg.wait_for_timeout(450)
-    modal = s.ev("() => { const m = document.querySelector('.gate-setup-modal'); return m ? { card: !!m.querySelector('#prov-vk.prov-card'), token: !!m.querySelector('[data-provider-field=\"token\"]'), steps: !!m.querySelector('[data-action=\"provider-steps\"]') } : null; }")
+    modal = s.ev("""() => { const m = document.querySelector('.gate-setup-modal'); if (!m) return null;
+        const a = m.querySelector('#prov-vk a.vk-login-btn');
+        return { card: !!m.querySelector('#prov-vk.prov-card'), token: !!m.querySelector('[data-provider-field="token"]'), steps: !!m.querySelector('[data-action="provider-steps"]'),
+                 vkLink: a ? { href: a.getAttribute('href'), target: a.getAttribute('target'), rel: a.getAttribute('rel') || '', text: a.innerText.trim() } : null }; }""")
     print('  gate modal:', modal)
     check(modal and modal['card'] and modal['token'] and modal['steps'], 'gate card must open working provider form')
+    check(modal['vkLink'] and 'oauth.vk.com/authorize' in modal['vkLink']['href'] and 'client_id=6287487' in modal['vkLink']['href']
+          and modal['vkLink']['target'] == '_blank' and 'noopener' in modal['vkLink']['rel'] and 'Войти через VK' in modal['vkLink']['text'],
+          'VK card must offer a «Войти через VK» OAuth link in the web version: %r' % (modal.get('vkLink'),))
     pg.keyboard.press('Escape')
     pg.wait_for_timeout(450)
     check(s.ev("() => !document.querySelector('.gate-setup-modal')"), 'Escape must close the gate setup modal')
@@ -167,14 +173,14 @@ def scenario_gate(s):
         current: ((document.querySelector('#view .release.current .release-ver b') || {}).innerText || '').trim(), changes: document.querySelectorAll('#view .release.current .release-list li').length,
         dl: [...document.querySelectorAll('#view a')].filter(a => /Скачать приложение/.test(a.innerText)).map(a => a.href), dlVisible: [...document.querySelectorAll('#view a')].some(a => /Скачать приложение/.test(a.innerText) && a.offsetParent) })""")
     print('  versions:', json.dumps(ver, ensure_ascii=False))
-    check(ver['title'] == 'Что нового' and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'] and ver['current'] == '1.1.0', 'versions page must list 1.1.0 (current) and 1.0.0')
-    check(ver['changes'] >= 4 and ver['dlVisible'] and ver['dl'] and ver['dl'][0].endswith('/releases/latest/download/Novera.exe'), 'web versions page must offer the exe download')
+    check(ver['title'] == 'Что нового' and '1.1.1' in ver['releases'] and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'] and ver['current'] == '1.1.1', 'versions page must list 1.1.1 (current), 1.1.0 and 1.0.0')
+    check(ver['changes'] >= 3 and ver['dlVisible'] and ver['dl'] and ver['dl'][0].endswith('/releases/latest/download/Novera.exe'), 'web versions page must offer the exe download')
     s.shot('gate-versions')
 
     # Top bar download button with version (web only) + no native titlebar in browser.
     top = s.ev("() => { const a = document.querySelector('#topbar-download'); return { visible: !!(a && a.offsetParent), href: a && a.href, text: a ? a.innerText.replace(/\\n/g, ' ') : '', titlebar: !!document.querySelector('#titlebar').offsetParent, shellLocal: !!NP.providers.localShell }; }")
     print('  topbar:', json.dumps(top, ensure_ascii=False))
-    check(top['visible'] and top['href'].endswith('/releases/latest/download/Novera.exe') and 'Скачать приложение' in top['text'] and '1.1.0' in top['text'], 'web top bar must show «Скачать приложение» with version')
+    check(top['visible'] and top['href'].endswith('/releases/latest/download/Novera.exe') and 'Скачать приложение' in top['text'] and '1.1.1' in top['text'], 'web top bar must show «Скачать приложение» with version')
     check(not top['titlebar'] and not top['shellLocal'], 'native titlebar must be hidden in the web version')
 
     # Integrations: exactly 4 compact cards + «Как подключить» modal.
@@ -280,10 +286,26 @@ def scenario_vk(s):
     # Connect straight from the gate overlay.
     pg.locator('#gate-list .gate-card[data-gate="vk"]').click()
     pg.wait_for_timeout(450)
+    # Web card: primary OAuth link, «paste the link» field, manual token fallback hidden in details.
+    login = s.ev("""() => { const c = document.querySelector('.gate-setup-modal #prov-vk'); const a = c && c.querySelector('a.vk-login-btn'); const f = c && c.querySelector('[data-provider-field="token"]');
+        const lab = f && f.closest('label'); const det = c && c.querySelector('details.prov-advanced');
+        return { link: a ? { href: a.getAttribute('href'), target: a.getAttribute('target'), rel: a.getAttribute('rel') || '', text: a.innerText.trim() } : null,
+                 label: lab ? ((lab.querySelector('.field-label') || {}).innerText || '').trim() : '', tokenType: f ? f.type : '', detailsOpen: det ? det.open : null,
+                 metaLink: (NP.PROVIDERS_META.vk || {}).link || '', authUrl: NP.VK_AUTH_URL || '', hint: ((c && c.querySelector('.prov-hint')) || {}).innerText || '',
+                 engineBtn: !!(c && c.querySelector('[data-action="vk-login"]')), manualBtn: !!(c && c.querySelector('[data-action="connect-provider"]')),
+                 metaAll: JSON.stringify(NP.PROVIDERS_META.vk || {}) }; }""")
+    print('  vk web login:', json.dumps(login, ensure_ascii=False))
+    auth_href = login['link']['href'] if login['link'] else ''
+    check(login['link'] and auth_href == login['authUrl'] and 'client_id=6287487' in auth_href and 'response_type=token' in auth_href
+          and 'blank.html' in auth_href and 'audio' in auth_href and 'offline' in auth_href, 'VK auth link must use the VK OAuth implicit flow: %r' % (login['link'],))
+    check(login['link']['target'] == '_blank' and 'noopener' in login['link']['rel'] and 'Войти через VK' in login['link']['text'], 'VK login link must open a new tab safely: %r' % (login['link'],))
+    check('Ссылка после входа' in login['label'] and login['tokenType'] == 'password' and login['detailsOpen'] is False, 'VK web card must ask for the link after login and hide advanced fields: %r' % (login,))
+    check('скопируйте' in login['hint'].lower() and login['manualBtn'] and not login['engineBtn'], 'VK web card must explain the link copy step and keep manual connect: %r' % (login,))
+    check(login['metaLink'] == login['authUrl'] and 'vk-audio' not in login['metaAll'] and 'ilyhalight' not in login['metaAll'], 'VK meta must point to VK auth, not a third-party token service')
     # Empty token: friendly hint, no API call.
     pg.locator('.gate-setup-modal #prov-vk [data-action="connect-provider"]').click()
     pg.wait_for_timeout(350)
-    check(any('Укажите токен доступа VK' in t for t in s.toasts()) and len(mock['calls']) == 0, 'empty VK token must not call the API')
+    check(any('Укажите ссылку после входа или токен VK' in t for t in s.toasts()) and len(mock['calls']) == 0, 'empty VK token must not call the API')
     s.clear_toasts()
     # Token link -> sync -> gate opens.
     s.ev("""() => { const i = document.querySelector('.gate-setup-modal #prov-vk [data-provider-field="token"]');
@@ -366,6 +388,21 @@ def scenario_vk(s):
     check(not after['gateHidden'] and after['gated'] and after['connected'] == [], 'disconnecting last service must bring the gate back')
     check(not after['playing'] and after['queue'] == 0 and after['tracks'] == 0, 'gate must stop playback and clear queue')
     check(not after['vkConnected'] and after['cards'] == 4, 'provider card must be reset after disconnect')
+
+    # Result of the built-in login window (exe) arrives as a novera:vk-login event.
+    s.ev("() => { window.dispatchEvent(new CustomEvent('novera:vk-login', { detail: { ok: false, error: 'cancelled' } })); return 1; }")
+    pg.wait_for_timeout(350)
+    check(any('Вход через VK отменён' in t for t in s.toasts()) and s.ev("() => NP.providers.connectedIds().length") == 0, 'cancelled VK login must show an info toast and stay disconnected')
+    s.clear_toasts()
+    s.ev("() => { window.dispatchEvent(new CustomEvent('novera:vk-login', { detail: { ok: true, token: 'vk1.a.mock-token-2', userId: '777' } })); return 1; }")
+    pg.wait_for_function("() => { const p = NP.providers; return !!(p.state.vk && p.state.vk.live) && (p.cfg.vk || {}).token === 'vk1.a.mock-token-2'; }", timeout=12000)
+    pg.wait_for_timeout(550)
+    evt = s.ev("""() => { const p = NP.providers; return { connected: p.connectedIds(), token: (p.cfg.vk || {}).token, gateHidden: document.querySelector('#gate').hidden, gated: !!NP.ui.gated,
+        playing: !!NP.player.state.playing, tracks: ((p.state.vk.imported || {}).tracks || []).length,
+        toasts: [...document.querySelectorAll('#toasts .toast')].map(t => t.innerText.replace(/\\n/g, ' | ')) }; }""")
+    print('  login event result:', json.dumps(evt, ensure_ascii=False))
+    check(evt['connected'] == ['vk'] and evt['token'] == 'vk1.a.mock-token-2' and evt['gateHidden'] and not evt['gated'] and evt['tracks'] == 3, 'VK login event must save the token, sync and open the gate: %r' % (evt,))
+    check(any('VK Музыка подключена' in t for t in evt['toasts']), 'VK login event must show the success toast: %r' % (evt['toasts'],))
     s.dump('vk')
 
 

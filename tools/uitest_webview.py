@@ -9,9 +9,11 @@ service gate (existing Yandex profile must pass it, empty profile must see it),
 versions page, compact integrations, player/visualizers inside WebView2.
 """
 import base64
+import ctypes
 import json
 import os
 import sys
+from ctypes import wintypes
 
 from playwright.sync_api import sync_playwright
 
@@ -58,6 +60,7 @@ with sync_playwright() as p:
         winBtns: [...document.querySelectorAll('#titlebar .win-btn')].map(b => b.dataset.action),
         dlBtnVisible: !!document.querySelector('#topbar-download').offsetParent,
         api: !!(window.pywebview && window.pywebview.api && typeof window.pywebview.api.window_cmd === 'function'),
+        apiList: window.pywebview && window.pywebview.api ? Object.keys(window.pywebview.api) : [],
         gated: !!NP.ui.gated, gateHidden: document.querySelector('#gate').hidden, connected: NP.providers.connectedIds(),
         version: NP.APP_VERSION, tracks: NP.allTracks().length })""")
     print('env:', json.dumps(env, ensure_ascii=False))
@@ -65,9 +68,9 @@ with sync_playwright() as p:
     assert env['localShell'] and 'shell-local' in env['shellClass'], 'exe must detect the local shell'
     assert env['titlebar'] and env['titlebar']['visible'] and env['titlebar']['h'] >= 30, 'frameless titlebar must be visible in exe'
     assert env['winBtns'] == ['win-minimize', 'win-maximize', 'win-close'], 'custom window buttons missing: %r' % (env['winBtns'],)
-    assert env['api'], 'pywebview window API must be exposed'
+    assert env['api'] and 'vk_login' in env['apiList'], 'pywebview window API must expose window_cmd and vk_login: %r' % (env['apiList'],)
     assert not env['dlBtnVisible'], 'web download button must be hidden inside the exe'
-    assert env['version'] == '1.1.0' and env['gated'] == (not env['connected']), 'gate must match connected services'
+    assert env['version'] == '1.1.1' and env['gated'] == (not env['connected']), 'gate must match connected services'
 
     # Window state round-trip through the real frameless window (maximize -> restore).
     win_ok = ev("""async () => {
@@ -123,7 +126,7 @@ with sync_playwright() as p:
         releasesLink: [...document.querySelectorAll('#view a')].some(a => /Все выпуски/.test(a.innerText) && a.href.indexOf('github.com/qpepmep/Novera/releases') > 0) })""")
     print('versions:', json.dumps(ver, ensure_ascii=False))
     shot('wv-versions')
-    assert ver['title'] == 'Что нового' and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'], 'versions page broken: %r' % (ver,)
+    assert ver['title'] == 'Что нового' and '1.1.1' in ver['releases'] and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'], 'versions page broken: %r' % (ver,)
     assert not ver['dlVisible'] and ver['releasesLink'], 'exe should link to releases instead of downloading itself'
 
     # ---------------------------------------------------------------- integrations page
@@ -142,12 +145,17 @@ with sync_playwright() as p:
         const c = document.querySelector('#prov-yandex');
         out.card = c ? { loginBtn: !!c.querySelector('[data-action="yandex-login"]'), syncBtn: !!c.querySelector('[data-action="sync-provider"][data-provider="yandex"]'), connected: c.classList.contains('connected'), clientInput: !!c.querySelector('[data-provider-field="clientId"]'), tag: ((c.querySelector('.prov-tag') || {}).innerText || '').trim() } : null;
         const vc = document.querySelector('#prov-vk');
-        out.vkCard = vc ? { name: ((vc.querySelector('.prov-title h2') || {}).innerText || '').trim(), token: !!vc.querySelector('[data-provider-field="token"]'), tokenType: (vc.querySelector('[data-provider-field="token"]') || {}).type } : null;
+        const vkBtn = vc && vc.querySelector('[data-action="vk-login"]');
+        const vkTok = vc && vc.querySelector('[data-provider-field="token"]');
+        const vkDet = vc && vc.querySelector('details.prov-advanced');
+        out.vkCard = vc ? { name: ((vc.querySelector('.prov-title h2') || {}).innerText || '').trim(), loginBtn: !!vkBtn, loginText: vkBtn ? vkBtn.innerText.trim() : '',
+            token: !!vkTok, tokenType: vkTok ? vkTok.type : '', tokenInDetails: !!(vkTok && vkDet && vkDet.contains(vkTok)), detailsOpen: vkDet ? vkDet.open : null,
+            oauthLink: !!vc.querySelector('a.vk-login-btn'), manualBtn: !!(vkDet && vkDet.querySelector('[data-action="connect-provider"]')) } : null;
         return out;
     }""")
     print('shell/proxy:', json.dumps(sh, ensure_ascii=False))
     shot('wv-integrations')
-    assert isinstance(sh['ping'], dict) and sh['ping'].get('app') == 'Novera' and sh['ping'].get('shell') == 'frameless', 'ping must report the frameless shell: %r' % (sh['ping'],)
+    assert isinstance(sh['ping'], dict) and sh['ping'].get('app') == 'Novera' and sh['ping'].get('shell') == 'frameless' and sh['ping'].get('vkLogin') is True, 'ping must report the frameless shell with VK login: %r' % (sh['ping'],)
     assert sh['denied'] == 400, 'proxy must reject foreign hosts'
     assert isinstance(sh['upstream'], dict) and sh['upstream']['status'] in (401, 403) and sh['upstream']['type'] == 'basic', 'proxy must pass through the Yandex response'
     assert sh['cards'] == ['prov-yandex', 'prov-vk', 'prov-spotify', 'prov-soundcloud'] and sh['features'] == 0, 'integrations must be 4 compact cards: %r' % (sh['cards'],)
@@ -155,15 +163,132 @@ with sync_playwright() as p:
     assert sh['yandexUrl'].startswith('__novera/proxy?url='), 'yandex API calls must use the built-in proxy'
     assert sh['card'] and (sh['card']['loginBtn'] or sh['card']['syncBtn']) and not sh['card']['clientInput'] and ('яндекс' in sh['card']['tag'].lower() or 'код' in sh['card']['tag'].lower()), 'yandex device-flow card wrong: %r' % (sh['card'],)
     assert not sh['oldYandexApi'], 'legacy Yandex PKCE API still present'
-    assert sh['vkCard'] and sh['vkCard']['name'] == 'VK Музыка' and sh['vkCard']['token'] and sh['vkCard']['tokenType'] == 'password', 'VK card missing: %r' % (sh['vkCard'],)
+    assert sh['vkCard'] and sh['vkCard']['name'] == 'VK Музыка' and sh['vkCard']['loginBtn'] and 'Войти через VK' in sh['vkCard']['loginText'], 'VK card must offer «Войти через VK» in exe: %r' % (sh['vkCard'],)
+    assert not sh['vkCard']['oauthLink'] and sh['vkCard']['token'] and sh['vkCard']['tokenType'] == 'password' and sh['vkCard']['tokenInDetails'] and sh['vkCard']['detailsOpen'] is False, 'manual VK token must stay as a collapsed fallback in exe: %r' % (sh['vkCard'],)
+    assert sh['vkCard']['manualBtn'], 'VK manual token connect button missing in exe fallback'
     ev("() => { document.querySelector('#view #prov-vk [data-action=\"provider-steps\"]').click(); return 1; }")
     wait(450)
-    st = ev("() => { const m = document.querySelector('.steps-modal'); return m ? { title: (m.querySelector('h2') || {}).innerText || '', items: m.querySelectorAll('.prov-steps-list li').length } : null; }")
-    print('steps modal:', st)
+    st = ev("""() => { const m = document.querySelector('.steps-modal'); return m ? { title: (m.querySelector('h2') || {}).innerText || '', items: m.querySelectorAll('.prov-steps-list li').length,
+        text: m.querySelector('.prov-steps-list') ? m.querySelector('.prov-steps-list').innerText : '', link: !!(m.querySelector('.steps-modal-links a')) } : null; }""")
+    print('steps modal:', json.dumps(st, ensure_ascii=False))
     shot('wv-steps')
-    assert st and st['title'] == 'Как подключить' and st['items'] >= 3, 'steps modal missing in exe: %r' % (st,)
+    assert st and st['title'] == 'Как подключить' and st['items'] >= 3 and 'окно входа VK' in st['text'] and not st['link'], 'VK steps modal in exe must describe the built-in login window: %r' % (st,)
     ev("() => { NP.closeAllModals(); return 1; }")
     wait(400)
+
+    # ---------------------------------------------------------------- VK built-in login window (test hook)
+    if os.environ.get('NOVERA_VK_AUTH_URL', '').strip():
+        vk_before = ev("() => ({ had: NP.providers.connectedIds().indexOf('vk') >= 0, toasts: [...document.querySelectorAll('#toasts .toast')].length })")
+        if vk_before['had']:
+            print('VK login window test: skipped, VK is already connected in this profile')
+        else:
+            prep = ev("""() => {
+                const P = NP.providers;
+                window.__vkEvt = null; window.__vkErr = null;
+                window.__vkOnEvt = (e) => { window.__vkEvt = e.detail; };
+                window.addEventListener('novera:vk-login', window.__vkOnEvt);
+                window.__vkOrigSync = P.syncVk;
+                P.syncVk = async function () {
+                    this.state.vk.connected = true; this.state.vk.live = true; this.state.vk.error = null;
+                    this.state.vk.user = { name: 'Тест VK', id: 777 };
+                    this.vkUserId = 777;
+                    const imported = { user: this.state.vk.user, tracks: [], playlists: [] };
+                    this.setImported('vk', imported);
+                    return imported;
+                };
+                location.hash = '#/integrations';
+                return 1;
+            }""")
+            wait(600)
+            before_pages = set(pg.url for pg in ctx.pages)
+            click = ev("""() => { const b = document.querySelector('#view #prov-vk [data-action="vk-login"]');
+                if (!b) return { ok: false }; b.click();
+                return { ok: true, loading: b.classList.contains('is-loading'), disabled: b.disabled }; }""")
+            print('VK login click:', click)
+            assert click['ok'] and click['loading'] and click['disabled'], 'VK login button must enter loading state: %r' % (click,)
+            child_url = None
+            for _ in range(20):
+                wait(250)
+                for p2 in ctx.pages:
+                    try:
+                        u = p2.url
+                    except Exception:
+                        u = ''
+                    if u and u not in before_pages and ('vk-test' in u or 'vk.ru' in u or 'vk.com' in u):
+                        child_url = u
+                        break
+                if child_url:
+                    break
+            print('VK login window target:', child_url)
+            try:
+                pg.wait_for_function("() => !!window.__vkEvt", timeout=15000)
+            except Exception as exc:
+                print('  VK login event timeout:', exc)
+            wait(700)
+            vk_res = ev("""() => {
+                const P = NP.providers;
+                const out = { evt: window.__vkEvt, token: (P.cfg.vk || {}).token, connected: P.connectedIds(), live: !!(P.state.vk && P.state.vk.live),
+                    stored: (() => { try { return (JSON.parse(localStorage.getItem('novera.provider.vk') || '{}') || {}).token || ''; } catch (e) { return 'ERR ' + e; } })(),
+                    gateHidden: document.querySelector('#gate').hidden, gated: !!NP.ui.gated,
+                    toasts: [...document.querySelectorAll('#toasts .toast')].map(t => t.innerText.replace(/\\n/g, ' | ')),
+                    btn: (() => { const b = document.querySelector('#prov-vk [data-action="vk-login"]'); return b ? { loading: b.classList.contains('is-loading'), disabled: b.disabled } : null; })() };
+                window.removeEventListener('novera:vk-login', window.__vkOnEvt);
+                P.syncVk = window.__vkOrigSync;
+                try { P.disconnect('vk'); } catch (e) {}
+                try { document.querySelector('#toasts').innerHTML = ''; } catch (e) {}
+                return out;
+            }""")
+            print('VK login result:', json.dumps(vk_res, ensure_ascii=False))
+            shot('wv-vk-login')
+            assert vk_res['evt'] and vk_res['evt'].get('ok') is True and vk_res['evt'].get('token') == 'vk1.a.mock-token' and str(vk_res['evt'].get('userId')) == '777', 'VK login window must return the token: %r' % (vk_res,)
+            assert vk_res['token'] == 'vk1.a.mock-token' and vk_res['stored'] == 'vk1.a.mock-token', 'VK login token must be saved and persisted: %r' % (vk_res,)
+            assert 'vk' in vk_res['connected'] and vk_res['live'] and vk_res['gateHidden'] and not vk_res['gated'], 'VK login must connect VK and open the gate: %r' % (vk_res,)
+            assert any('VK Музыка подключена' in t for t in vk_res['toasts']), 'VK login must show the success toast: %r' % (vk_res['toasts'],)
+            assert vk_res['btn'] and not vk_res['btn']['loading'] and not vk_res['btn']['disabled'], 'VK login button must reset after login: %r' % (vk_res.get('btn'),)
+            wait(600)
+            assert ev("() => NP.providers.connectedIds().indexOf('vk') < 0"), 'VK test cleanup must disconnect the mock token'
+
+            # Cancel flow: user closes the login window right away -> cancelled event, no connection, button reset.
+            ev("""() => { window.__vkEvt = null; window.__vkOnEvt = (e) => { window.__vkEvt = e.detail; };
+                window.addEventListener('novera:vk-login', window.__vkOnEvt);
+                document.querySelector('#toasts').innerHTML = '';
+                document.querySelector('#view #prov-vk [data-action="vk-login"]').click();
+                return 1; }""")
+            user32 = ctypes.windll.user32
+            hwnd = [0]
+
+            @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+            def _enum(h, lp):
+                if user32.IsWindowVisible(h):
+                    buf = ctypes.create_unicode_buffer(128)
+                    user32.GetWindowTextW(h, buf, 128)
+                    if buf.value == 'Вход в VK Музыка':
+                        hwnd[0] = h
+                return True
+
+            for _ in range(40):
+                if hwnd[0]:
+                    break
+                user32.EnumWindows(_enum, 0)
+                if not hwnd[0]:
+                    wait(50)
+            assert hwnd[0], 'VK login window HWND not found'
+            user32.PostMessageW(hwnd[0], 0x0010, 0, 0)  # WM_CLOSE, as the user pressing the window's X
+            try:
+                pg.wait_for_function("() => !!window.__vkEvt", timeout=8000)
+            except Exception as exc:
+                print('  VK cancel event timeout:', exc)
+            wait(500)
+            cancel_res = ev("""() => ({ evt: window.__vkEvt, toasts: [...document.querySelectorAll('#toasts .toast')].map(t => t.innerText.replace(/\\n/g, ' | ')),
+                btn: (() => { const b = document.querySelector('#prov-vk [data-action="vk-login"]'); return b ? { loading: b.classList.contains('is-loading'), disabled: b.disabled } : null; })(),
+                connected: NP.providers.connectedIds() })""")
+            print('VK cancel result:', json.dumps(cancel_res, ensure_ascii=False))
+            assert cancel_res['evt'] and cancel_res['evt'].get('ok') is False and cancel_res['evt'].get('error') == 'cancelled', 'closing the VK login window must report cancelled: %r' % (cancel_res,)
+            assert any('Вход через VK отменён' in t for t in cancel_res['toasts']), 'cancel toast missing: %r' % (cancel_res['toasts'],)
+            assert cancel_res['btn'] and not cancel_res['btn']['loading'] and not cancel_res['btn']['disabled'], 'VK login button must reset after cancel: %r' % (cancel_res.get('btn'),)
+            assert 'vk' not in cancel_res['connected'], 'cancelled VK login must not connect VK'
+    else:
+        print('VK login window test: skipped (set NOVERA_VK_AUTH_URL=test for the exe to run the local login stub)')
 
     # ---------------------------------------------------------------- player (only with a connected service)
     if not env['gated']:
