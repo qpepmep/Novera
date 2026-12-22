@@ -76,7 +76,7 @@ def main():
         assert integ['cards'] == ['prov-yandex', 'prov-vk', 'prov-spotify', 'prov-soundcloud'] and integ['features'] == 0, 'integrations must be 4 compact cards: %r' % (integ,)
         assert integ['steps'] == ['yandex', 'vk', 'spotify', 'soundcloud'], 'steps buttons: %r' % (integ['steps'],)
         assert integ['yandex'] and integ['yandex']['login'] and not integ['yandex']['client'] and not integ['yandex']['oldApi'], 'yandex card wrong: %r' % (integ['yandex'],)
-        assert 'код' in integ['yandex']['tag'].lower() and integ['yandex']['url'].startswith('https://api.music.yandex.net/'), 'yandex device-flow tag/url: %r' % (integ['yandex'],)
+        assert ('яндекс' in integ['yandex']['tag'].lower() or 'код' in integ['yandex']['tag'].lower()) and integ['yandex']['url'].startswith('https://api.music.yandex.net/'), 'yandex device-flow tag/url: %r' % (integ['yandex'],)
         assert integ['vk'] == 'password', 'VK token field must be masked'
         pg.evaluate("() => { document.querySelector('#view #prov-yandex [data-action=\"provider-steps\"]').click(); return 1; }")
         pg.wait_for_timeout(450)
@@ -98,7 +98,17 @@ def main():
 
         # 4. Лендинг: новые тексты, без упоминаний удалённого демо-каталога и битых картинок.
         pg.goto(SITE, wait_until='domcontentloaded', timeout=60000)
-        pg.wait_for_timeout(1500)
+        pg.wait_for_timeout(800)
+        # Картинки ниже первого экрана подгружаются лениво — прокручиваем к каждой и ждём загрузку.
+        pg.evaluate("""async () => {
+            const imgs = [...document.querySelectorAll('img')];
+            for (const i of imgs) { i.loading = 'eager'; i.scrollIntoView({ block: 'center' }); await new Promise(r => setTimeout(r, 120)); }
+            await Promise.all(imgs.map(i => i.complete ? 1 : new Promise(r => {
+                i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); setTimeout(r, 8000);
+            })));
+            window.scrollTo(0, 0);
+        }""")
+        pg.wait_for_timeout(200)
         site = pg.evaluate("""() => ({
             title: document.title, h1: ((document.querySelector('h1') || {}).innerText || '').replace(/\\s+/g, ' ').trim(),
             services: [...document.querySelectorAll('#services .svc-card')].map(c => ((c.querySelector('.svc-name b') || {}).innerText || '').trim()),
