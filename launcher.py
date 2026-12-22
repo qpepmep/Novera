@@ -5,9 +5,9 @@ Novera launcher
 Serves the bundled web app (docs/) on a stable local port with HTTP Range support
 (needed for audio seeking), a small same-origin CORS proxy for music APIs
 (/__novera/proxy?url=... — only api.music.yandex.net, api-v2.soundcloud.com,
-api.spotify.com and *.yandex.net for Yandex track download-info) and opens it
-in a native window via pywebview + Edge WebView2.
-Falls back to the default browser if the native shell is unavailable.
+api.spotify.com, api.vk.ru/api.vk.com and *.yandex.net for Yandex track download-info)
+and opens it in a frameless native window via pywebview + Edge WebView2 with its own
+titlebar controls. Falls back to the default browser if the native shell is unavailable.
 
 Flags:
   --debug      open DevTools and enable browser accelerators / context menu
@@ -26,7 +26,7 @@ import webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 APP_NAME = 'Novera'
-APP_BUILD = '2026.12.22.3'  # сборка оболочки: старая запущенная версия не переиспользуется новой
+APP_BUILD = '2026.12.22.4'  # сборка оболочки: старая запущенная версия не переиспользуется новой
 DEFAULT_PORT = 47317
 PORT_TRIES = 40
 PROXY_HOSTS = {'api.music.yandex.net', 'api-v2.soundcloud.com', 'api.spotify.com', 'api.vk.ru', 'api.vk.com'}
@@ -70,7 +70,7 @@ APP_DIR = os.path.abspath(resource_dir())
 
 class NoveraHandler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
-    server_version = 'Novera/1.0'
+    server_version = 'Novera/1.1'
     sys_version = ''
 
     def log_message(self, fmt, *args):
@@ -117,7 +117,7 @@ class NoveraHandler(BaseHTTPRequestHandler):
         if not u or u.scheme != 'https' or not allowed or port not in (None, 443) or u.username or u.password:
             self._send(400, denied, 'application/json; charset=utf-8', head_only=head_only)
             return
-        headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Novera/1.0', 'Accept': 'application/json'}
+        headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Novera/1.1', 'Accept': 'application/json'}
         auth = self.headers.get('Authorization') if host in PROXY_HOSTS else None
         if auth:
             headers['Authorization'] = auth
@@ -176,7 +176,7 @@ class NoveraHandler(BaseHTTPRequestHandler):
         raw_path = urllib.parse.unquote(parsed.path or '/')
 
         if raw_path == '/__novera/ping':
-            self._send_json({'app': APP_NAME, 'version': 1, 'build': APP_BUILD, 'root': '', 'proxy': list(sorted(PROXY_HOSTS)), 'proxySuffixes': list(PROXY_SUFFIXES)})
+            self._send_json({'app': APP_NAME, 'version': 2, 'build': APP_BUILD, 'root': '', 'shell': 'frameless', 'proxy': list(sorted(PROXY_HOSTS)), 'proxySuffixes': list(PROXY_SUFFIXES)})
             return
 
         if raw_path == '/__novera/proxy':
@@ -197,8 +197,6 @@ class NoveraHandler(BaseHTTPRequestHandler):
             self._send(403, b'Forbidden')
             return
         if not os.path.isfile(full):
-            # SPA-style fallback for extension-less unknown routes is not required (hash routing),
-            # but keep a friendly 404.
             self._send(404, b'Not found', 'text/plain; charset=utf-8', head_only=head_only)
             return
 
@@ -377,6 +375,88 @@ def activate_existing(title=APP_NAME):
         return False
 
 
+class WindowApi:
+    """JS API оболочки: управление окном без системной рамки.
+
+    Вызывается из JS потока pywebview: все операции с WinForms-формой откладываем
+    в UI-поток через Form.Invoke, иначе окно может подвиснуть.
+    """
+    def window_cmd(self, cmd):
+        cmd = str(cmd or '').strip().lower()
+        win = _main_window[0] if _main_window else None
+        if win is None:
+            return {'ok': False, 'error': 'no window'}
+        if cmd == 'state':
+            maxed, minned = _win_state(win)
+            return {'ok': True, 'cmd': 'state', 'maximized': maxed, 'minimized': minned}
+        form = getattr(win, 'native', None)
+        try:
+            if form is not None:
+                import clr  # noqa: F401  (pythonnet уже загружен pywebview)
+                from System import Action
+                from System.Windows.Forms import FormWindowState
+                if cmd == 'minimize':
+                    form.Invoke(Action(lambda: setattr(form, 'WindowState', FormWindowState.Minimized)))
+                elif cmd == 'maximize':
+                    form.Invoke(Action(lambda: setattr(form, 'WindowState', FormWindowState.Maximized)))
+                elif cmd == 'restore':
+                    form.Invoke(Action(lambda: setattr(form, 'WindowState', FormWindowState.Normal)))
+                elif cmd == 'toggle-maximize':
+                    def _toggle():
+                        if form.WindowState == FormWindowState.Maximized:
+                            form.WindowState = FormWindowState.Normal
+                        else:
+                            form.WindowState = FormWindowState.Maximized
+                    form.Invoke(Action(_toggle))
+                elif cmd == 'close':
+                    form.Invoke(Action(form.Close))
+                else:
+                    return {'ok': False, 'error': 'unknown command'}
+            else:
+                if cmd == 'minimize':
+                    win.minimize()
+                elif cmd == 'maximize':
+                    win.maximize()
+                elif cmd == 'restore':
+                    win.restore()
+                elif cmd == 'close':
+                    win.destroy()
+                else:
+                    return {'ok': False, 'error': 'unknown command'}
+            return {'ok': True, 'cmd': cmd, 'maximized': _is_maximized(win)}
+        except Exception as exc:
+            return {'ok': False, 'error': str(exc)}
+
+
+_main_window = [None]
+
+
+def _win_state(win):
+    try:
+        form = getattr(win, 'native', None)
+        st = int(form.WindowState) if form is not None else 0
+        return st == 2, st == 1
+    except Exception:
+        return False, False
+
+
+def _is_maximized(win):
+    return _win_state(win)[0]
+
+
+def _push_window_state(win):
+    """Tell the page whether the frameless window is maximized."""
+    try:
+        if not win.events.loaded.is_set():
+            return
+        maxed = 'true' if _is_maximized(win) else 'false'
+        win.evaluate_js(
+            "window.dispatchEvent(new CustomEvent('novera:window',{detail:{maximized:%s,minimized:false}}));" % maxed
+        )
+    except Exception:
+        pass
+
+
 def window_geometry():
     """Pick a comfortable initial size, centred on the primary screen (logical px)."""
     try:
@@ -490,7 +570,8 @@ def main(argv=None):
         if os.path.isfile(dev_icon):
             start_kwargs['icon'] = dev_icon
 
-    webview.create_window(
+    api = WindowApi()
+    win = webview.create_window(
         APP_NAME,
         url,
         width=win_w,
@@ -502,7 +583,19 @@ def main(argv=None):
         text_select=True,
         zoomable=False,
         confirm_close=False,
+        frameless=True,
+        easy_drag=False,
+        js_api=api,
     )
+    _main_window[0] = win
+    try:
+        win.events.loaded += lambda: _push_window_state(win)
+        win.events.resized += lambda *a: _push_window_state(win)
+        win.events.maximized += lambda: _push_window_state(win)
+        win.events.restored += lambda: _push_window_state(win)
+    except Exception:
+        pass
+
     try:
         webview.start(
             gui='edgechromium',

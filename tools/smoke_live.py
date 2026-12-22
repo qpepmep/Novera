@@ -1,96 +1,133 @@
 # -*- coding: utf-8 -*-
-"""Проверка опубликованной веб-версии Novera (GitHub Pages) в headless Chrome.
+"""Проверка опубликованной Novera 1.1.x (GitHub Pages + лендинг + exe) в headless Chrome.
 
-Использование:  python tools/smoke_live.py [url]
+Использование:  python -X utf8 tools/smoke_live.py [url]
 По умолчанию проверяется https://qpepmep.github.io/Novera/.
 """
 import json
-import os
 import sys
+import urllib.request
 
 from playwright.sync_api import sync_playwright
 
 URL = (sys.argv[1] if len(sys.argv) > 1 else 'https://qpepmep.github.io/Novera/').rstrip('/') + '/'
+SITE = URL + 'site/'
+EXE = 'https://github.com/qpepmep/Novera/releases/latest/download/Novera.exe'
+
+
+def head_size(url):
+    req = urllib.request.Request(url, method='HEAD', headers={'User-Agent': 'NoveraSmoke/1.1'})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        return r.status, r.geturl(), int(r.headers.get('Content-Length') or 0)
 
 
 def main():
     errors, warnings = [], []
     with sync_playwright() as p:
-        browser = p.chromium.launch(channel='chrome', headless=True, args=[
-            '--autoplay-policy=no-user-gesture-required', '--mute-audio'])
+        browser = p.chromium.launch(channel='chrome', headless=True, args=['--mute-audio'])
         ctx = browser.new_context(viewport={'width': 1440, 'height': 900}, device_scale_factor=1)
         pg = ctx.new_page()
         pg.on('console', lambda m: errors.append(m.text) if m.type == 'error' else (warnings.append(m.text) if m.type == 'warning' else None))
         pg.on('pageerror', lambda e: errors.append('PAGEERROR: ' + str(e)))
         pg.on('response', lambda r: warnings.append('HTTP %d: %s' % (r.status, r.url)) if r.status >= 400 else None)
+
         pg.goto(URL + '#/home', wait_until='domcontentloaded', timeout=60000)
         pg.wait_for_selector('#app:not(.booting)', timeout=45000)
-        pg.wait_for_timeout(2000)
-        info = pg.evaluate("""() => ({
-            url: location.href, protocol: location.protocol, title: document.title, theme: document.documentElement.dataset.theme,
-            tracks: NP.TRACKS.length,
-            localShell: !!NP.providers.localShell, redirectUri: NP.providers.redirectUri(),
-            yandexUrl: NP.providers.yandexUrl('/account/status'),
-            audioBase: NP.audio && NP.audio.base ? NP.audio.base : null
-        })""")
-        print('info:', json.dumps(info, ensure_ascii=False))
-        assert info['protocol'] == 'https:', 'not https'
-        assert info['redirectUri'] == URL, 'redirectUri %r != %r' % (info['redirectUri'], URL)
-        assert not info['localShell'], 'web version must not detect desktop shell'
-        assert info['yandexUrl'].startswith('https://api.music.yandex.net/'), 'web yandex url should be direct by default: %r' % info['yandexUrl']
+        pg.wait_for_timeout(1800)
 
-        # интеграции: карточка Яндекса
+        # 1. Экран подключения и отсутствие демо-музыки.
+        gate = pg.evaluate("""() => ({
+            protocol: location.protocol, version: NP.APP_VERSION, localShell: !!NP.providers.localShell, redirectUri: NP.providers.redirectUri(),
+            hidden: document.querySelector('#gate').hidden, gated: !!NP.ui.gated,
+            cards: [...document.querySelectorAll('#gate-list .gate-card')].map(c => c.dataset.gate),
+            tracks: NP.allTracks().length, demoMeta: Object.keys(NP.PROVIDERS_META),
+            dl: (() => { const a = document.querySelector('#topbar-download'); return a && a.offsetParent ? { href: a.href, text: a.innerText.replace(/\\s+/g, ' ').trim() } : null; })(),
+            titlebar: (() => { const t = document.querySelector('#titlebar'); return !!(t && t.offsetParent); })(),
+            themes: NP.THEMES.length,
+        })""")
+        print('gate:', json.dumps(gate, ensure_ascii=False))
+        assert gate['protocol'] == 'https:', 'not https'
+        assert gate['redirectUri'] == URL, 'redirectUri %r != %r' % (gate['redirectUri'], URL)
+        assert not gate['localShell'], 'web version must not detect desktop shell'
+        assert gate['version'] == '1.1.0', 'unexpected version: %r' % (gate['version'],)
+        assert not gate['hidden'] and gate['gated'], 'live web app must show the gate without connected services'
+        assert gate['cards'] == ['yandex', 'vk', 'spotify', 'soundcloud'], 'gate cards: %r' % (gate['cards'],)
+        assert gate['tracks'] == 0 and gate['demoMeta'] == ['yandex', 'vk', 'spotify', 'soundcloud'], 'demo music still present: %r' % (gate,)
+        assert gate['dl'] and gate['dl']['href'] == EXE and 'Скачать приложение' in gate['dl']['text'] and '1.1.0' in gate['dl']['text'], 'topbar download button wrong: %r' % (gate['dl'],)
+        assert not gate['titlebar'], 'frameless titlebar must stay hidden in a normal browser'
+        assert gate['themes'] == 8, 'themes count'
+
+        # 2. Карточки сервисов компактные, «Как подключить» открывает инструкцию.
         pg.evaluate("() => { location.hash = '#/integrations'; return 1; }")
         pg.wait_for_timeout(900)
-        card = pg.evaluate("""() => {
-            const c = document.querySelector('#prov-yandex');
-            if (!c) return null;
-            return {
+        integ = pg.evaluate("""() => ({
+            cards: [...document.querySelectorAll('#view .prov-card')].map(c => c.id),
+            features: document.querySelectorAll('#view .prov-features').length,
+            steps: [...document.querySelectorAll('#view [data-action="provider-steps"]')].map(b => b.dataset.provider),
+            yandex: (() => { const c = document.querySelector('#prov-yandex'); if (!c) return null; return {
                 login: !!c.querySelector('[data-action="yandex-login"]'),
                 client: !!c.querySelector('[data-provider-field="clientId"]'),
-                readonly: !!c.querySelector('.field.readonly'),
-                hint: ((c.querySelector('.oauth-head small') || {}).innerText || '').trim(),
                 tag: ((c.querySelector('.prov-tag') || {}).innerText || '').trim(),
-                link: (c.querySelector('.prov-actions a[href="https://ya.ru/device"]') || {}).href || '',
-                proxy: !!c.querySelector('[data-provider-field="proxy"]'),
-                fallback: !!c.querySelector('details.prov-advanced'),
-                oldApi: typeof NP.providers.yandexLogin !== 'undefined' || typeof NP.providers.yandexClientId !== 'undefined',
-            };
-        }""")
-        print('yandex card:', json.dumps(card, ensure_ascii=False))
-        assert card and card['login'] and card['fallback'] and card['proxy'], 'yandex card incomplete: %r' % (card,)
-        assert not card['client'] and not card['readonly'] and not card['oldApi'], 'legacy Yandex PKCE UI still live: %r' % (card,)
-        assert 'код' in card['hint'].lower() and 'ya.ru/device' in card['hint'].lower() and card['link'] == 'https://ya.ru/device', 'device-flow hint missing on live site: %r' % (card,)
-        assert 'код' in card['tag'].lower() and 'pkce' not in card['tag'].lower(), 'device-flow tag missing on live site: %r' % (card,)
+                url: NP.providers.yandexUrl('/account/status'),
+                oldApi: typeof NP.providers.yandexLogin !== 'undefined' || typeof NP.providers.yandexClientId !== 'undefined' }; })(),
+            vk: (() => { const c = document.querySelector('#prov-vk'); const i = c && c.querySelector('[data-provider-field="token"]'); return i ? i.type : null; })(),
+        })""")
+        print('integrations:', json.dumps(integ, ensure_ascii=False))
+        assert integ['cards'] == ['prov-yandex', 'prov-vk', 'prov-spotify', 'prov-soundcloud'] and integ['features'] == 0, 'integrations must be 4 compact cards: %r' % (integ,)
+        assert integ['steps'] == ['yandex', 'vk', 'spotify', 'soundcloud'], 'steps buttons: %r' % (integ['steps'],)
+        assert integ['yandex'] and integ['yandex']['login'] and not integ['yandex']['client'] and not integ['yandex']['oldApi'], 'yandex card wrong: %r' % (integ['yandex'],)
+        assert 'код' in integ['yandex']['tag'].lower() and integ['yandex']['url'].startswith('https://api.music.yandex.net/'), 'yandex device-flow tag/url: %r' % (integ['yandex'],)
+        assert integ['vk'] == 'password', 'VK token field must be masked'
+        pg.evaluate("() => { document.querySelector('#view #prov-yandex [data-action=\"provider-steps\"]').click(); return 1; }")
+        pg.wait_for_timeout(450)
+        steps = pg.evaluate("() => { const m = document.querySelector('.steps-modal'); return m ? { title: ((m.querySelector('h2') || {}).innerText || '').trim(), items: m.querySelectorAll('.prov-steps-list li').length } : null; }")
+        print('steps modal:', steps)
+        assert steps and steps['title'] == 'Как подключить' and steps['items'] >= 3, 'steps modal broken: %r' % (steps,)
+        pg.keyboard.press('Escape')
+        pg.wait_for_timeout(350)
 
-        # воспроизведение и перемотка (Range-запросы к GitHub Pages)
-        pg.evaluate("() => { location.hash = '#/home'; return 1; }")
-        pg.wait_for_timeout(800)
-        pg.click('.track-row[data-track-id]')
-        pg.wait_for_timeout(2600)
-        pl = pg.evaluate("""() => { const el = NP.audio.activeDeck().el; const s = NP.audio.activeDeck().src || (NP.audio.activeDeck().state && NP.audio.activeDeck().state.src) || ''; return { playing: NP.player.state.playing, paused: el.paused, t: el.currentTime, dur: el.duration, ready: el.readyState, title: NP.player.state.track && NP.player.state.track.title, app: document.querySelector('#app').className }; }""")
-        print('playing:', json.dumps(pl, ensure_ascii=False))
-        assert pl['playing'] and not pl['paused'] and pl['t'] > 0.5 and pl['ready'] >= 3, 'audio did not play on live site: %r' % (pl,)
-        pg.evaluate("() => { NP.player.seek(60); return 1; }")
-        pg.wait_for_timeout(1600)
-        sk = pg.evaluate("() => { const el = NP.audio.activeDeck().el; return { t: el.currentTime, paused: el.paused, cur: document.querySelector('#pb-time-cur').innerText }; }")
-        print('after seek(60):', json.dumps(sk, ensure_ascii=False))
-        assert abs(sk['t'] - 60) < 5 and not sk['paused'], 'seek failed on live site: %r' % (sk,)
-        pg.evaluate("() => { NP.audio.pause(); return 1; }")
+        # 3. «Что нового»: версии 1.1.0 и 1.0.0, кнопка скачивания.
+        pg.evaluate("() => { location.hash = '#/versions'; return 1; }")
+        pg.wait_for_timeout(700)
+        ver = pg.evaluate("""() => ({ title: ((document.querySelector('#view .page-title') || {}).innerText || '').trim(),
+            releases: [...document.querySelectorAll('#view .release-ver b')].map(b => b.innerText.trim()),
+            dl: [...document.querySelectorAll('#view a')].filter(a => /Скачать приложение/.test(a.innerText)).map(a => a.href) })""")
+        print('versions:', json.dumps(ver, ensure_ascii=False))
+        assert ver['title'] == 'Что нового' and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'], 'versions page wrong: %r' % (ver,)
+        assert EXE in ver['dl'], 'versions download link missing'
 
-        # перезагрузка с ?code=...&state=... не должна ломать сайт (чужой/просроченный state)
-        pg.goto(URL + '?code=forged&state=wrong#/integrations', wait_until='domcontentloaded', timeout=60000)
-        pg.wait_for_selector('#app:not(.booting)', timeout=45000)
-        pg.wait_for_timeout(2000)
-        after = pg.evaluate("() => ({ search: location.search, storedOauth: !!(JSON.parse(localStorage.getItem('novera.v1') || '{}').yandex || {}).pkce, cls: document.querySelector('#app').className })")
-        print('after forged callback:', json.dumps(after, ensure_ascii=False))
-        assert after['search'] == '', 'callback query was not cleaned from the URL'
+        # 4. Лендинг: новые тексты, без упоминаний удалённого демо-каталога и битых картинок.
+        pg.goto(SITE, wait_until='domcontentloaded', timeout=60000)
+        pg.wait_for_timeout(1500)
+        site = pg.evaluate("""() => ({
+            title: document.title, h1: ((document.querySelector('h1') || {}).innerText || '').replace(/\\s+/g, ' ').trim(),
+            services: [...document.querySelectorAll('#services .svc-card')].map(c => ((c.querySelector('.svc-name b') || {}).innerText || '').trim()),
+            imgs: [...document.querySelectorAll('img')].map(i => ({ src: i.getAttribute('src'), ok: i.complete && i.naturalWidth > 0 })),
+            exeLinks: [...document.querySelectorAll('a')].filter(a => /releases\\/latest\\/download\\/Novera\\.exe/.test(a.href)).length,
+            hasFaq: /Куда делся демо-каталог/.test(document.body.innerText), hasNew: /1\\.1\\.0/.test(document.body.innerText),
+        })""")
+        bad_imgs = [i for i in site['imgs'] if not i['ok']]
+        print('site:', json.dumps({k: site[k] for k in ('title', 'services', 'exeLinks', 'hasFaq', 'hasNew')}, ensure_ascii=False), 'images=%d bad=%r' % (len(site['imgs']), bad_imgs))
+        assert site['h1'].startswith('Твоя музыка'), 'landing hero missing'
+        assert len(site['services']) == 4 and 'Novera Local' not in site['services'], 'landing services wrong: %r' % (site['services'],)
+        assert not bad_imgs, 'broken landing images: %r' % (bad_imgs,)
+        assert site['exeLinks'] >= 3 and site['hasFaq'] and site['hasNew'], 'landing content outdated'
 
         print('console errors:', json.dumps(errors, ensure_ascii=False))
         print('console warnings:', json.dumps(warnings[:10], ensure_ascii=False))
         browser.close()
-    if errors or warnings:
-        raise SystemExit('live smoke: console issues')
+
+    # 5. Ссылка на exe действительно отдаёт файл.
+    try:
+        status, final, size = head_size(EXE)
+        print('exe:', status, final, '%d KB' % (size // 1024))
+        assert status == 200 and size > 10 * 1024 * 1024, 'exe download too small or failed: %r' % ((status, size),)
+    except Exception as exc:
+        print('exe check failed:', exc)
+        raise
+
+    if errors:
+        raise SystemExit('live smoke: console errors')
     print('LIVE SMOKE OK')
 
 

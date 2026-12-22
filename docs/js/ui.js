@@ -7,13 +7,6 @@
   const SPEEDS = [0.75, 1, 1.25, 1.5, 1.75, 2];
   const EQ_LABELS = ['31', '62', '125', '250', '500', '1k', '2k', '4k', '8k', '16k'];
   const EQ_NAMES = { flat: 'Ровно', bass: 'Бас', electronic: 'Электро', vocal: 'Вокал', rock: 'Рок', lofi: 'Lo-Fi', jazz: 'Джаз', classical: 'Классика', night: 'Ночь' };
-  const GENRE_COLORS = {
-    'Ambient': ['#0d9488', '#1e3a8a'], 'Synthwave': ['#db2777', '#4c1d95'], 'Lo-Fi': ['#0369a1', '#312e81'],
-    'Chillhop': ['#be185d', '#7c2d12'], 'Deep House': ['#4338ca', '#0e7490'], 'Indie': ['#b45309', '#9f1239'],
-    'Dream Pop': ['#0d9488', '#6d28d9'], 'IDM': ['#0891b2', '#86198f'],
-  };
-  const SUGGESTIONS = ['Aurora', 'Neon', 'Sakura', 'Lo-Fi', 'Deep Space', 'Golden Hour', 'Rain', 'Static', 'Glass'];
-
   function plural(n, one, few, many) {
     const a = Math.abs(n) % 100, b = a % 10;
     if (a > 10 && a < 20) return many;
@@ -29,8 +22,8 @@
   }
   function providerShort(id) { return (NP.PROVIDERS_META[id] || {}).short || id; }
   function providerChip(t) {
-    if (!t) return '';
-    return `<span class="src-chip src-${esc(t.provider || 'demo')}"><i></i>${esc(providerShort(t.provider || 'demo'))}</span>`;
+    if (!t || !t.provider) return '';
+    return `<span class="src-chip src-${esc(t.provider)}"><i></i>${esc(providerShort(t.provider))}</span>`;
   }
   function mosaic(tracks, colors, cls) {
     const c1 = (colors && colors[0]) || '#3ef0c2', c2 = (colors && colors[1]) || '#8b5cf6';
@@ -58,6 +51,8 @@
     libTab: 'playlists',
     searchQuery: '',
     searchState: null,
+    _searchSeq: 0,
+    _searchTimer: null,
     _stack: [],
     _idx: 0,
     _seeking: false,
@@ -68,9 +63,120 @@
     npViz: null,
     nowPlayingOpen: false,
     booted: false,
+    localShell: false,
+    gated: null,
 
     plural, tracksWord, durationText, providerShort, providerChip, mosaic, emptyState, sectionHead, randomInt,
     action(name, fn) { this.actions[name] = fn; },
+
+    /* ================================================================ GATE */
+    /* Плеер закрыт, пока не подключён хотя бы один реальный сервис. */
+    syncLocalShell() {
+      const on = !!(NP.providers && NP.providers.localShell);
+      this.localShell = on;
+      document.documentElement.classList.toggle('shell-local', on);
+      document.documentElement.classList.toggle('shell-web', !on);
+      if (on && window.pywebview && window.pywebview.api && typeof window.pywebview.api.window_cmd === 'function') {
+        document.documentElement.classList.add('shell-native');
+      }
+    },
+    syncGate(force) {
+      const providers = NP.providers;
+      const allowed = !!(providers && providers.hasConnected());
+      const entered = !this.gated || !!force;   // первый проход или вернулись к заглушке
+      this.gated = !allowed;
+      const gate = $('#gate');
+      const app = $('#app');
+      if (gate) gate.hidden = allowed;
+      if (app) app.classList.toggle('is-gated', !allowed);
+      document.documentElement.classList.toggle('gated', !allowed);
+      if (allowed && this._gateModal) { try { this._gateModal.close(); } catch (e) {} this._gateModal = null; }
+      if (allowed && NP.player && !NP.player.current()) {
+        const ta = $('#pb-artist');
+        if (ta && ta.textContent === 'Подключите сервис') ta.textContent = 'Выберите трек';
+      }
+      if (!allowed) {
+        this.closeNowPlaying();
+        this.closeDrawer();
+        this.closeMenu();
+        if (entered) {
+          if (NP.player) { try { NP.player.resetPlayback(); } catch (e) { console.warn('[gate] reset', e); } }
+          if ($('#toasts')) $('#toasts').innerHTML = '';
+          this.closeGlobalModal();
+          if (NP.ui && NP.ui.closePalette) NP.ui.closePalette();
+        }
+      }
+      this.renderGate();
+      if (NP.player) this.syncAll();
+      this.syncKeyHints();
+      return allowed;
+    },
+    /* Обновляет список подключённых сервисов на экране-заглушке без перерисовки всей формы. */
+    renderGate() {
+      const list = $('#gate-list');
+      if (!list) return;
+      const ids = ['yandex', 'vk', 'spotify', 'soundcloud'];
+      const connected = NP.providers.connectedIds();
+      list.innerHTML = ids.map((id) => {
+        const m = NP.PROVIDERS_META[id];
+        const on = connected.indexOf(id) >= 0;
+        return `<button class="gate-card ${on ? 'on' : ''}" data-gate="${id}" type="button" style="--pc:${m.color};--pbg:${m.bg}">
+          <span class="gate-card-logo">${esc(m.icon)}</span>
+          <span class="gate-card-main"><b>${esc(m.name)}</b><small>${on ? 'Подключён' : esc(m.tag)}</small></span>
+          <span class="gate-card-go">${on ? icon('check') : icon('chevron-right')}</span>
+        </button>`;
+      }).join('');
+      const sub = $('#gate-sub');
+      if (sub) sub.textContent = connected.length ? 'Можно подключать ещё сервисы — плеер уже открыт.' : 'Подключите любой сервис — после этого плеер откроется.';
+      const count = $('#gate-count');
+      if (count) count.textContent = connected.length ? connected.length + ' из 4' : '0 из 4';
+    },
+    /* Настройка сервиса поверх заглушки: форма та же, что в карточке на странице «Сервисы». */
+    openProviderSetup(id) {
+      if (!NP.PROVIDERS_META[id]) return;
+      this.closeGlobalModal();
+      if (id === 'yandex') {
+        const body = `<div class="gate-setup">${this.providerCard('yandex')}</div>`;
+        this._gateModal = NP.modal({
+          eyebrow: 'Подключение', title: 'Яндекс Музыка', size: 'sm', className: 'gate-setup-modal', body,
+          onMount: (wrap, close) => {
+            wrap.addEventListener('click', (e) => {
+              if (e.target.closest('[data-action="provider-steps"]')) { setTimeout(close, 30); return; }
+              if (e.target.closest('[data-action="connect-provider"], [data-action="connect-yandex-token"], [data-action="yandex-login"]')) {
+                const wasGated = NP.ui.gated;
+                setTimeout(() => { if (wasGated && !NP.ui.gated && wrap.isConnected) close(); }, 900);
+              }
+            });
+          },
+        });
+        return;
+      }
+      const body = `<div class="gate-setup">${this.providerCard(id)}</div>`;
+      this._gateModal = NP.modal({
+        eyebrow: 'Подключение', title: NP.PROVIDERS_META[id].name, size: 'sm', className: 'gate-setup-modal', body,
+        onMount: (wrap, close) => {
+          wrap.addEventListener('click', (e) => {
+            if (e.target.closest('[data-action="provider-steps"]')) { setTimeout(close, 30); return; }
+            const btn = e.target.closest('[data-action="connect-provider"]');
+            if (btn) {
+              setTimeout(() => { if (NP.providers.state[id] && NP.providers.state[id].connected && wrap.isConnected) close(); }, 650);
+            }
+          });
+        },
+      });
+    },
+    closeGlobalModal() {
+      if (NP.closeAllModals) NP.closeAllModals();
+    },
+    /* Закрывает всё, что не должно быть доступно при заглушке. */
+    guardGate() {
+      if (this.gated) { this.syncGate(); return true; }
+      return false;
+    },
+    syncKeyHints() {
+      const app = $('#app');
+      if (app) app.classList.toggle('is-gated', !!this.gated);
+    },
 
     /* ================================================================ INIT */
     init() {
@@ -81,9 +187,11 @@
       this.bindGlobal();
       this.applyTheme(NP.player.state.theme);
       this.applyAppearance();
+      this.syncLocalShell();
       this.renderSidebar();
       this.updateHistoryButtons();
       this.syncAll();
+      this.syncGate(true);
       const h = this.toHash(location.hash || '#/home');
       this._stack = [h];
       this._idx = 0;
@@ -193,6 +301,7 @@
         case 'artist': return this.viewArtist(r.params.id);
         case 'genre': return this.viewGenre(r.params.id);
         case 'integrations': return this.viewIntegrations();
+        case 'versions': return this.viewVersions();
         default: return this.viewNotFound();
       }
     },
@@ -214,15 +323,14 @@
     },
     updateDocTitle() {
       const t = NP.player && NP.player.current();
-      if (!t) { document.title = 'Novera'; return; }
+      const gate = this.gated && (!NP.providers || !NP.providers.hasConnected());
+      if (!t || gate) { document.title = 'Novera'; return; }
       const playing = NP.player.state.playing;
       document.title = (playing ? '▶ ' : '') + t.title + ' — ' + t.artist + ' · Novera';
     },
 
     /* ============================================================= SIDEBAR */
     findPlaylist(id) {
-      const cur = (NP.CURATED_PLAYLISTS || []).find((p) => p.id === id);
-      if (cur) return cur;
       const user = (NP.player.state.userPlaylists || []).find((p) => p.id === id);
       if (user) return user;
       for (const pid of ['spotify', 'yandex', 'soundcloud', 'vk']) {
@@ -241,14 +349,12 @@
         (st.userPlaylists || []).forEach((p) => {
           items.push(`<a class="side-link" href="#/playlist/${encodeURIComponent(p.id)}" data-nav-key="playlist" data-nav-id="${esc(p.id)}"><span class="side-link-ico custom">${icon('list-music')}</span><span class="side-link-text">${esc(p.title)}</span></a>`);
         });
-        (NP.CURATED_PLAYLISTS || []).forEach((p) => {
-          items.push(`<a class="side-link" href="#/playlist/${encodeURIComponent(p.id)}" data-nav-key="playlist" data-nav-id="${esc(p.id)}"><span class="side-link-ico" style="--c1:${p.colors[0]};--c2:${p.colors[1]}">${icon('music')}</span><span class="side-link-text">${esc(p.title)}</span></a>`);
-        });
-        ['spotify', 'yandex', 'soundcloud', 'vk'].forEach((pid) => {
+        ['yandex', 'vk', 'spotify', 'soundcloud'].forEach((pid) => {
           (NP.providers.playlists(pid) || []).forEach((p) => {
             items.push(`<a class="side-link" href="#/playlist/${encodeURIComponent(p.id)}" data-nav-key="playlist" data-nav-id="${esc(p.id)}"><span class="side-link-ico src-${pid}">${icon('cloud')}</span><span class="side-link-text">${esc(p.title)}</span></a>`);
           });
         });
+        if (!items.length) items.push(`<span class="side-empty">${NP.providers.hasConnected() ? 'Плейлистов пока нет' : 'Появятся после подключения'}</span>`);
         wrap.innerHTML = items.join('');
       }
       const svc = $('#side-services');
@@ -260,6 +366,8 @@
       }
       const lc = $('#nav-liked-count');
       if (lc) lc.textContent = (st.liked && st.liked.length) ? String(st.liked.length) : '';
+      const badges = $$('[data-shell-version]');
+      badges.forEach((b) => { b.textContent = NP.APP_VERSION; });
       this.updateNav();
     },
 
@@ -284,16 +392,16 @@
       const liked = NP.player.isLiked(t.id);
       const cur = NP.player.current();
       const isCur = cur && cur.id === t.id;
-      const badge = t.provider === 'demo' ? (t.genre || '') : providerShort(t.provider);
+      const badge = providerShort(t.provider);
       const extra = [];
       if (opts.playlistId) extra.push(`<button class="icon-btn sm" data-action="remove-from-playlist" data-id="${esc(opts.playlistId)}" data-track-id="${esc(t.id)}" title="Убрать из плейлиста">${icon('minus')}</button>`);
       if (opts.localRemove) extra.push(`<button class="icon-btn sm" data-action="remove-local" data-track-id="${esc(t.id)}" title="Удалить файл">${icon('trash')}</button>`);
       if (!NP.providers.canPlay(t) && t.externalUrl) extra.unshift(`<button class="icon-btn sm" data-action="open-external" data-track-id="${esc(t.id)}" title="Открыть в сервисе">${icon('external')}</button>`);
       return `<div class="track-row reveal ${isCur ? 'is-current' : ''}" data-track-id="${esc(t.id)}" role="button" tabindex="0" aria-label="Играть: ${esc(t.title)} — ${esc(t.artist)}">
         <div class="tr-index"><span class="tr-num">${i + 1}</span><span class="tr-play">${icon('play')}</span><span class="tr-bars"><i></i><i></i><i></i></span></div>
-        <img class="tr-cover" src="${esc(NP.coverFor(t))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/covers/aurora.svg'">
+        <img class="tr-cover" src="${esc(NP.coverFor(t))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=2'">
         <div class="tr-main">
-          <div class="tr-title">${esc(t.title)}${t.provider && t.provider !== 'demo' ? ` ${providerChip(t)}` : ''}</div>
+          <div class="tr-title">${esc(t.title)}${t.provider ? ` ${providerChip(t)}` : ''}</div>
           <div class="tr-artist">${esc(t.artist)}</div>
         </div>
         <div class="tr-album">${esc(t.album || '')}</div>
@@ -350,9 +458,15 @@
       bus.on('player:eq', () => this.syncEqChips());
       bus.on('player:local', () => { if (this.route.name === 'local') this.renderView(); });
       bus.on('providers', () => {
+        this.syncLocalShell();
+        const gate = $('#gate');
+        const wasGated = gate ? !gate.hidden : false;
+        this.syncGate();
         this.renderSidebar();
-        if (this.route.name === 'integrations' || this.route.name === 'home' || this.route.name === 'library') this.renderView();
-        if (this.route.name === 'search' && (this.searchQuery || '').trim()) { this.prepareSearch(this.searchQuery.trim()); this.startSearch(this.searchQuery.trim()); this.refreshSearchBody(); }
+        const r = this.route.name;
+        if (r === 'integrations' || r === 'home' || r === 'library' || r === 'versions') this.renderView();
+        if (r === 'search' && (this.searchQuery || '').trim()) { this.prepareSearch(this.searchQuery.trim()); this.startSearch(this.searchQuery.trim()); this.refreshSearchBody(); }
+        if (wasGated && !this.gated) this.syncAll();
       });
     },
 
@@ -413,7 +527,16 @@
       this.updateDocTitle();
     },
     onTrack(track) {
-      if (!track) return;
+      if (!track) {
+        /* Плеер закрыт или очередь пуста: убираем данные трека из панелей. */
+        const tb = $('#pb-title'), ta = $('#pb-artist'), nt = $('#np-title'), na = $('#np-artist');
+        if (tb) tb.textContent = 'Novera'; if (ta) ta.textContent = this.gated ? 'Подключите сервис' : 'Выберите трек';
+        if (nt) nt.textContent = '—'; if (na) na.textContent = '—';
+        ['#pb-cover', '#np-art', '#hero-disc-cover'].forEach((sel) => { const el = $(sel); if (el) el.src = 'assets/logo.svg?v=2'; });
+        const npv = $('#np-lyrics'); if (npv) npv.innerHTML = '';
+        this.syncLikes(); this.renderQueue(); this.refreshCurrentRows(); this.updateDocTitle();
+        return;
+      }
       const cover = NP.coverFor(track);
       const setImg = (sel, src) => { const el = $(sel); if (!el) return; el.src = src; };
       setImg('#pb-cover', cover); setImg('#np-art', cover); setImg('#hero-disc-cover', cover);
@@ -422,8 +545,8 @@
       const npTitle = $('#np-title'); if (npTitle) npTitle.textContent = track.title;
       const npArtist = $('#np-artist'); if (npArtist) npArtist.textContent = track.artist;
       const npAlbum = $('#np-album'); if (npAlbum) npAlbum.textContent = track.album || 'Сингл';
-      const npProv = $('#np-provider'); if (npProv) npProv.textContent = (NP.PROVIDERS_META[track.provider] || {}).name || 'Novera Local';
-      const npEyebrow = $('#np-eyebrow'); if (npEyebrow) npEyebrow.textContent = (track.provider === 'demo' ? 'Novera Local' : ((NP.PROVIDERS_META[track.provider] || {}).name || 'Novera')) + (track.year ? ' · ' + track.year : '');
+      const npProv = $('#np-provider'); if (npProv) npProv.textContent = (NP.PROVIDERS_META[track.provider] || {}).name || 'Novera';
+      const npEyebrow = $('#np-eyebrow'); if (npEyebrow) npEyebrow.textContent = ((NP.PROVIDERS_META[track.provider] || {}).name || 'Novera') + (track.year ? ' · ' + track.year : '');
       const npTop = $('#np-top-label'); if (npTop) npTop.textContent = 'Сейчас играет';
       const c1 = (track.colors && track.colors[0]) || '#3ef0c2', c2 = (track.colors && track.colors[1]) || '#8b5cf6';
       const np = $('#nowplaying');
@@ -541,7 +664,8 @@
 
     /* ========================================================== NOW PLAYING */
     openNowPlaying() {
-      if (!NP.player.current()) { NP.toast('Сначала выберите трек', { type: 'info', sub: 'Нажмите на любой трек в списке' }); return; }
+      if (this.guardGate()) return;
+      if (!NP.player.current()) { NP.toast('Сначала выберите трек', { type: 'info', sub: 'Нажмите на трек в библиотеке или поиске' }); return; }
       this.nowPlayingOpen = true;
       const np = $('#nowplaying');
       np.classList.add('open'); np.setAttribute('aria-hidden', 'false');
@@ -561,6 +685,7 @@
 
     /* =============================================================== DRAWER */
     openDrawer(tab) {
+      if (this.guardGate()) return;
       if (tab) this.drawerTab = tab;
       const app = $('#app');
       app.classList.remove('drawer-closed'); app.classList.add('drawer-open');
@@ -574,6 +699,7 @@
       app.classList.add('drawer-closed'); app.classList.remove('drawer-open');
     },
     toggleDrawer(tab) {
+      if (this.guardGate()) return;
       const app = $('#app');
       const isClosed = app.classList.contains('drawer-closed');
       if (isClosed) this.openDrawer(tab || this.drawerTab);
@@ -595,6 +721,7 @@
       this.openDrawer(tab);
     },
     ensureDrawerFor(tab) {
+      if (this.guardGate()) return;
       const app = $('#app');
       if (app.classList.contains('drawer-closed')) this.openDrawer(tab);
       else if (this.drawerTab !== tab) { this.drawerTab = tab; this.syncDrawerTabs(); this.renderLyricsPanel(); }
@@ -608,7 +735,7 @@
       const upcoming = q.slice(idx + 1);
       const nowHTML = cur ? `<div class="q-item q-now" data-queue-index="${idx}">
           <span class="q-bars"><i></i><i></i><i></i><i></i></span>
-          <img class="q-cover" src="${esc(NP.coverFor(cur))}" alt="" onerror="this.onerror=null;this.src='assets/covers/aurora.svg'">
+          <img class="q-cover" src="${esc(NP.coverFor(cur))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=2'">
           <div class="q-main"><div class="q-title">${esc(cur.title)}</div><div class="q-artist">${esc(cur.artist)}</div></div>
           <span class="q-dur">${cur.duration > 0 ? U.fmtTime(cur.duration) : ''}</span>
         </div>` : '';
@@ -623,7 +750,7 @@
         <div class="queue-list" id="queue-list">
           ${upcoming.map((t, k) => { const i = idx + 1 + k; return `<div class="q-item" draggable="true" data-queue-index="${i}" data-track-id="${esc(t.id)}">
             <span class="q-drag">${icon('drag')}</span>
-            <img class="q-cover" src="${esc(NP.coverFor(t))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/covers/aurora.svg'">
+            <img class="q-cover" src="${esc(NP.coverFor(t))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=2'">
             <div class="q-main"><div class="q-title">${esc(t.title)}</div><div class="q-artist">${esc(t.artist)}</div></div>
             <span class="q-dur">${t.duration > 0 ? U.fmtTime(t.duration) : ''}</span>
             <button class="icon-btn sm q-remove" data-action="queue-remove" data-index="${i}" title="Убрать из очереди">${icon('x')}</button>
@@ -640,7 +767,7 @@
       const lines = NP.LYRICS[t.id];
       this._lyrTrack = t.id; this._lyrIdx = -2;
       if (!lines) {
-        box.innerHTML = `<div class="lyrics-empty">${icon('mic')}<b>${t.provider === 'demo' ? 'Инструментальная композиция' : 'Текст недоступен'}</b><p>${t.provider === 'demo' ? 'В этом треке нет вокала — только музыка.' : 'Для треков из внешних сервисов текст открывается в самом сервисе.'}</p>${t.externalUrl ? `<button class="btn sm ghost" data-action="open-external" data-track-id="${esc(t.id)}">${icon('external')}Открыть в сервисе</button>` : ''}</div>`;
+        box.innerHTML = `<div class="lyrics-empty">${icon('mic')}<b>Текст недоступен</b><p>Для треков из сервисов текст открывается в самом сервисе.</p>${t.externalUrl ? `<button class="btn sm ghost" data-action="open-external" data-track-id="${esc(t.id)}">${icon('external')}Открыть в сервисе</button>` : ''}</div>`;
         return;
       }
       box.innerHTML = `<div class="lyrics-head"><b>${esc(t.title)}</b><span>${esc(t.artist)}</span></div>
@@ -745,7 +872,7 @@
       if (!lines) {
         if (this._npLyricTrack !== t.id) {
           this._npLyricTrack = t.id; this._npLyricIdx = -1;
-          el.innerHTML = `<div class="np-lyr-note">${icon(t.provider === 'demo' ? 'wave' : 'external')}<span>${esc(t.provider === 'demo' ? (t.description || 'Инструментальная композиция') : 'Текст доступен в сервисе-источнике')}</span></div>`;
+          el.innerHTML = `<div class="np-lyr-note">${icon('external')}<span>Текст доступен в сервисе-источнике</span></div>`;
         }
         return;
       }
@@ -844,11 +971,25 @@
       if (w >= 1360) { if (!this._drawerTouched) { app.classList.remove('drawer-closed'); app.classList.add('drawer-open'); } }
       else if (w < 1100) { if (!this._drawerTouched) { app.classList.add('drawer-closed'); app.classList.remove('drawer-open'); } }
     },
+    /* Действия, которые нельзя выполнять, пока плеер закрыт. */
+    gateAllows(name) {
+      if (!this.gated) return true;
+      return ['open-settings','open-shortcuts','open-theme-studio','open-profile','open-palette','open-integration','set-theme','copy-text','provider-steps','provider-close-steps','connect-provider','yandex-login','connect-yandex-token','sync-provider','disconnect-provider','search-clear','retry-search','toggle-bg-anim','toggle-reduce-motion','toggle-eq','eq-preset','set-visualizer','toggle-drawer','toggle-fullscreen'].indexOf(name) >= 0
+        && !(this.gated && (name === 'toggle-drawer'));
+    },
     onClick(e) {
+      const gateCard = e.target.closest ? e.target.closest('[data-gate]') : null;
+      if (gateCard) { e.preventDefault(); e.stopPropagation(); this.openProviderSetup(gateCard.dataset.gate); return; }
       if (e.target.closest('.ctx-menu') || e.target.closest('.palette')) return;
       const actEl = e.target.closest('[data-action]');
       if (actEl) {
         const name = actEl.dataset.action;
+        if (this.gated && !this.gateAllows(name)) {
+          if (name !== 'toggle-drawer') {
+            const blocked = ['toggle-play','prev','next','toggle-shuffle','cycle-repeat','toggle-mute','toggle-like','open-nowplaying','toggle-queue','toggle-lyrics','set-drawer','close-drawer','queue-clear','queue-remove','lyric-seek','cycle-speed','set-speed','cycle-visualizer','toggle-fullscreen','sleep-set','open-sleep','play-playlist','shuffle-playlist','play-album','shuffle-album','play-liked','shuffle-liked','play-artist','shuffle-artist','play-genre','shuffle-genre','shuffle-all','play-all-library','play-library-smart','play-local','play-from-list','import-files','remove-local','clear-local','track-menu','open-external','new-playlist','edit-playlist','delete-playlist','remove-from-playlist','close-nowplaying'];
+            if (blocked.indexOf(name) >= 0) { e.preventDefault(); e.stopPropagation(); this.syncGate(); return; }
+          } else { e.preventDefault(); e.stopPropagation(); return; }
+        }
         const fn = this.actions[name];
         if (fn) {
           if (actEl.tagName === 'A') e.preventDefault();
@@ -869,6 +1010,7 @@
       if (row && !e.target.closest('button, a, input')) { this.playRow(row); return; }
     },
     playRow(row) {
+      if (this.guardGate()) return;
       const listEl = row.closest('[data-list-key]');
       const key = listEl && listEl.dataset.listKey;
       const entry = key && this.lists[key];
@@ -881,6 +1023,7 @@
       if (t) NP.player.playTrack(t);
     },
     playQueueIndex(i) {
+      if (this.guardGate()) return;
       const st = NP.player.state;
       if (!st.queue[i]) return;
       st.index = i;
@@ -894,15 +1037,15 @@
       const typing = U.isTyping(e);
       const ctrl = e.ctrlKey || e.metaKey;
       if (ctrl && (e.key === 'k' || e.key === 'K' || e.key === 'л' || e.key === 'Л')) { e.preventDefault(); this.openPalette(); return; }
-      if (ctrl && (e.key === 'f' || e.key === 'F' || e.key === 'а' || e.key === 'А')) { e.preventDefault(); const top = $('#top-search-input'); if (top) { top.focus(); top.select(); } return; }
       if (e.key === 'Escape') {
         if (this.openMenuEl) { this.closeMenu(); return; }
         if (NP.closeTopModal && NP.closeTopModal()) return;
         if (this.nowPlayingOpen) { this.closeNowPlaying(); return; }
         if ($('#app').classList.contains('sidebar-open')) { this.closeSidebar(); return; }
-        if (this.sliderFocus(e)) return;
         return;
       }
+      if (this.gated) return;
+      if (ctrl && (e.key === 'f' || e.key === 'F' || e.key === 'а' || e.key === 'А')) { e.preventDefault(); const top = $('#top-search-input'); if (top) { top.focus(); top.select(); } return; }
       const inSlider = e.target && e.target.classList && e.target.classList.contains('slider');
       if (inSlider && (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
         e.preventDefault();
@@ -1012,6 +1155,47 @@
   ui.action('lyric-seek', function (el) { NP.player.seek(Number(el.dataset.time) || 0); });
   ui.action('queue-clear', function () { NP.player.clearUpcoming(); });
   ui.action('queue-remove', function (el) { NP.player.removeFromQueue(Number(el.dataset.index)); });
+
+  /* ------------------------------------------------- окно без рамки (Novera.exe) */
+  function windowBusy() { return !(window.pywebview && window.pywebview.api); }
+  function setMaximized(on) { document.documentElement.classList.toggle('win-maximized', !!on); }
+  ui.syncMaximized = function (on) { setMaximized(on); };
+  ui.action('win-minimize', function () { if (windowBusy()) return; try { eval(0); } catch (e) {} if (window.pywebview && window.pywebview.api) window.pywebview.api.window_cmd('minimize'); });
+  ui.action('win-maximize', function () {
+    if (windowBusy()) return;
+    if (window.pywebview && window.pywebview.api) window.pywebview.api.window_cmd('toggle-maximize').then((r) => { if (r && r.ok) setMaximized(!!r.maximized); }).catch(() => {});
+  });
+  ui.action('win-close', function () { if (windowBusy()) return; if (window.pywebview && window.pywebview.api) window.pywebview.api.window_cmd('close'); });
+
+  /* Перетаскивание безрамочного окна за собственную панель (как mouse drag в pywebview). */
+  (function bindWindowDrag() {
+    const bar = document.getElementById('titlebar');
+    if (!bar) return;
+    let drag = null;
+    const onMove = (ev) => {
+      if (!drag) return;
+      const x = ev.screenX - drag.offX, y = ev.screenY - drag.offY;
+      if (!window.pywebview || !window.pywebview._jsApiCallback) return;
+      if (Math.abs(x - drag.lastX) < 1 && Math.abs(y - drag.lastY) < 1) return;
+      drag.lastX = x; drag.lastY = y;
+      window.pywebview._jsApiCallback('pywebviewMoveWindow', [Math.round(x), Math.round(y)], 'move');
+    };
+    const onUp = () => { drag = null; document.documentElement.classList.remove('win-dragging'); };
+    bar.addEventListener('mousedown', (e) => {
+      if (e.button !== 0 || e.target.closest('button, a, input')) return;
+      if (windowBusy() || !window.pywebview._jsApiCallback) return;
+      drag = { offX: e.clientX, offY: e.clientY, lastX: e.screenX, lastY: e.screenY };
+      document.documentElement.classList.add('win-dragging');
+      e.preventDefault();
+    });
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    bar.addEventListener('dblclick', (e) => {
+      if (e.target.closest('button, a, input')) return;
+      ui.actions['win-maximize'] && ui.actions['win-maximize'].call(ui, bar, e);
+    });
+    window.addEventListener('novera:window', (e) => { if (e.detail) setMaximized(!!e.detail.maximized); });
+  })();
 
   ui.prototypeClose = null;
   ui.closeSidebar = function () { const a = $('#app'); if (a) a.classList.remove('sidebar-open'); };

@@ -266,6 +266,8 @@
   }
   NP.modal = modal;
   NP.closeTopModal = () => { const f = modalStack[modalStack.length - 1]; if (f) { f(); return true; } return false; };
+  /* Закрыть все открытые окна (например, при возврате заглушки плеера). */
+  NP.closeAllModals = () => { modalStack.slice().reverse().forEach((f) => { try { f(); } catch (e) {} }); return true; };
 
   function confirmDialog({ title, text, confirm = 'Подтвердить', cancel = 'Отмена', danger = true, onConfirm }) {
     const m = modal({

@@ -8,7 +8,7 @@
 
   const DEFAULTS = {
     shuffle: false, repeat: 'off', volume: 0.82, muted: false, speed: 1, crossfade: 0,
-    liked: ['aurora-drift', 'deep-space'], userPlaylists: [], history: [],
+    liked: [], userPlaylists: [], history: [],
     eq: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0], eqEnabled: true,
     theme: 'aurora', visualizer: 'columns', visualizerV: 2, bgAnim: true, reduceMotion: false,
     sleep: null, queueIds: null, index: 0, context: null,
@@ -106,6 +106,11 @@
       if (!vizOk || (vizLegacy && (saved.visualizer === 'off' || saved.visualizer === 'bars' || !saved.visualizer))) {
         this.state.visualizer = (NP.visualizer && NP.visualizer.DEFAULT_MODE) || 'columns';
       }
+      /* Демо-каталога больше нет: вычищаем старые ссылки на него из сохранённых данных. */
+      const known = (id) => !!(NP.getTrack(id));
+      this.state.liked = (Array.isArray(this.state.liked) ? this.state.liked : []).filter(known);
+      this.state.history = (Array.isArray(this.state.history) ? this.state.history : []).filter((h) => h && known(h.id));
+      this.state.userPlaylists = (Array.isArray(this.state.userPlaylists) ? this.state.userPlaylists : []).map((p) => Object.assign({}, p, { trackIds: (p.trackIds || []).filter(known) }));
       this.state.visualizerV = 2;
       this.state.playing = false;
       this.state.queue = [];
@@ -119,13 +124,8 @@
       this.bindMediaSession();
 
       const ids = Array.isArray(saved.queueIds) ? saved.queueIds : null;
-      let queue = ids ? NP.getTracks(ids) : [];
-      if (!queue.length) {
-        queue = NP.getTracks((NP.CURATED_PLAYLISTS.find((p) => p.id === 'for-you') || {}).trackIds || []);
-        this.state.context = { type: 'playlist', id: 'for-you', name: 'Для вас' };
-      } else {
-        this.state.context = saved.context || null;
-      }
+      const queue = ids ? NP.getTracks(ids) : [];
+      this.state.context = queue.length ? (saved.context || null) : null;
       this.state.queue = queue;
       this.state.index = U.clamp(saved.index || 0, 0, Math.max(0, queue.length - 1));
       if (queue.length) await this.activate(queue[this.state.index], false);
@@ -134,6 +134,25 @@
       this.emit('liked');
       this.emit('playlists');
       return this;
+    },
+
+    /* Плеер доступен только после подключения хотя бы одного сервиса. */
+    gated() { return !(NP.providers && NP.providers.hasConnected()); },
+
+    /* Сбросить всё, что связано с проигрыванием (при закрытии плеера). */
+    resetPlayback() {
+      this._loadToken++;
+      this.state.playing = false;
+      try { NP.audio.stop(); } catch (e) {}
+      this.state.queue = [];
+      this.state.index = 0;
+      this.state.context = null;
+      this._preShuffle = null;
+      this.emit('state');
+      this.emit('queue');
+      this.emit('track', null);
+      this.updateMediaState();
+      this.persist();
     },
 
     bindAudio() {
@@ -181,6 +200,11 @@
 
     async activate(track, autoplay = true) {
       if (!track) return false;
+      if (this.gated()) {
+        this.state.playing = false;
+        this.emit('state');
+        return false;
+      }
       const token = ++this._loadToken;
       this.state.playing = !!autoplay;
       this.emit('track', track);
@@ -268,6 +292,7 @@
     },
 
     playContext(tracks, startIndex = 0, context = null) {
+      if (this.gated()) { this.state.playing = false; this.emit('state'); return; }
       const list = (tracks || []).filter(Boolean);
       if (!list.length) return;
       let index = U.clamp(startIndex, 0, list.length - 1);
@@ -295,10 +320,12 @@
     },
 
     async toggle() {
+      if (this.gated()) { this.state.playing = false; this.emit('state'); return; }
       const cur = this.current();
       if (!cur) {
-        const list = NP.getTracks((NP.CURATED_PLAYLISTS.find((p) => p.id === 'for-you') || {}).trackIds || []);
-        if (list.length) this.playContext(list, 0, { type: 'playlist', id: 'for-you', name: 'Для вас' });
+        /* Очереди нет — берём все доступные треки (подключённые сервисы и локальные файлы). */
+        const list = NP.allTracks();
+        if (list.length) this.playContext(list, 0, { type: 'library', id: 'all', name: 'Библиотека' });
         return;
       }
       if (!NP.providers.canPlay(cur) && !NP.audio.activeDeck().track) { this.activate(cur, true); return; }
@@ -321,6 +348,7 @@
     },
 
     async next(manual = true) {
+      if (this.gated()) { this.state.playing = false; this.emit('state'); return; }
       const i = this.nextIndex(manual);
       if (i < 0) { this.stopEnd(); return; }
       if (i === this.state.index && this.state.repeat === 'one' && !manual) { NP.audio.seek(0); NP.audio.play(); return; }
@@ -331,6 +359,7 @@
     },
 
     async prev() {
+      if (this.gated()) { this.state.playing = false; this.emit('state'); return; }
       if (NP.audio.getTime() > 4) { NP.audio.seek(0); return; }
       const len = this.state.queue.length;
       if (!len) return;
@@ -340,7 +369,10 @@
       this.persist();
     },
 
-    seek(t) { NP.audio.seek(t); this.emit('time', { time: NP.audio.getTime(), duration: NP.audio.getDuration() }); },
+    seek(t) {
+      if (this.gated()) return;
+      NP.audio.seek(t); this.emit('time', { time: NP.audio.getTime(), duration: NP.audio.getDuration() });
+    },
 
     stopEnd() {
       this.state.playing = false;
@@ -350,6 +382,7 @@
     },
 
     onEnded() {
+      if (this.gated()) { this.state.playing = false; this.emit('state'); return; }
       if (this.state.sleep && this.state.sleep.mode === 'end') { this.endSleep(); return; }
       if (this.state.repeat === 'one') { NP.audio.seek(0); NP.audio.play(); return; }
       const i = this.nextIndex(false);
@@ -361,6 +394,7 @@
     },
 
     maybeCrossfade(d) {
+      if (this.gated()) return;
       if (!this.state.crossfade || this.state.crossfade < 1) return;
       if (this._fading || this.state.repeat === 'one') return;
       if (!d || !d.duration) return;
@@ -576,7 +610,7 @@
       NP.bus.emit('library:changed');
       if (added.length) {
         NP.toast('Добавлено: ' + added.length, { type: 'success', sub: 'Локальные файлы в библиотеке' });
-        this.playContext(added, 0, { type: 'local', id: 'local', name: 'Локальные файлы' });
+        if (!this.gated()) this.playContext(added, 0, { type: 'local', id: 'local', name: 'Локальные файлы' });
       }
       return added;
     },
@@ -706,7 +740,8 @@
       safe('seekto', (d) => this.seek(d.seekTime || 0));
     },
     updateMediaSession(track) {
-      if (!('mediaSession' in navigator) || !window.MediaMetadata || !track) return;
+      if (!('mediaSession' in navigator) || !window.MediaMetadata) return;
+      if (!track) { try { navigator.mediaSession.metadata = null; } catch (e) {} return; }
       try {
         navigator.mediaSession.metadata = new MediaMetadata({
           title: track.title, artist: track.artist, album: track.album || 'Novera',

@@ -1223,3 +1223,167 @@ html[data-theme="minimal"] .pb-play, html[data-theme="minimal"] .np-play, html[d
   .pb-cover-btn { width: 42px; height: 42px; }
   .hero-visual { min-height: 260px; }
 }
+
+/* ==========================================================================
+   Frameless shell, download button, gate, services, release notes
+   ========================================================================== */
+:root { --titlebar-h: 38px; }
+
+/* ------------------------------------------------------- window titlebar (exe) */
+.titlebar { display: none; }
+html.shell-local .titlebar {
+  display: flex; align-items: center; gap: 10px;
+  position: absolute; top: 0; left: 0; right: 0; height: var(--titlebar-h); z-index: 100;
+  padding: 0 0 0 14px; background: var(--bg); border-bottom: 1px solid var(--border);
+  user-select: none; -webkit-user-select: none;
+}
+.titlebar-brand { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 600; color: var(--text-2); pointer-events: none; }
+.titlebar-brand img { width: 16px; height: 16px; }
+.titlebar-brand em { font-style: normal; font-weight: 500; font-size: 11px; color: var(--text-3); padding: 1px 6px; border-radius: 5px; background: var(--surface); border: 1px solid var(--border); }
+.titlebar-space { flex: 1; align-self: stretch; }
+.titlebar-btns { display: flex; align-self: stretch; }
+.win-btn { width: 46px; height: 100%; display: grid; place-items: center; background: none; border: 0; border-radius: 0; color: var(--text-2); cursor: default; transition: background .14s, color .14s; }
+.win-btn svg { width: 15px; height: 15px; }
+.win-btn:hover { background: var(--surface-2); color: var(--text); }
+.win-btn.win-close:hover { background: #c94040; color: #fff; }
+html.shell-local .app-shell { top: var(--titlebar-h); }
+html.shell-local .nowplaying { top: var(--titlebar-h); }
+html.shell-local .titlebar { z-index: 200; }
+html.shell-local .gate { top: var(--titlebar-h); }
+html.shell-local .dl-btn { display: none; }
+html.win-maximized .win-btn[data-action="win-maximize"] svg { transform: scale(.8); }
+html.win-dragging, html.win-dragging * { cursor: default !important; user-select: none !important; }
+
+/* ------------------------------------------------------- download button */
+.dl-btn {
+  display: inline-flex; align-items: center; gap: 8px; height: 34px; margin-right: 8px; padding: 0 9px 0 11px;
+  border-radius: 8px; background: var(--accent); color: var(--on-accent);
+  font-size: 12.5px; font-weight: 600; white-space: nowrap; text-decoration: none;
+  transition: filter .16s ease;
+}
+.dl-btn:hover { filter: brightness(1.07); }
+.dl-btn-ico { display: inline-flex; }
+.dl-btn-ico svg { width: 15px; height: 15px; display: block; }
+.dl-btn-ver { padding: 1px 6px; border-radius: 5px; background: color-mix(in srgb, var(--on-accent) 14%, transparent); font-size: 10.5px; font-weight: 600; }
+
+/* ------------------------------------------------------- sidebar «Что нового» */
+.side-whatsnew { display: flex; align-items: center; gap: 10px; padding: 8px; margin-bottom: 2px; border-radius: 9px; border: 1px solid transparent; color: var(--text-2); text-decoration: none; transition: background .16s, border-color .16s; }
+.side-whatsnew:hover { background: var(--surface); border-color: var(--border); color: var(--text); text-decoration: none; }
+.side-whatsnew .side-cta-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+
+/* ------------------------------------------------------- gate (no service connected) */
+.gate {
+  position: absolute; inset: 0; z-index: 120; display: flex; align-items: center; justify-content: center;
+  padding: 32px 24px; overflow-y: auto;
+  background:
+    radial-gradient(700px 380px at 50% 0%, color-mix(in srgb, var(--accent) 9%, transparent), transparent 70%),
+    var(--bg);
+}
+.gate[hidden] { display: none; }
+.gate-inner { width: 100%; max-width: 720px; margin: auto; }
+.gate-brand { display: flex; align-items: center; justify-content: center; gap: 10px; font-size: 17px; font-weight: 700; letter-spacing: -.02em; }
+.gate-brand img { width: 28px; height: 28px; }
+.gate-head { margin-top: 22px; text-align: center; }
+.gate-head .eyebrow { justify-content: center; }
+.gate-title { margin-top: 12px; font-size: clamp(26px, 3.4vw, 38px); font-weight: 700; letter-spacing: -.035em; line-height: 1.12; }
+.gate-sub { margin: 12px auto 0; max-width: 52ch; font-size: 14px; line-height: 1.55; color: var(--text-2); }
+.gate-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 28px; }
+.gate-card {
+  display: flex; align-items: center; gap: 13px; width: 100%; padding: 13px 14px; text-align: left;
+  border-radius: 12px; background: var(--surface); border: 1px solid var(--border); color: var(--text);
+  transition: border-color .16s ease, background .16s ease, transform .16s ease;
+}
+.gate-card:hover { background: var(--surface-2); border-color: var(--border-strong); transform: translateY(-1px); }
+.gate-card.on { border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
+.gate-card-logo { flex: 0 0 auto; width: 42px; height: 42px; display: grid; place-items: center; border-radius: 10px; background: var(--pbg, var(--surface-2)); color: var(--pc, var(--text)); border: 1px solid color-mix(in srgb, var(--pc, var(--border)) 22%, var(--border)); font-size: 13px; font-weight: 700; letter-spacing: -.01em; }
+.gate-card-main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.gate-card-main b { font-size: 14px; font-weight: 600; line-height: 1.25; }
+.gate-card-main small { margin-top: 2px; font-size: 12px; color: var(--text-3); }
+.gate-card.on .gate-card-main small { color: var(--accent); }
+.gate-card-go { flex: 0 0 auto; display: inline-flex; color: var(--text-3); }
+.gate-card-go svg { width: 16px; height: 16px; }
+.gate-card:hover .gate-card-go { color: var(--text); }
+.gate-card.on .gate-card-go { color: var(--accent); }
+.gate-foot { display: flex; align-items: center; gap: 12px; margin-top: 22px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--text-3); font-size: 12px; line-height: 1.5; }
+.gate-count { flex: 0 0 auto; padding: 2px 8px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); font-weight: 500; color: var(--text-2); white-space: nowrap; }
+.gate-foot p { margin: 0; }
+.gate-setup .prov-card { border: 0; padding: 0; background: transparent; }
+.gate-setup-modal .modal-body { padding-top: 6px; }
+
+/* ------------------------------------------------------- home service tiles */
+.svc-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+.svc-tile { display: flex; align-items: center; gap: 11px; padding: 12px 13px; text-align: left; border-radius: 12px; background: var(--surface); border: 1px solid var(--border); color: var(--text); transition: border-color .16s ease, background .16s ease; }
+.svc-tile:hover { background: var(--surface-2); border-color: var(--border-strong); }
+.svc-tile-logo { flex: 0 0 auto; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 9px; background: var(--pbg, var(--surface-2)); color: var(--pc, var(--text)); border: 1px solid color-mix(in srgb, var(--pc, var(--border)) 22%, var(--border)); font-size: 12px; font-weight: 700; }
+.svc-tile-main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.svc-tile-main b { font-size: 13px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.svc-tile-main small { font-size: 11.5px; color: var(--text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.svc-tile-state { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; padding: 3px 8px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); font-size: 11px; font-weight: 500; white-space: nowrap; }
+.svc-tile-state svg { width: 12px; height: 12px; }
+.svc-tile-state.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); background: transparent; }
+.hero-svc { position: absolute; width: 38px; height: 38px; display: grid; place-items: center; border-radius: 10px; background: var(--pbg, var(--surface-2)); color: var(--pc, var(--text)); border: 1px solid color-mix(in srgb, var(--pc, var(--border)) 25%, var(--border)); font-size: 11px; font-weight: 700; box-shadow: 0 8px 20px -14px rgba(0, 0, 0, .6); }
+.hero-svc-yandex { top: 12%; left: 4%; }
+.hero-svc-vk { bottom: 14%; left: 0; }
+.hero-svc-spotify { top: 16%; right: 2%; }
+.hero-svc-soundcloud { bottom: 10%; right: 6%; }
+
+/* ------------------------------------------------------- services page */
+.prov-grid { gap: 12px; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); align-items: start; }
+.prov-card { gap: 11px; padding: 16px; border-radius: 12px; }
+.prov-head { gap: 6px 8px; align-items: flex-start; flex-wrap: wrap; }
+.prov-logo { width: 36px; height: 36px; min-width: 36px; font-size: 15px; border-radius: 9px; }
+.prov-title h2 { font-size: 16px; }
+.prov-tag { font-size: 11px; line-height: 1.35; }
+.prov-status { height: 22px; padding: 0 7px; gap: 4px; font-size: 10.5px; margin: 1px 0 0 auto; }
+.prov-status i { width: 5px; height: 5px; }
+.prov-desc { font-size: 12.5px; line-height: 1.55; }
+.prov-form { gap: 9px; padding: 12px; border-radius: 9px; }
+.prov-form-yandex { gap: 10px; }
+.prov-actions { flex-wrap: wrap; }
+.prov-flash { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)) !important; }
+.steps-modal-body { display: flex; flex-direction: column; gap: 14px; }
+.prov-steps-list { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; counter-reset: none; }
+.prov-steps-list li { display: flex; gap: 11px; align-items: flex-start; padding: 10px 12px; border-radius: 9px; background: var(--surface-2); border: 1px solid var(--border); }
+.prov-steps-list li > span { flex: 0 0 auto; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; background: var(--surface-3); color: var(--text-2); font-size: 11px; font-weight: 600; }
+.prov-steps-list li p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text); }
+.steps-modal-links { display: flex; flex-wrap: wrap; gap: 8px; justify-content: space-between; align-items: center; }
+
+/* ------------------------------------------------------- «Что нового» */
+.page-head-actions { display: flex; flex-wrap: wrap; gap: 8px; flex: 0 0 auto; }
+.release-list-wrap { display: flex; flex-direction: column; gap: 14px; }
+.release { padding: 20px 22px; border-radius: 14px; background: var(--surface); border: 1px solid var(--border); }
+.release.current { border-color: color-mix(in srgb, var(--accent) 34%, var(--border)); }
+.release-head { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; }
+.release-ver { display: inline-flex; align-items: center; gap: 7px; }
+.release-ver b { font-size: 18px; font-weight: 700; letter-spacing: -.02em; }
+.release-badge { padding: 2px 7px; border-radius: 6px; background: var(--accent); color: var(--on-accent); font-size: 10.5px; font-weight: 600; }
+.release-title { font-size: 14px; font-weight: 600; color: var(--text); }
+.release-date { margin-left: auto; font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.release-summary { margin-top: 8px; font-size: 13.5px; line-height: 1.55; color: var(--text-2); }
+.release-list { display: flex; flex-direction: column; gap: 8px; margin: 14px 0 0; padding: 0; list-style: none; }
+.release-list li { display: flex; gap: 10px; align-items: flex-start; font-size: 13.5px; line-height: 1.55; color: var(--text); }
+.release-ico { flex: 0 0 auto; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--border); color: var(--accent); }
+.release-ico svg { width: 14px; height: 14px; }
+
+/* small helpers */
+.artist-card { display: block; }
+.duo-main { min-width: 0; }
+.danger-hover:hover { color: #e69aa3 !important; }
+
+@media (max-width: 1240px) {
+  .dl-btn-text { display: none; }
+  .dl-btn { padding: 0 10px; }
+  .svc-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 760px) {
+  .gate-list { grid-template-columns: 1fr; }
+  .gate { padding: 24px 16px; align-items: flex-start; }
+  .gate-foot { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .hero-svc { display: none; }
+  .release-date { margin-left: 0; }
+  .page-head-actions { width: 100%; }
+}
+@media (max-width: 520px) {
+  .svc-tiles { grid-template-columns: 1fr; }
+  .dl-btn { display: none; }
+}

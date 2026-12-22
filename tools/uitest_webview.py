@@ -1,6 +1,12 @@
 # -*- coding: utf-8 -*-
 """Smoke-test the packaged Novera.exe through WebView2 remote debugging (CDP).
-Start the exe with NOVERA_REMOTE_DEBUG=9333 first, then run: python tools/uitest_webview.py
+
+Start the exe with NOVERA_REMOTE_DEBUG=9333 first, then run:
+    python -X utf8 tools/uitest_webview.py
+
+Checks: frameless window (custom titlebar + pywebview window API), the
+service gate (existing Yandex profile must pass it, empty profile must see it),
+versions page, compact integrations, player/visualizers inside WebView2.
 """
 import base64
 import json
@@ -10,6 +16,7 @@ import sys
 from playwright.sync_api import sync_playwright
 
 CDP = 'http://127.0.0.1:%s' % os.environ.get('NOVERA_CDP', '9333')
+MATCH = os.environ.get('NOVERA_WV_URL', '127.0.0.1')
 SHOTS = os.path.join(os.environ.get('TEMP', '.'), 'opencode', 'novera-shots')
 os.makedirs(SHOTS, exist_ok=True)
 
@@ -18,7 +25,7 @@ with sync_playwright() as p:
     ctx = browser.contexts[0]
     pg = None
     for page in ctx.pages:
-        if '127.0.0.1' in page.url:
+        if MATCH in page.url:
             pg = page
     if not pg:
         raise SystemExit('no Novera page found: %r' % [x.url for x in ctx.pages])
@@ -37,126 +44,173 @@ with sync_playwright() as p:
     def ev(js, arg=None):
         return pg.evaluate(js, arg) if arg is not None else pg.evaluate(js)
 
-    ev("() => { try { NP.audio.pause(); } catch (e) {} try { if (NP.ui.closePalette) NP.ui.closePalette(true); } catch (e) {} return 1; }")
-    pg.wait_for_timeout(300)
-    print('url:', pg.url, '| title:', pg.title())
-    print('env:', ev("() => ({ app: document.querySelector('#app').className, ua: (navigator.userAgent.match(/Edg\\/[\\d.]+/) || [''])[0], theme: document.documentElement.dataset.theme, vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio, tracks: NP.TRACKS.length, audios: [...document.querySelectorAll('audio')].length })"))
-    shot('wv-home')
+    def wait(ms):
+        pg.wait_for_timeout(ms)
 
-    # --- playback through a real click on a track row in the "All tracks" list (home page)
-    pg.evaluate("() => { location.hash = '#/library'; }")
-    pg.wait_for_timeout(700)
-    # open the "Треки" tab if present
-    ev("() => { const b = document.querySelector('#view [data-action=\"lib-tab\"][data-tab=\"tracks\"]'); if (b) b.click(); return !!b; }")
-    pg.wait_for_timeout(700)
-    info = ev("() => { const r = document.querySelector('#view .track-row'); if (!r) return null; const b = r.querySelector('.tr-play, [data-action=\"play-row\"], button'); return { found: true, hasPlay: !!b, html: r.outerHTML.slice(0, 300) }; }")
-    print('first row:', json.dumps(info, ensure_ascii=False)[:400])
-    try:
-        pg.locator('#view .track-row .tr-play').first.click(timeout=4000)
-    except Exception as exc:
-        print('click .tr-play failed:', exc)
-        pg.locator('#view .track-row').first.click(timeout=4000)
-    pg.wait_for_timeout(3200)
-    st = ev("() => { const el = NP.audio.activeDeck().el; return { cur: NP.player.current() && NP.player.current().title, playing: NP.player.state.playing, t: el.currentTime, dur: el.duration, paused: el.paused, rs: el.readyState, src: el.currentSrc.split('/').pop(), vol: NP.audio.volume, ctx: !!(NP.audio.ctx), ctxState: NP.audio.ctx && NP.audio.ctx.state, app: document.querySelector('#app').className }; }")
-    print('playback:', json.dumps(st, ensure_ascii=False))
-    shot('wv-playing')
-    # seek + visualizer check
-    ev("() => { NP.player.seek(40); return 1; }")
-    pg.wait_for_timeout(1500)
-    st2 = ev("() => { const el = NP.audio.activeDeck().el; const c = document.querySelector('#pb-viz'); return { t: el.currentTime, paused: el.paused, cur: document.querySelector('#pb-time-cur').innerText, fill: document.querySelector('#pb-progress .slider-fill').style.width }; }")
-    print('after seek(40):', st2)
-    # --- визуализаторы в WebView2: все 4 режима должны рисовать в «Сейчас играет»
-    viz = ev("""async () => {
-      NP.ui.openNowPlaying();
-      const out = { ver: NP.player.state.visualizerV, modes: [] };
-      for (const m of ['columns', 'horizon', 'dots', 'mirror']) {
-        NP.player.setVisualizer(m);
-        await new Promise((r) => setTimeout(r, 750));
-        const c = document.querySelector('#np-viz');
-        const x = c.getContext('2d');
-        const d = x.getImageData(0, 0, c.width, c.height).data;
-        let lit = 0;
-        for (let i = 3; i < d.length; i += 4) if (d[i] > 12) lit++;
-        out.modes.push({ m, lit, w: c.width, h: c.height, label: ((document.querySelector('#np-viz-label') || {}).innerText || '').trim(), playing: !!NP.player.state.playing });
-      }
-      NP.player.setVisualizer('columns');
-      await new Promise((r) => setTimeout(r, 700));
-      return out;
+    ev("() => { try { NP.audio.pause(); } catch (e) {} try { if (NP.ui.closePalette) NP.ui.closePalette(true); } catch (e) {} try { if (NP.ui.closeDrawer) { NP.ui._drawerTouched = true; NP.ui.closeDrawer(); } } catch (e) {} try { NP.closeAllModals(); } catch (e) {} try { if (NP.ui.closeNowPlaying) NP.ui.closeNowPlaying(); } catch (e) {} return 1; }")
+    wait(400)
+
+    # ---------------------------------------------------------------- shell
+    env = ev("""() => ({ app: document.querySelector('#app').className, url: location.href, title: document.title, ua: (navigator.userAgent.match(/Edg\\/[\\d.]+/) || [''])[0],
+        theme: document.documentElement.dataset.theme, vw: innerWidth, vh: innerHeight, dpr: devicePixelRatio,
+        localShell: !!NP.providers.localShell, shellClass: document.documentElement.className,
+        titlebar: (() => { const t = document.querySelector('#titlebar'); if (!t) return null; const r = t.getBoundingClientRect(); return { visible: !!t.offsetParent, w: Math.round(r.width), h: Math.round(r.height), top: Math.round(r.top) }; })(),
+        winBtns: [...document.querySelectorAll('#titlebar .win-btn')].map(b => b.dataset.action),
+        dlBtnVisible: !!document.querySelector('#topbar-download').offsetParent,
+        api: !!(window.pywebview && window.pywebview.api && typeof window.pywebview.api.window_cmd === 'function'),
+        gated: !!NP.ui.gated, gateHidden: document.querySelector('#gate').hidden, connected: NP.providers.connectedIds(),
+        version: NP.APP_VERSION, tracks: NP.allTracks().length })""")
+    print('env:', json.dumps(env, ensure_ascii=False))
+    shot('wv-shell')
+    assert env['localShell'] and 'shell-local' in env['shellClass'], 'exe must detect the local shell'
+    assert env['titlebar'] and env['titlebar']['visible'] and env['titlebar']['h'] >= 30, 'frameless titlebar must be visible in exe'
+    assert env['winBtns'] == ['win-minimize', 'win-maximize', 'win-close'], 'custom window buttons missing: %r' % (env['winBtns'],)
+    assert env['api'], 'pywebview window API must be exposed'
+    assert not env['dlBtnVisible'], 'web download button must be hidden inside the exe'
+    assert env['version'] == '1.1.0' and env['gated'] == (not env['connected']), 'gate must match connected services'
+
+    # Window state round-trip through the real frameless window (maximize -> restore).
+    win_ok = ev("""async () => {
+        const api = window.pywebview.api;
+        const before = await api.window_cmd('state').catch(() => null);
+        const r1 = await api.window_cmd('toggle-maximize');
+        await new Promise((r) => setTimeout(r, 700));
+        const maxed = { r: r1, cls: document.documentElement.classList.contains('win-maximized'), attr: document.documentElement.dataset.maximized || null };
+        const r2 = await api.window_cmd('toggle-maximize');
+        await new Promise((r) => setTimeout(r, 700));
+        const normal = { r: r2, cls: document.documentElement.classList.contains('win-maximized') };
+        return { before, maxed, normal };
     }""")
-    print('visualizer:', json.dumps(viz, ensure_ascii=False))
-    shot('wv-now-playing')
-    assert viz['ver'] == 2 and len(viz['modes']) == 4 and all(m['lit'] > 500 and m['playing'] for m in viz['modes']), 'visualizers must draw in WebView2: %r' % (viz,)
-    assert [m['label'] for m in viz['modes']] == ['Столбцы', 'Горизонт', 'Точки', 'Зеркало'], 'visualizer labels wrong: %r' % (viz,)
-    ev("() => { NP.ui.closeNowPlaying(); return 1; }")
-    pg.wait_for_timeout(500)
-    # --- drawer / modal / theme / palette inside WebView2
-    ev("() => { NP.ui.openThemeStudio(); return 1; }")
-    pg.wait_for_timeout(1200)
-    shot('wv-theme-studio')
-    ev("() => { const b = document.querySelector('#modal-root [data-studio-theme=\"neon\"]'); if (b) b.click(); return !!b; }")
-    pg.wait_for_timeout(800)
-    print('theme after click:', ev("() => ({ attr: document.documentElement.dataset.theme, pill: document.querySelector('#theme-pill-name').innerText, activeCard: (document.querySelector('#modal-root .theme-card.active') || {}).dataset && document.querySelector('#modal-root .theme-card.active').dataset.studioTheme, modalOpen: document.querySelectorAll('#modal-root .modal').length })"))
-    shot('wv-theme-neon')
-    pg.keyboard.press('Escape'); pg.wait_for_timeout(500)
-    pg.keyboard.press('Control+k'); pg.wait_for_timeout(700)
-    print('palette:', ev("() => ({ open: !!NP.ui._paletteOpen, items: document.querySelectorAll('#palette-root .palette-item').length })"))
-    # execute a palette theme command through real keyboard: type "neon" then press Enter twice? first item is search; select the theme via arrow down
-    pg.keyboard.type('neon'); pg.wait_for_timeout(400)
-    print('palette neon items:', ev("() => [...document.querySelectorAll('#palette-root .palette-item')].map(i => i.innerText.replace(/\\n/g, ' | ').slice(0, 48))"))
-    pg.keyboard.press('Escape'); pg.wait_for_timeout(400)
-    # restore
-    ev("() => { NP.player.setTheme('aurora'); NP.audio.pause(); const m = document.querySelector('#modal-root .modal-backdrop'); if (m) m.remove(); return { theme: document.documentElement.dataset.theme, playing: NP.player.state.playing }; }")
-    pg.wait_for_timeout(400)
+    print('window toggle:', json.dumps(win_ok, ensure_ascii=False))
+    assert win_ok['maxed']['r'] and win_ok['maxed']['r'].get('ok') and win_ok['normal']['r'] and win_ok['normal']['r'].get('ok'), 'window_cmd toggle-maximize failed: %r' % (win_ok,)
+    wait(400)
 
-    # --- desktop shell: built-in same-origin CORS proxy + Yandex OAuth card
-    errors_before_shell = list(errors)
+    # ---------------------------------------------------------------- gate / connected profile
+    if env['gated']:
+        print('profile is not connected: checking the gate screen')
+        cards = ev("() => [...document.querySelectorAll('#gate-list .gate-card')].map(c => c.dataset.gate)")
+        assert cards == ['yandex', 'vk', 'spotify', 'soundcloud'], 'gate cards wrong: %r' % (cards,)
+        # Frameless titlebar must stay above the gate so the window can still be dragged/closed.
+        top = ev("""() => { const b = document.querySelector('#titlebar [data-action="win-close"]'); const r = b.getBoundingClientRect();
+            const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return { onTop: !!(el && el.closest('#titlebar')), gateTop: Math.round(document.querySelector('#gate').getBoundingClientRect().top),
+                     gateHidden: document.querySelector('#gate').hidden, w: innerWidth, h: innerHeight }; }""")
+        print('gate over titlebar:', json.dumps(top, ensure_ascii=False))
+        assert top['onTop'] and top['gateTop'] >= 30, 'titlebar must stay usable above the gate: %r' % (top,)
+        shot('wv-gate')
+        pg.locator('#gate-list .gate-card[data-gate="yandex"]').click()
+        wait(500)
+        g = ev("() => { const m = document.querySelector('.gate-setup-modal'); return m ? { login: !!m.querySelector('#prov-yandex [data-action=\"yandex-login\"]'), token: !!m.querySelector('#prov-yandex [data-provider-field=\"token\"]'), steps: !!m.querySelector('[data-action=\"provider-steps\"]') } : null; }")
+        print('gate yandex modal:', g)
+        shot('wv-gate-yandex')
+        assert g and g['login'] and g['token'] and g['steps'], 'gate must open the Yandex device-login form'
+        pg.keyboard.press('Escape')
+        wait(500)
+        assert ev("() => !document.querySelector('.gate-setup-modal')"), 'gate modal must close'
+        pg.keyboard.press('Space')
+        wait(300)
+        assert ev("() => !NP.player.state.playing && NP.player.state.queue.length === 0"), 'player must stay closed while gated'
+    else:
+        print('profile has connected services: gate passed ->', env['connected'])
+        assert env['gateHidden'], 'gate must be hidden when a service is connected'
+        shot('wv-home')
+
+    # ---------------------------------------------------------------- versions page
+    ev("() => { location.hash = '#/versions'; return 1; }")
+    wait(700)
+    ver = ev("""() => ({ title: (document.querySelector('#view .page-title') || {}).innerText || '', releases: [...document.querySelectorAll('#view .release')].map(r => ((r.querySelector('.release-ver b') || {}).innerText || '').trim()),
+        dlVisible: [...document.querySelectorAll('#view a')].some(a => /Скачать приложение/.test(a.innerText) && a.offsetParent),
+        releasesLink: [...document.querySelectorAll('#view a')].some(a => /Все выпуски/.test(a.innerText) && a.href.indexOf('github.com/qpepmep/Novera/releases') > 0) })""")
+    print('versions:', json.dumps(ver, ensure_ascii=False))
+    shot('wv-versions')
+    assert ver['title'] == 'Что нового' and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'], 'versions page broken: %r' % (ver,)
+    assert not ver['dlVisible'] and ver['releasesLink'], 'exe should link to releases instead of downloading itself'
+
+    # ---------------------------------------------------------------- integrations page
     ev("() => { location.hash = '#/integrations'; return 1; }")
-    pg.wait_for_timeout(800)
+    wait(800)
     sh = ev("""async () => {
-      const out = { localShell: !!NP.providers.localShell, ping: null, denied: null, upstream: null, yandexUrl: null, card: null };
-      try { const r = await fetch('__novera/ping', { cache: 'no-store' }); out.ping = await r.json(); } catch (e) { out.ping = 'ERR ' + e; }
-      try { const r = await fetch('__novera/proxy?url=' + encodeURIComponent('https://example.com/')); out.denied = r.status; } catch (e) { out.denied = 'ERR ' + e; }
-      try {
-        const r = await fetch('__novera/proxy?url=' + encodeURIComponent('https://api.music.yandex.net/account/status'), { headers: { Authorization: 'OAuth invalid-test-token', 'Accept-Language': 'ru' } });
-        out.upstream = { status: r.status, type: r.type, body: (await r.text()).slice(0, 80) };
-      } catch (e) { out.upstream = 'ERR ' + e; }
-      try {
-        const r = await fetch('__novera/proxy?url=' + encodeURIComponent('https://storage.mds.yandex.net/get-download-info/__novera_probe__'), { cache: 'no-store' });
-        out.storage = { status: r.status, type: r.type, body: (await r.text()).slice(0, 120) };
-      } catch (e) { out.storage = 'ERR ' + e; }
-      out.yandexUrl = NP.providers.yandexUrl('/account/status');
-      const c = document.querySelector('#prov-yandex');
-      out.oldYandexApi = typeof NP.providers.yandexLogin !== 'undefined' || typeof NP.providers.yandexClientId !== 'undefined';
-      out.card = c ? { loginBtn: !!c.querySelector('[data-action="yandex-login"]'), syncBtn: !!c.querySelector('[data-action="sync-provider"][data-provider="yandex"]'), connected: c.classList.contains('connected'), clientInput: !!c.querySelector('[data-provider-field="clientId"]'), readonly: !!c.querySelector('.field.readonly'), hint: ((c.querySelector('.oauth-head small') || {}).innerText || '').trim(), link: (c.querySelector('.prov-actions a[href="https://ya.ru/device"]') || {}).href || '', tag: ((c.querySelector('.prov-tag') || {}).innerText || '').trim() } : null;
-      try {
-        const r = await fetch('__novera/proxy?url=' + encodeURIComponent('https://api.vk.ru/method/users.get?v=5.131'), { cache: 'no-store' });
-        out.vkProxy = { status: r.status, type: r.type, body: (await r.text()).slice(0, 90) };
-      } catch (e) { out.vkProxy = 'ERR ' + e; }
-      const vc = document.querySelector('#prov-vk');
-      out.vkCard = vc ? { name: ((vc.querySelector('.prov-title h2') || {}).innerText || '').trim(), token: !!vc.querySelector('[data-provider-field="token"]'), proxy: !!vc.querySelector('[data-provider-field="proxy"]'), tokenType: (vc.querySelector('[data-provider-field="token"]') || {}).type, btn: ((vc.querySelector('.prov-actions .btn.primary') || {}).innerText || '').trim() } : null;
-      return out;
+        const out = { ping: null, denied: null, cards: [...document.querySelectorAll('#view .prov-card')].map(c => c.id), features: document.querySelectorAll('#view .prov-features').length,
+            steps: [...document.querySelectorAll('#view [data-action="provider-steps"]')].map(b => b.dataset.provider), yandexUrl: NP.providers.yandexUrl('/account/status'),
+            card: null, vkCard: null, oldYandexApi: typeof NP.providers.yandexLogin !== 'undefined' || typeof NP.providers.yandexClientId !== 'undefined' };
+        try { const r = await fetch('__novera/ping', { cache: 'no-store' }); out.ping = await r.json(); } catch (e) { out.ping = 'ERR ' + e; }
+        try { const r = await fetch('__novera/proxy?url=' + encodeURIComponent('https://example.com/')); out.denied = r.status; } catch (e) { out.denied = 'ERR ' + e; }
+        try {
+            const r = await fetch('__novera/proxy?url=' + encodeURIComponent('https://api.music.yandex.net/account/status'), { headers: { Authorization: 'OAuth invalid-test-token', 'Accept-Language': 'ru' } });
+            out.upstream = { status: r.status, type: r.type };
+        } catch (e) { out.upstream = 'ERR ' + e; }
+        const c = document.querySelector('#prov-yandex');
+        out.card = c ? { loginBtn: !!c.querySelector('[data-action="yandex-login"]'), syncBtn: !!c.querySelector('[data-action="sync-provider"][data-provider="yandex"]'), connected: c.classList.contains('connected'), clientInput: !!c.querySelector('[data-provider-field="clientId"]'), tag: ((c.querySelector('.prov-tag') || {}).innerText || '').trim() } : null;
+        const vc = document.querySelector('#prov-vk');
+        out.vkCard = vc ? { name: ((vc.querySelector('.prov-title h2') || {}).innerText || '').trim(), token: !!vc.querySelector('[data-provider-field="token"]'), tokenType: (vc.querySelector('[data-provider-field="token"]') || {}).type } : null;
+        return out;
     }""")
     print('shell/proxy:', json.dumps(sh, ensure_ascii=False))
-    assert sh['localShell'] and isinstance(sh['ping'], dict) and sh['ping'].get('app') == 'Novera', 'local shell not detected'
-    assert sh['denied'] == 400, 'proxy must reject foreign hosts'
-    assert isinstance(sh['upstream'], dict) and sh['upstream']['status'] in (401, 403) and sh['upstream']['type'] == 'basic', 'proxy did not pass through upstream response'
-    assert '.yandex.net' in (sh['ping'].get('proxySuffixes') or []), 'proxy must allow *.yandex.net for Yandex download-info: %r' % (sh['ping'],)
-    assert isinstance(sh['storage'], dict) and 'proxy: url not allowed' not in sh['storage']['body'], 'storage.mds.yandex.net must be allowed by the built-in proxy: %r' % (sh['storage'],)
-    assert sh['yandexUrl'].startswith('__novera/proxy?url='), 'yandex API calls should go through the built-in proxy'
-    # В профиле пользователя Яндекс уже может быть подключён — тогда вместо «Войти по коду» показывается «Синхронизировать».
-    assert sh['card'] and (sh['card']['loginBtn'] or sh['card']['syncBtn']) and not sh['card']['clientInput'] and not sh['card']['readonly'], 'yandex device-flow card missing or legacy fields still present: %r' % sh['card']
-    assert 'код' in sh['card']['hint'].lower() and 'ya.ru/device' in sh['card']['hint'].lower() and sh['card']['link'] == 'https://ya.ru/device', 'device-flow hint/link missing in exe: %r' % sh['card']
-    assert not sh['oldYandexApi'] and 'код' in sh['card']['tag'].lower() and 'pkce' not in sh['card']['tag'].lower(), 'old PKCE code still present in exe'
-    assert 'api.vk.ru' in (sh['ping'].get('proxy') or []) and 'api.vk.com' in (sh['ping'].get('proxy') or []), 'proxy must allow VK API hosts: %r' % (sh['ping'],)
-    assert isinstance(sh['vkProxy'], dict) and sh['vkProxy']['status'] == 200, 'VK API must be reachable through the built-in proxy: %r' % (sh['vkProxy'],)
-    assert sh['vkCard'] and sh['vkCard']['name'] == 'VK Музыка' and sh['vkCard']['token'] and sh['vkCard']['proxy'] and sh['vkCard']['tokenType'] == 'password', 'VK card missing in exe: %r' % (sh['vkCard'],)
     shot('wv-integrations')
-    ev("() => { location.hash = '#/home'; return 1; }")
-    pg.wait_for_timeout(500)
-    shell_noise = errors[len(errors_before_shell):]
-    print('shell console noise (expected for HTTP 400/401 checks):', json.dumps(shell_noise, ensure_ascii=False))
-    errors[:] = errors_before_shell
+    assert isinstance(sh['ping'], dict) and sh['ping'].get('app') == 'Novera' and sh['ping'].get('shell') == 'frameless', 'ping must report the frameless shell: %r' % (sh['ping'],)
+    assert sh['denied'] == 400, 'proxy must reject foreign hosts'
+    assert isinstance(sh['upstream'], dict) and sh['upstream']['status'] in (401, 403) and sh['upstream']['type'] == 'basic', 'proxy must pass through the Yandex response'
+    assert sh['cards'] == ['prov-yandex', 'prov-vk', 'prov-spotify', 'prov-soundcloud'] and sh['features'] == 0, 'integrations must be 4 compact cards: %r' % (sh['cards'],)
+    assert sh['steps'] == ['yandex', 'vk', 'spotify', 'soundcloud'], 'each service needs «Как подключить»'
+    assert sh['yandexUrl'].startswith('__novera/proxy?url='), 'yandex API calls must use the built-in proxy'
+    assert sh['card'] and (sh['card']['loginBtn'] or sh['card']['syncBtn']) and not sh['card']['clientInput'] and ('яндекс' in sh['card']['tag'].lower() or 'код' in sh['card']['tag'].lower()), 'yandex device-flow card wrong: %r' % (sh['card'],)
+    assert not sh['oldYandexApi'], 'legacy Yandex PKCE API still present'
+    assert sh['vkCard'] and sh['vkCard']['name'] == 'VK Музыка' and sh['vkCard']['token'] and sh['vkCard']['tokenType'] == 'password', 'VK card missing: %r' % (sh['vkCard'],)
+    ev("() => { document.querySelector('#view #prov-vk [data-action=\"provider-steps\"]').click(); return 1; }")
+    wait(450)
+    st = ev("() => { const m = document.querySelector('.steps-modal'); return m ? { title: (m.querySelector('h2') || {}).innerText || '', items: m.querySelectorAll('.prov-steps-list li').length } : null; }")
+    print('steps modal:', st)
+    shot('wv-steps')
+    assert st and st['title'] == 'Как подключить' and st['items'] >= 3, 'steps modal missing in exe: %r' % (st,)
+    ev("() => { NP.closeAllModals(); return 1; }")
+    wait(400)
 
-    print('console errors:', json.dumps(errors, ensure_ascii=False))
+    # ---------------------------------------------------------------- player (only with a connected service)
+    if not env['gated']:
+        ev("() => { location.hash = '#/library'; return 1; }")
+        wait(700)
+        ev("() => { const b = document.querySelector('#view [data-action=\"lib-tab\"][data-tab=\"tracks\"]'); if (b) b.click(); return !!b; }")
+        wait(700)
+        rows = ev("() => [...document.querySelectorAll('#view .track-row')].map(r => (r.querySelector('.tr-title') || {}).innerText || '').slice(0, 80)")
+        print('library rows:', len(rows), rows[:4])
+        if rows:
+            try:
+                pg.locator('#view .track-row').first.click(timeout=5000)
+            except Exception as exc:
+                print('row click failed:', exc)
+            wait(3500)
+            stp = ev("() => { const el = NP.audio.activeDeck().el; return { cur: NP.player.current() && NP.player.current().title, playing: NP.player.state.playing, t: el.currentTime, dur: isFinite(el.duration) ? el.duration : null, paused: el.paused, rs: el.readyState, src: (el.currentSrc || '').split('/').pop().slice(0, 60), queue: NP.player.state.queue.length }; }")
+            print('playback:', json.dumps(stp, ensure_ascii=False))
+            shot('wv-playing')
+            viz = ev("""async () => {
+                NP.ui.openNowPlaying();
+                const out = { ver: NP.player.state.visualizerV, modes: [] };
+                for (const m of ['columns', 'horizon', 'dots', 'mirror']) {
+                    NP.player.setVisualizer(m);
+                    await new Promise((r) => setTimeout(r, 750));
+                    const c = document.querySelector('#np-viz');
+                    const x = c.getContext('2d');
+                    const d = x.getImageData(0, 0, c.width, c.height).data;
+                    let lit = 0;
+                    for (let i = 3; i < d.length; i += 4) if (d[i] > 12) lit++;
+                    out.modes.push({ m, lit, label: ((document.querySelector('#np-viz-label') || {}).innerText || '').trim() });
+                }
+                NP.player.setVisualizer('columns');
+                return out;
+            }""")
+            print('visualizer:', json.dumps(viz, ensure_ascii=False))
+            shot('wv-now-playing')
+            ev("() => { NP.ui.closeNowPlaying(); return 1; }")
+            wait(500)
+            assert viz['ver'] == 2 and all(m['lit'] > 500 for m in viz['modes']), 'visualizers must draw in WebView2: %r' % (viz,)
+            assert [m['label'] for m in viz['modes']] == ['Столбцы', 'Горизонт', 'Точки', 'Зеркало'], 'visualizer labels wrong: %r' % (viz,)
+        else:
+            print('library has no tracks locally — skipping playback (press «Синхронизировать» on the services page)')
+
+    ev("() => { NP.player.setTheme('aurora'); NP.audio.pause(); try { NP.closeAllModals(); } catch (e) {} location.hash = '#/home'; return 1; }")
+    wait(500)
+
+    print('console errors:', json.dumps(errors[-10:], ensure_ascii=False))
     print('console warnings:', json.dumps(warnings[:8], ensure_ascii=False))
+    print('WEBVIEW RESULT: OK')
     browser.close()

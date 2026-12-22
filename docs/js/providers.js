@@ -1,4 +1,4 @@
-/* Novera integrations: Spotify (PKCE), Yandex Music, SoundCloud, local demo */
+/* Novera integrations: Spotify (PKCE), Yandex Music, SoundCloud, VK Music */
 (function () {
   'use strict';
   const NP = (window.NP = window.NP || {});
@@ -101,7 +101,11 @@
       return location.origin + path;
     },
     init() {
-      ['demo', 'spotify', 'yandex', 'soundcloud', 'vk'].forEach((id) => {
+      const IDs = ['spotify', 'yandex', 'soundcloud', 'vk'];
+      S.del('provider.demo');
+      S.del('provider.demo.imported');
+      S.del('provider.demo.synced');
+      IDs.forEach((id) => {
         this.cfg[id] = S.get('provider.' + id, null) || {};
       });
       /* Миграция: раньше вход шёл по PKCE через своё приложение oauth.yandex.ru. Такой токен
@@ -117,14 +121,14 @@
         S.del('provider.yandex.synced');
         S.del('yandex.pkce');
       }
-      ['demo', 'spotify', 'yandex', 'soundcloud', 'vk'].forEach((id) => {
+      IDs.forEach((id) => {
         const cfg = this.cfg[id] || {};
         const imported = S.get('provider.' + id + '.imported', null);
-        const connected = id === 'demo' || !!(cfg.token || cfg.accessToken || (id === 'soundcloud' && cfg.clientId));
+        const connected = !!(cfg.token || cfg.accessToken || (id === 'soundcloud' && cfg.clientId));
         this.state[id] = { connected, live: false, user: (imported && imported.user) || null, error: null, imported, lastSync: S.get('provider.' + id + '.synced', 0) };
       });
       NP.liveTracks = [];
-      ['spotify', 'yandex', 'soundcloud', 'vk'].forEach((id) => {
+      IDs.forEach((id) => {
         const st = this.state[id];
         if (st.imported && st.imported.tracks) NP.liveTracks.push(...st.imported.tracks);
       });
@@ -146,17 +150,37 @@
         fetch('__novera/ping', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((d) => {
           if (d && d.app === 'Novera') {
             this.localShell = true;
+            this.shellInfo = d;
             S.set('shell.local', true);
             if (NP.bus) NP.bus.emit('providers');
           }
         }).catch(() => {});
       } catch (e) {}
     },
+    /* Отправить окно назад в оболочку приложения (только Novera.exe). */
+    titlebar(cmd) {
+      try {
+        if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.window_cmd === 'function') {
+          window.pywebview.api.window_cmd(cmd);
+          return true;
+        }
+      } catch (e) {}
+      return false;
+    },
+    /* Сервисы, через которые пользователь реально может слушать музыку. Демо-каталога нет. */
+    connectedIds() {
+      return ['spotify', 'yandex', 'soundcloud', 'vk'].filter((id) => {
+        const st = this.state[id];
+        if (st && st.connected) return true;
+        const cfg = this.cfg[id] || {};
+        return !!(cfg.token || cfg.accessToken || (id === 'soundcloud' && cfg.clientId));
+      });
+    },
+    hasConnected() { return this.connectedIds().length > 0; },
     meta(id) { return NP.PROVIDERS_META[id]; },
     status(id) {
       const st = this.state[id] || {};
       const meta = this.meta(id) || {};
-      if (id === 'demo') return { connected: true, live: true, label: 'Встроено', detail: '8 треков · офлайн' };
       if (st.error) return { connected: !!st.connected, live: false, label: 'Ошибка', detail: st.error, error: true };
       if (st.connected) return { connected: true, live: st.live, label: st.user ? (st.user.name || st.user.login) : 'Подключено', detail: st.live ? 'Синхронизировано' : 'Готово к синхронизации' };
       return { connected: false, live: false, label: 'Не подключено', detail: meta.tag || '' };
@@ -166,7 +190,7 @@
       S.set('provider.' + id, this.cfg[id]);
     },
     disconnect(id) {
-      if (id === 'demo') return;
+      if (!this.state[id]) return;
       const prev = this.cfg[id] || {};
       const keep = {};
       if (id === 'yandex' || id === 'vk') {
@@ -1035,7 +1059,9 @@
     },
     canPlay(track) {
       if (!track) return false;
-      if (track.provider === 'demo' || track.provider === 'local') return !!track.src;
+      /* Пока не подключён ни один сервис, плеер закрыт — локальные файлы тоже не играют. */
+      if (!this.hasConnected()) return false;
+      if (track.provider === 'local') return !!track.src;
       if (track.provider === 'spotify') return !!track.src;
       if (track.provider === 'yandex') return true;
       /* VK: ссылка на поток временная, поэтому даже без сохранённого src пробуем обновить её через audio.getById. */
@@ -1047,10 +1073,7 @@
     /* -------------------------------------------------------------- search */
     async search(q, ids) {
       const query = q.trim().toLowerCase();
-      const out = { demo: [], spotify: [], yandex: [], soundcloud: [], vk: [] };
-      if (NP.TRACKS) {
-        out.demo = NP.TRACKS.filter((t) => (t.title + ' ' + t.artist + ' ' + t.album + ' ' + t.genre).toLowerCase().includes(query));
-      }
+      const out = { spotify: [], yandex: [], soundcloud: [], vk: [] };
       const jobs = [];
       const want = ids || ['spotify', 'yandex', 'soundcloud', 'vk'];
       if (want.includes('spotify') && this.state.spotify.connected && this.cfg.spotify.accessToken) jobs.push(this.spotifySearch(q).then((r) => { out.spotify = r; }).catch((e) => { out.spotifyError = e.message; }));

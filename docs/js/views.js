@@ -5,13 +5,6 @@
   const ui = NP.ui;
   const U = NP.utils, $ = U.$, esc = U.esc, icon = NP.icon;
 
-  const SUGGESTIONS = ['Aurora', 'Neon', 'Sakura', 'Lo-Fi', 'Deep Space', 'Golden Hour', 'Rain', 'Static', 'Glass'];
-  const GENRE_COLORS = {
-    'Ambient': ['#0d9488', '#1e3a8a'], 'Synthwave': ['#db2777', '#4c1d95'], 'Lo-Fi': ['#0369a1', '#312e81'],
-    'Chillhop': ['#be185d', '#7c2d12'], 'Deep House': ['#4338ca', '#0e7490'], 'Indie': ['#b45309', '#9f1239'],
-    'Dream Pop': ['#0d9488', '#6d28d9'], 'IDM': ['#0891b2', '#86198f'],
-  };
-
   function providerName(id) { return (NP.PROVIDERS_META[id] || {}).name || id; }
 
   function allArtists() {
@@ -28,7 +21,6 @@
   function allPlaylists() {
     const out = [];
     (NP.player.state.userPlaylists || []).forEach((p) => out.push(p));
-    (NP.CURATED_PLAYLISTS || []).forEach((p) => out.push(p));
     ['spotify', 'yandex', 'soundcloud', 'vk'].forEach((id) => { (NP.providers.playlists(id) || []).forEach((p) => out.push(p)); });
     return out;
   }
@@ -60,7 +52,7 @@
     const c1 = (al.colors && al.colors[0]) || '#3ef0c2', c2 = (al.colors && al.colors[1]) || '#8b5cf6';
     return `<a class="card reveal" href="#/album/${encodeURIComponent(al.id)}">
       <div class="card-art">
-        <div class="mosaic single" style="--m-c1:${c1};--m-c2:${c2}"><img src="${esc(al.cover)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/covers/aurora.svg'"></div>
+        <div class="mosaic single" style="--m-c1:${c1};--m-c2:${c2}"><img src="${esc(NP.coverFor(al))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=2'"></div>
         <span class="card-tag">${esc(al.year || 'Альбом')}</span>
         <button class="card-play" data-action="play-album" data-id="${esc(al.id)}" aria-label="Слушать ${esc(al.title)}">${icon('play')}</button>
       </div>
@@ -71,98 +63,120 @@
   function artistCard(a) {
     return `<a class="card artist-card reveal" href="#/artist/${encodeURIComponent(a.name)}">
       <div class="card-art round">
-        <div class="mosaic single round"><img src="${esc(a.cover)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/covers/aurora.svg'"></div>
+        <div class="mosaic single round"><img src="${esc(a.cover)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=2'"></div>
         <button class="card-play" data-action="play-artist" data-name="${esc(a.name)}" aria-label="Слушать ${esc(a.name)}">${icon('play')}</button>
       </div>
       <div class="card-title">${esc(a.name)}</div>
-      <div class="card-sub">${ui.tracksWord(a.tracks.length)} · ${U.fmtCount(a.plays)} прослушиваний</div>
+      <div class="card-sub">${ui.tracksWord(a.tracks.length)}${a.plays ? ' · ' + U.fmtCount(a.plays) + ' прослушиваний' : ''}</div>
     </a>`;
   }
   function tileCard(t, listName) {
     return `<button class="tile reveal" data-action="play-from-list" data-list="${listName}" data-track-id="${esc(t.id)}" title="Играть ${esc(t.title)}">
-      <div class="tile-art"><img src="${esc(NP.coverFor(t))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/covers/aurora.svg'"><span class="tile-play">${icon('play')}</span></div>
+      <div class="tile-art"><img src="${esc(NP.coverFor(t))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=2'"><span class="tile-play">${icon('play')}</span></div>
       <div class="tile-title">${esc(t.title)}</div>
       <div class="tile-sub">${esc(t.artist)}</div>
     </button>`;
   }
-  function genreChips() {
-    return NP.GENRES.filter((g) => g !== 'Все').map((g) => `<a class="chip lg" href="#/genre/${encodeURIComponent(g)}">${esc(g)}</a>`).join('');
-  }
-  function genreTile(g) {
-    const c = GENRE_COLORS[g] || ['#0ea5e9', '#6d28d9'];
-    return `<a class="genre-tile reveal" href="#/genre/${encodeURIComponent(g)}" style="--g1:${c[0]};--g2:${c[1]}"><span class="genre-orb"></span><b>${esc(g)}</b>${icon('arrow-up-right')}</a>`;
-  }
 
   /* ------------------------------------------------------------- HOME */
+  function serviceTile(id) {
+    const m = NP.PROVIDERS_META[id], s = NP.providers.status(id);
+    const btn = s.connected
+      ? `<span class="svc-tile-state on">${icon('check')}Подключён</span>`
+      : `<span class="svc-tile-state">${icon('plug')}Подключить</span>`;
+    return `<button class="svc-tile reveal" data-action="open-integration" data-provider="${id}" style="--pc:${m.color};--pbg:${m.bg}">
+      <span class="svc-tile-logo">${esc(m.icon)}</span>
+      <span class="svc-tile-main"><b>${esc(m.name)}</b><small>${esc(m.tag)}</small></span>
+      ${btn}
+    </button>`;
+  }
   ui.viewHome = function () {
     const recent = NP.recentTracks().slice(0, 10);
-    const pls = NP.CURATED_PLAYLISTS || [];
+    const connected = NP.providers.connectedIds();
     const userPls = NP.player.state.userPlaylists || [];
+    const providerPls = [];
+    ['yandex', 'vk', 'spotify', 'soundcloud'].forEach((id) => (NP.providers.playlists(id) || []).forEach((p) => providerPls.push(p)));
     const albums = NP.getAlbums();
-    const top = NP.TRACKS.slice().sort((a, b) => (b.plays || 0) - (a.plays || 0)).slice(0, 6);
+    const artists = allArtists();
+    const all = NP.allTracks();
     const cur = NP.player.current();
     const dateStr = new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
-    const heroCover = cur ? NP.coverFor(cur) : 'assets/covers/aurora.svg';
-    const topList = this.trackList(top, { key: 'home:top', context: { type: 'home', id: 'top', name: 'Популярное в Novera' } });
+    const heroCover = cur ? NP.coverFor(cur) : 'assets/logo.svg?v=2';
+    const services = ['yandex', 'vk', 'spotify', 'soundcloud'];
+    const hasContent = recent.length || userPls.length || providerPls.length || albums.length || artists.length;
+
+    let heroActions;
+    if (connected.length) {
+      heroActions = `<button class="btn primary lg" data-action="play-library-smart">${icon('play')}Слушать музыку</button>
+        <a class="btn glass lg" href="#/integrations">${icon('plug')}Сервисы</a>
+        <a class="btn ghost lg" href="#/versions">${icon('sparkles')}Что нового</a>`;
+    } else {
+      heroActions = `<a class="btn primary lg" href="#/integrations">${icon('plug')}Подключить сервис</a>
+        <a class="btn glass lg" href="#/versions">${icon('sparkles')}Что нового</a>`;
+    }
+
+    const sections = [];
+    if (recent.length) {
+      sections.push(`<section class="section reveal"><div class="section-head"><div><h2>Продолжить</h2><p>Вы недавно слушали</p></div><a class="link-more" href="#/recent">История ${icon('chevron-right')}</a></div><div class="tile-row">${recent.map((t) => tileCard(t, 'recent')).join('')}</div></section>`);
+    }
+    const myPls = userPls.concat(providerPls);
+    if (myPls.length) {
+      sections.push(`<section class="section reveal"><div class="section-head"><div><h2>${providerPls.length ? 'Плейлисты из сервисов' : 'Мои плейлисты'}</h2><p>${providerPls.length ? 'Импортированы при синхронизации' : 'Собраны вручную'}</p></div><a class="link-more" href="#/library">Все плейлисты ${icon('chevron-right')}</a></div><div class="card-grid">${myPls.slice(0, 12).map(playlistCard).join('')}</div></section>`);
+    }
+    if (albums.length) {
+      sections.push(`<section class="section reveal"><div class="section-head"><div><h2>Альбомы</h2><p>Из вашей библиотеки</p></div></div><div class="card-grid">${albums.slice(0, 8).map(albumCard).join('')}</div></section>`);
+    }
+    if (artists.length) {
+      sections.push(`<section class="section reveal"><div class="section-head"><div><h2>Исполнители</h2><p>Те, кто звучит в вашей библиотеке</p></div></div><div class="card-grid">${artists.slice(0, 8).map(artistCard).join('')}</div></section>`);
+    }
+
     return `
     <section class="hero reveal">
       <div class="hero-copy">
         <div class="hero-eyebrow"><span class="hero-pulse"></span>${esc(U.greeting())} · ${esc(dateStr)}</div>
         <h1 class="hero-title">Твоя музыка. <em>Ничего лишнего.</em></h1>
-        <p class="hero-sub">Авторские треки, спокойный интерфейс и любимые сервисы — Яндекс Музыка, VK Музыка, Spotify и SoundCloud — в одном плеере.</p>
-        <div class="hero-actions">
-          <button class="btn primary lg" data-action="play-playlist" data-id="for-you">${icon('play')}Слушать подборку</button>
-          <button class="btn glass lg" data-action="shuffle-demo">${icon('shuffle')}Смешать всё</button>
-          <a class="btn ghost lg" href="#/integrations">${icon('plug')}Подключить сервисы</a>
-        </div>
+        <p class="hero-sub">Novera играет только вашу музыку: из Яндекс Музыки, VK Музыки, Spotify и SoundCloud, а ещё локальные файлы с этого компьютера.</p>
+        <div class="hero-actions">${heroActions}</div>
         <div class="hero-stats">
-          <div><b>${NP.TRACKS.length}</b><span>треков</span></div>
+          <div><b>${all.length}</b><span>${connected.length ? 'треков в библиотеке' : 'треков'}</span></div>
+          <div><b>${connected.length}/4</b><span>сервисов</span></div>
           <div><b>${NP.THEMES.length}</b><span>тем</span></div>
-          <div><b>4</b><span>сервиса</span></div>
           <div><b>8</b><span>EQ-пресетов</span></div>
         </div>
       </div>
       <div class="hero-visual" aria-hidden="true">
         <div class="hero-orb orb-1"></div><div class="hero-orb orb-2"></div><div class="hero-orb orb-3"></div>
-        <div class="hero-disc"><div class="hero-disc-ring"></div><img id="hero-disc-cover" src="${esc(heroCover)}" alt=""></div>
-        <div class="hero-card hc-1"><img src="assets/covers/neon.svg" alt=""><div><b>Neon Highway</b><span>Kassette Dreams</span></div></div>
-        <div class="hero-card hc-2"><img src="assets/covers/space.svg" alt=""><div><b>Deep Space</b><span>Orbital Echo</span></div></div>
-        <div class="hero-card hc-3"><img src="assets/covers/golden.svg" alt=""><div><b>Golden Hour</b><span>June &amp; The Pines</span></div></div>
+        <div class="hero-disc"><div class="hero-disc-ring"></div><img id="hero-disc-cover" src="${esc(heroCover)}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=2'"></div>
+        ${services.map((id) => { const m = NP.PROVIDERS_META[id]; return `<div class="hero-svc hero-svc-${id}" style="--pc:${m.color};--pbg:${m.bg}"><span>${esc(m.icon)}</span></div>`; }).join('')}
       </div>
     </section>
-    ${recent.length ? `<section class="section reveal"><div class="section-head"><div><h2>Продолжить</h2><p>Вы недавно слушали</p></div><a class="link-more" href="#/recent">История ${icon('chevron-right')}</a></div><div class="tile-row">${recent.map((t) => tileCard(t, 'recent')).join('')}</div></section>` : ''}
+    ${sections.join('')}
     <section class="section reveal">
-      <div class="section-head"><div><h2>Плейлисты для тебя</h2><p>От ночного драйва до глубокого фокуса — выбери настроение</p></div><a class="link-more" href="#/library">Все плейлисты ${icon('chevron-right')}</a></div>
-      <div class="card-grid">${userPls.concat(pls).map(playlistCard).join('')}</div>
-    </section>
-    <section class="section reveal">
-      <div class="section-head"><div><h2>Новые релизы</h2><p>Восемь историй — восемь настроений</p></div></div>
-      <div class="card-grid">${albums.map(albumCard).join('')}</div>
+      <div class="section-head"><div><h2>${connected.length ? 'Ваши сервисы' : 'С чего начать'}</h2><p>${connected.length ? 'Нажмите на сервис, чтобы открыть настройки' : 'Подключите любой сервис — и плеер откроется'}</p></div></div>
+      <div class="svc-tiles">${services.map(serviceTile).join('')}</div>
     </section>
     <div class="duo">
       <section class="section reveal duo-main">
-        <div class="section-head"><div><h2>Популярное в Novera</h2><p>Чаще всего слушают сейчас</p></div></div>
-        ${topList}
+        <div class="side-panel">
+          <h3>${icon('folder')}Локальные файлы</h3>
+          <p>Добавьте MP3, WAV, FLAC, OGG или M4A с этого компьютера — они останутся в Novera и никуда не отправятся.</p>
+          <a class="btn glass" href="#/local">${icon('upload')}Открыть локальные файлы</a>
+        </div>
       </section>
       <aside class="duo-side">
         <div class="side-panel reveal">
-          <h3>${icon('plug')}Твои сервисы рядом</h3>
-          <p>Подключи Spotify, Яндекс Музыку, SoundCloud или VK Музыку — импортируй плейлисты и лайки в Novera.</p>
-          <div class="svc-logos"><span class="svc-logo src-spotify">Spotify</span><span class="svc-logo src-yandex">Яндекс Музыка</span><span class="svc-logo src-soundcloud">SoundCloud</span><span class="svc-logo src-vk">VK Музыка</span></div>
-          <a class="btn primary block" href="#/integrations">${icon('plug')}Настроить интеграции</a>
-        </div>
-        <div class="side-panel reveal">
           <h3>${icon('palette')}Студия тем</h3>
-          <p>Восемь спокойных акцентов и светлая тема. Выбери настроение — интерфейс изменится на лету.</p>
+          <p>Восемь спокойных акцентов и светлая тема. Выберите настроение — интерфейс изменится сразу.</p>
           <div class="theme-dots-row">${NP.THEMES.map((t) => `<button class="theme-dot-btn" data-action="set-theme" data-theme-id="${t.id}" title="${esc(t.name)} — ${esc(t.ru)}" style="--c1:${t.colors[0]};--c2:${t.colors[1]}"><i></i></button>`).join('')}</div>
           <button class="btn glass block" data-action="open-theme-studio">${icon('sparkles')}Открыть студию</button>
         </div>
+        <div class="side-panel reveal">
+          <h3>${icon('sparkles')}Что нового</h3>
+          <p>Версия ${esc(NP.APP_VERSION)}: коротко о том, что изменилось в Novera.</p>
+          <a class="btn ghost block" href="#/versions">${icon('sparkles')}Смотреть изменения</a>
+        </div>
       </aside>
-    </div>
-    <section class="section reveal">
-      <div class="section-head"><div><h2>Жанры</h2><p>Быстрый переход к любимому звучанию</p></div></div>
-      <div class="chip-row">${genreChips()}</div>
-    </section>`;
+    </div>`;
   };
 
   /* ------------------------------------------------------------- SEARCH */
@@ -226,26 +240,24 @@
     const s = q.toLowerCase();
     const hit = (t) => (t.title + ' ' + t.artist + ' ' + (t.album || '') + ' ' + (t.genre || '')).toLowerCase().indexOf(s) >= 0;
     return {
-      tracks: NP.TRACKS.filter(hit),
+      tracks: NP.allTracks().filter(hit),
       playlists: allPlaylists().filter((p) => ((p.title || '') + ' ' + (p.description || '')).toLowerCase().indexOf(s) >= 0),
       albums: NP.getAlbums().filter((a) => (a.title + ' ' + a.artist + ' ' + (a.genre || '')).toLowerCase().indexOf(s) >= 0),
       artists: allArtists().filter((a) => a.name.toLowerCase().indexOf(s) >= 0),
     };
   };
   ui.searchOverviewHTML = function () {
-    const key = this.reg('search:all', NP.TRACKS, { type: 'search', id: 'all', name: 'Все треки Novera' });
-    return `<section class="section reveal">
-        <div class="section-head"><div><h2>Обзор жанров</h2><p>Найди своё звучание</p></div></div>
-        <div class="genre-grid">${NP.GENRES.filter((g) => g !== 'Все').map(genreTile).join('')}</div>
-      </section>
-      <section class="section reveal">
-        <div class="section-head"><div><h2>Популярные запросы</h2></div></div>
-        <div class="chip-row">${SUGGESTIONS.map((s) => `<button class="chip lg" data-action="search-suggest" data-q="${esc(s)}">${icon('search')}${esc(s)}</button>`).join('')}</div>
-      </section>
-      <section class="section reveal">
-        <div class="section-head"><div><h2>Все треки Novera</h2><p>${ui.tracksWord(NP.TRACKS.length)} · демо-каталог доступен офлайн</p></div></div>
-        ${this.trackListHTML(key, NP.TRACKS, {})}
-      </section>`;
+    const connected = NP.providers.connectedIds();
+    const all = NP.allTracks();
+    const key = this.reg('search:all', all, { type: 'search', id: 'all', name: 'Вся библиотека' });
+    const pls = allPlaylists();
+    const plsBlock = pls.length
+      ? `<section class="section reveal"><div class="section-head"><div><h2>Плейлисты</h2></div><a class="link-more" href="#/library">Вся библиотека ${icon('chevron-right')}</a></div><div class="card-grid">${pls.slice(0, 6).map(playlistCard).join('')}</div></section>`
+      : '';
+    const tracksBlock = all.length
+      ? `<section class="section reveal"><div class="section-head"><div><h2>Треки в библиотеке</h2><p>${ui.tracksWord(all.length)} · из подключённых сервисов и локальных файлов</p></div></div>${this.trackListHTML(key, all.slice(0, 12), {})}</section>`
+      : `<section class="section reveal">${this.emptyState('search', 'Ищем по вашей музыке', connected.length ? 'Введите название трека, исполнителя или альбома. Поиск идёт по подключённым сервисам и локальным файлам.' : 'Подключите сервис — и здесь появятся ваши треки, плейлисты и исполнители.', `<a class="btn primary" href="#/integrations">${icon('plug')}Подключить сервис</a>`)}</section>`;
+    return `${plsBlock}${tracksBlock}`;
   };
   ui.searchSection = function (title, body) {
     return `<section class="section reveal"><div class="section-head sm"><div><h2 class="h3">${title}</h2></div></div>${body}</section>`;
@@ -260,8 +272,8 @@
     if (local.artists.length) parts.push(this.searchSection('Исполнители', `<div class="card-grid">${local.artists.map(artistCard).join('')}</div>`));
     if (local.albums.length) parts.push(this.searchSection('Альбомы', `<div class="card-grid">${local.albums.map(albumCard).join('')}</div>`));
     if (local.tracks.length) {
-      const key = this.reg('search:demo', local.tracks, { type: 'search', id: 'demo', name: 'Поиск · Novera Local' });
-      parts.push(this.searchSection(`Треки <span class="cnt">Novera Local · ${local.tracks.length}</span>`, this.trackListHTML(key, local.tracks, {})));
+      const key = this.reg('search:local', local.tracks, { type: 'search', id: 'local', name: 'Поиск по библиотеке' });
+      parts.push(this.searchSection(`Треки в библиотеке <span class="cnt">${local.tracks.length}</span>`, this.trackListHTML(key, local.tracks, {})));
     }
     const remote = st.remote || {};
     ['spotify', 'yandex', 'soundcloud', 'vk'].forEach((id) => {
@@ -285,7 +297,8 @@
       }
     });
     if (!parts.length) {
-      parts.push(this.emptyState('search', 'Ничего не найдено', 'Проверьте написание или попробуйте другой запрос — например, «Aurora» или «Neon».', `<a class="btn glass" href="#/integrations">${icon('plug')}Подключить сервисы</a>`));
+      const anyConnected = NP.providers.hasConnected();
+      parts.push(this.emptyState('search', 'Ничего не найдено', anyConnected ? 'Проверьте написание или попробуйте другой запрос. Можно искать по всей вашей библиотеке и в подключённых сервисах.' : 'Чтобы искать музыку, сначала подключите хотя бы один сервис.', anyConnected ? `<a class="btn glass" href="#/library">${icon('library')}Открыть библиотеку</a>` : `<a class="btn primary" href="#/integrations">${icon('plug')}Подключить сервис</a>`));
     }
     return `<div class="search-results-inner">${parts.join('')}</div>`;
   };
@@ -318,15 +331,16 @@
     let body = '';
     if (tab === 'playlists') {
       body = `<div class="card-grid"><button class="card create-card reveal" data-action="new-playlist"><div class="card-art create-art">${icon('plus')}</div><div class="card-title">Новый плейлист</div><div class="card-sub">Собери свою подборку</div></button>${pls.map(playlistCard).join('')}</div>`;
+      if (!pls.length) body += this.emptyState('list-music', 'Плейлистов пока нет', 'Создайте свой плейлист или подключите сервис — его плейлисты появятся здесь после синхронизации.', `<a class="btn glass" href="#/integrations">${icon('plug')}Подключить сервис</a>`);
     } else if (tab === 'albums') {
-      body = `<div class="card-grid">${albums.map(albumCard).join('')}</div>`;
+      body = albums.length ? `<div class="card-grid">${albums.map(albumCard).join('')}</div>` : this.emptyState('disc', 'Альбомов пока нет', 'Альбомы появятся, когда в библиотеке будут треки из подключённых сервисов.');
     } else if (tab === 'artists') {
-      body = `<div class="card-grid">${artists.map(artistCard).join('')}</div>`;
+      body = artists.length ? `<div class="card-grid">${artists.map(artistCard).join('')}</div>` : this.emptyState('mic', 'Исполнителей пока нет', 'Исполнители появятся вместе с треками из подключённых сервисов.');
     } else {
       const key = this.reg('library:all', all, { type: 'library', id: 'all', name: 'Библиотека' });
       body = all.length
         ? `<div class="section-head sm"><div><p class="muted">${ui.tracksWord(all.length)} · ${ui.durationText(NP.totalDuration(all))}</p></div><button class="btn sm glass" data-action="play-all-library">${icon('play')}Слушать всё</button></div>${this.trackListHTML(key, all, {})}`
-        : this.emptyState('library', 'Библиотека пуста', 'Подключите сервисы или добавьте локальные файлы.');
+        : this.emptyState('library', 'Библиотека пуста', 'Подключите сервис или добавьте локальные файлы — всё, что вы слушаете, соберётся здесь.', `<a class="btn primary" href="#/integrations">${icon('plug')}Подключить сервис</a>`);
     }
     return `<section class="page-head reveal"><div><div class="eyebrow">Коллекция</div><h1 class="page-title">Библиотека</h1><p class="page-sub">Плейлисты, альбомы и исполнители — всё в одном месте</p></div></section>
       <div class="seg reveal" role="tablist">${tabs.map((t) => `<button class="seg-btn ${tab === t[0] ? 'active' : ''}" data-action="lib-tab" data-tab="${t[0]}">${icon(t[2])}<span>${t[1]}</span></button>`).join('')}</div>
@@ -350,7 +364,7 @@
           </div>
         </div>
       </section>
-      ${tracks.length ? this.trackListHTML(key, tracks, {}) : this.emptyState('heart', 'Пока пусто', 'Нажимайте на сердечко у треков, которые вам нравятся, — они появятся здесь.', `<a class="btn glass" href="#/home">${icon('home')}На главную</a>`)}`;
+      ${tracks.length ? this.trackListHTML(key, tracks, {}) : this.emptyState('heart', 'Пока пусто', 'Нажимайте на сердечко у треков из подключённых сервисов — они появятся здесь.', `<a class="btn glass" href="#/integrations">${icon('plug')}Подключить сервис</a>`)}`;
   };
 
   /* ------------------------------------------------------------- LOCAL */
@@ -371,8 +385,8 @@
       </section>
       ${tracks.length
         ? this.trackListHTML(key, tracks, { localRemove: true })
-        : `<div class="dropzone reveal" data-action="import-files"><div class="dropzone-ico">${icon('upload')}</div><h3>Перетащите аудиофайлы сюда</h3><p>или нажмите, чтобы выбрать. Файлы сохраняются в памяти приложения и никуда не отправляются.</p><span class="btn glass">${icon('folder')}Выбрать файлы</span></div>`}
-      <p class="fine-print">${icon('info')}Локальные треки доступны только в Novera на этом устройстве. Поддерживаются MP3, WAV, OGG, FLAC, M4A, AAC и OPUS.</p>`;
+        : `<div class="dropzone reveal" data-action="import-files"><div class="dropzone-ico">${icon('upload')}</div><h3>Перетащите аудиофайлы сюда</h3><p>или нажмите, чтобы выбрать. Файлы сохраняются на этом компьютере и никуда не отправляются.</p><span class="btn glass">${icon('folder')}Выбрать файлы</span></div>`}
+      <p class="fine-print">${icon('info')}Локальные треки доступны только в Novera на этом устройстве: MP3, WAV, OGG, FLAC, M4A, AAC и OPUS.</p>`;
   };
 
   /* ------------------------------------------------------------- RECENT */
@@ -404,7 +418,7 @@
     const key = this.reg('playlist', tracks, { type: 'playlist', id: pl.id, name: pl.title });
     const custom = !!pl.custom, isProvider = !!pl.provider;
     const colors = pl.colors || ['#3ef0c2', '#8b5cf6'];
-    const typeLabel = isProvider ? ('Плейлист · ' + providerName(pl.provider)) : (custom ? 'Мой плейлист' : 'Плейлист Novera');
+    const typeLabel = isProvider ? ('Плейлист · ' + providerName(pl.provider)) : (custom ? 'Мой плейлист' : 'Плейлист');
     return `<section class="page-hero reveal" style="--h1:${colors[0]};--h2:${colors[1]}">
         <div class="ph-art">${this.mosaic(tracks, colors, 'big')}</div>
         <div class="ph-copy">
@@ -420,7 +434,7 @@
           </div>
         </div>
       </section>
-      ${tracks.length ? this.trackListHTML(key, tracks, custom ? { playlistId: pl.id } : {}) : this.emptyState('list-music', 'В плейлисте пока нет треков', 'Найдите музыку в поиске или библиотеке и добавьте её через меню «⋯» у трека.', `<a class="btn glass" href="#/search">${icon('search')}Перейти в поиск</a>`)}`;
+      ${tracks.length ? this.trackListHTML(key, tracks, custom ? { playlistId: pl.id } : {}) : this.emptyState('list-music', 'В плейлисте пока нет треков', 'Найдите музыку в библиотеке или поиске и добавьте её через меню «⋯» у трека.', `<a class="btn glass" href="#/library">${icon('library')}Открыть библиотеку</a>`)}`;
   };
   function durationOf(tracks) { return ui.durationText(NP.totalDuration(tracks)); }
 
@@ -432,7 +446,7 @@
     const key = this.reg('album', tracks, { type: 'album', id: al.id, name: al.title });
     const colors = al.colors || ['#3ef0c2', '#8b5cf6'];
     return `<section class="page-hero reveal" style="--h1:${colors[0]};--h2:${colors[1]}">
-        <div class="ph-art"><div class="ph-cover"><img src="${esc(al.cover)}" alt="" onerror="this.onerror=null;this.src='assets/covers/aurora.svg'"></div></div>
+        <div class="ph-art"><div class="ph-cover"><img src="${esc(NP.coverFor(al))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=2'"></div></div>
         <div class="ph-copy">
           <div class="ph-type">${icon('disc')}Альбом</div>
           <h1>${esc(al.title)}</h1>
@@ -456,11 +470,11 @@
     const albums = NP.getAlbums().filter((a) => a.tracks.some((t) => t.artist === name));
     const colors = first.colors || ['#3ef0c2', '#8b5cf6'];
     return `<section class="page-hero artist-hero reveal" style="--h1:${colors[0]};--h2:${colors[1]}">
-        <div class="ph-art round"><div class="ph-cover round"><img src="${esc(NP.coverFor(first))}" alt="" onerror="this.onerror=null;this.src='assets/covers/aurora.svg'"></div></div>
+        <div class="ph-art round"><div class="ph-cover round"><img src="${esc(NP.coverFor(first))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=2'"></div></div>
         <div class="ph-copy">
           <div class="ph-type">${icon('mic')}Исполнитель</div>
           <h1>${esc(name)}</h1>
-          <p class="ph-meta">${ui.tracksWord(tracks.length)} · ${U.fmtCount(plays)} прослушиваний${first.genre ? ' · ' + esc(first.genre) : ''}${first.provider !== 'demo' ? ' · ' + ui.providerChip(first) : ''}</p>
+          <p class="ph-meta">${ui.tracksWord(tracks.length)} · ${ui.providerChip(first)}</p>
           <div class="ph-actions">
             <button class="btn primary lg" data-action="play-artist" data-name="${esc(name)}">${icon('play')}Слушать</button>
             <button class="btn glass lg" data-action="shuffle-artist" data-name="${esc(name)}">${icon('shuffle')}Вперемешку</button>
@@ -473,22 +487,7 @@
 
   /* ------------------------------------------------------------- GENRE */
   ui.viewGenre = function (g) {
-    const tracks = NP.genreTracks(g);
-    const colors = GENRE_COLORS[g] || ['#0ea5e9', '#6d28d9'];
-    const key = this.reg('genre', tracks, { type: 'genre', id: g, name: g });
-    return `<section class="page-hero reveal" style="--h1:${colors[0]};--h2:${colors[1]}">
-        <div class="ph-art ph-icon">${icon('wave')}</div>
-        <div class="ph-copy">
-          <div class="ph-type">${icon('music')}Жанр</div>
-          <h1>${esc(g)}</h1>
-          <p class="ph-meta">${ui.tracksWord(tracks.length)}</p>
-          <div class="ph-actions">
-            <button class="btn primary lg" data-action="play-genre" data-genre="${esc(g)}">${icon('play')}Слушать</button>
-            <button class="btn glass lg" data-action="shuffle-genre" data-genre="${esc(g)}">${icon('shuffle')}Вперемешку</button>
-          </div>
-        </div>
-      </section>
-      ${tracks.length ? this.trackListHTML(key, tracks, {}) : this.emptyState('music', 'Пока нет треков', 'В этом жанре ещё нет композиций.')}`;
+    return this.viewNotFound('Жанр недоступен');
   };
 
   ui.viewNotFound = function (msg) {
@@ -497,74 +496,129 @@
 
   /* ------------------------------------------------------------- INTEGRATIONS */
   ui.viewIntegrations = function () {
+    const order = ['yandex', 'vk', 'spotify', 'soundcloud'];
+    const connected = NP.providers.connectedIds();
+    const sub = connected.length
+      ? `Подключено сервисов: ${connected.length} из 4. Плеер открыт — можно слушать.`
+      : 'Подключите хотя бы один сервис — после этого откроется плеер.';
     return `<section class="page-head reveal">
-        <div><div class="eyebrow">Экосистема</div><h1 class="page-title">Сервисы и интеграции</h1><p class="page-sub">Подключите любимые сервисы — Novera импортирует плейлисты, лайки и метаданные. Демо-каталог работает всегда.</p></div>
+        <div><div class="eyebrow">Экосистема</div><h1 class="page-title">Сервисы</h1><p class="page-sub">${esc(sub)}</p></div>
       </section>
-      <div class="prov-grid">${['demo', 'spotify', 'yandex', 'soundcloud', 'vk'].map((id) => this.providerCard(id)).join('')}</div>
-      <div class="fine-print-block reveal">${icon('info')}<p>Токены и ключи хранятся только в локальном хранилище Novera на этом компьютере. Плеер не отправляет их третьим лицам, кроме API самих сервисов. Демо-треки синтезированы специально для Novera.</p></div>`;
+      <div class="prov-grid">${order.map((id) => this.providerCard(id)).join('')}</div>
+      <p class="fine-print">${icon('info')}Ключи и токены хранятся только на этом устройстве и передаются лишь самим сервисам.</p>`;
   };
   ui.providerCard = function (id) {
     const m = NP.PROVIDERS_META[id];
     const st = NP.providers.state[id] || {};
     const status = NP.providers.status(id);
     const cfg = (NP.providers.cfg && NP.providers.cfg[id]) || {};
-    const isDemo = id === 'demo';
     const connected = !!status.connected;
     const imported = st.imported || null;
-    const syncDate = st.lastSync ? U.timeAgo(st.lastSync) : '—';
     const user = st.user || (imported && imported.user);
-    const redirect = (location.origin && location.origin !== 'null') ? NP.providers.redirectUri() : '';
+    const fld = (f) => `<label class="field"><span class="field-label">${esc(f.label)}</span><input type="${f.type}" data-provider-field="${esc(f.key)}" data-provider="${id}" value="${esc(cfg[f.key] || '')}" placeholder="${esc(f.placeholder || '')}" autocomplete="off" spellcheck="false"></label>`;
     let formHTML = '';
     if (id === 'yandex') {
       formHTML = `<div class="prov-form prov-form-yandex">
-        <div class="oauth-head">
-          <span class="oauth-ico">${icon('user')}</span>
-          <div><b>Вход через Яндекс ID по коду</b><small>Нажмите «Войти через Яндекс», откройте «ya.ru/device» и введите код с экрана. Пароль вводится только на сайте Яндекса — Novera его не видит.</small></div>
-        </div>
+        <button class="btn primary yandex-login-btn" data-action="yandex-login" data-provider="yandex" type="button">${icon('login')}${connected ? 'Войти другим аккаунтом' : 'Войти через Яндекс'}</button>
         <details class="prov-advanced">
-          <summary>${icon('key')}<span>Ручной токен и прокси</span><small>запасной вариант</small></summary>
+          <summary>${icon('key')}<span>Ручной токен и прокси</span></summary>
           <div class="prov-advanced-body">
-            <label class="field"><span class="field-label">OAuth-токен (вручную)</span><input type="password" data-provider-field="token" data-provider="yandex" value="${esc(cfg.token || '')}" placeholder="y0_Ag…" autocomplete="off" spellcheck="false"><small class="field-hint">Если вход по коду недоступен. Хранится только на этом устройстве.</small></label>
-            <label class="field"><span class="field-label">CORS-прокси</span><input type="text" data-provider-field="proxy" data-provider="yandex" value="${esc(cfg.proxy || '')}" placeholder="https://novera-proxy.ваш-ник.workers.dev/" autocomplete="off" spellcheck="false"><small class="field-hint">Нужен только на сайте (github.io) для запросов к api.music.yandex.net: браузер блокирует их напрямую. В приложении Novera запросы уже идут через встроенный локальный прокси — поле можно не заполнять. Подойдёт Cloudflare Worker из папки server/.</small></label>
+            <label class="field"><span class="field-label">OAuth-токен (вручную)</span><input type="password" data-provider-field="token" data-provider="yandex" value="${esc(cfg.token || '')}" placeholder="y0_Ag…" autocomplete="off" spellcheck="false"></label>
+            <label class="field"><span class="field-label">CORS-прокси</span><input type="text" data-provider-field="proxy" data-provider="yandex" value="${esc(cfg.proxy || '')}" placeholder="https://novera-proxy.ваш-ник.workers.dev/" autocomplete="off" spellcheck="false"></label>
             <button class="btn ghost sm" data-action="connect-yandex-token" data-provider="yandex" type="button">${icon('plug')}Подключить по токену</button>
           </div>
         </details>
       </div>`;
-    } else if (!isDemo) {
+    } else {
+      const redirect = (id === 'spotify' && location.origin && location.origin !== 'null') ? NP.providers.redirectUri() : '';
       formHTML = `<div class="prov-form">
-        ${(m.auth || []).map((f) => `<label class="field"><span class="field-label">${esc(f.label)}</span><input type="${f.type}" data-provider-field="${esc(f.key)}" data-provider="${id}" value="${esc(cfg[f.key] || '')}" placeholder="${esc(f.placeholder || '')}" autocomplete="off" spellcheck="false"><small class="field-hint">${esc(f.hint || '')}</small></label>`).join('')}
-        ${id === 'spotify' && redirect ? `<div class="field readonly"><span class="field-label">Redirect URI для OAuth</span><div class="copy-row"><code>${esc(redirect)}</code><button class="btn xs ghost" data-action="copy-text" data-copy="${esc(redirect)}" type="button">${icon('link')}Копировать</button></div><small class="field-hint">Укажите этот адрес в настройках приложения Spotify. Без OAuth можно вставить access token вручную.</small></div>` : ''}
+        ${(m.auth || []).map(fld).join('')}
+        ${redirect ? `<div class="field readonly"><span class="field-label">Redirect URI для OAuth</span><div class="copy-row"><code>${esc(redirect)}</code><button class="btn xs ghost" data-action="copy-text" data-copy="${esc(redirect)}" type="button">${icon('link')}Копировать</button></div></div>` : ''}
       </div>`;
     }
-    const stats = connected && !isDemo ? `<div class="prov-stats">
+    const stats = connected ? `<div class="prov-stats">
         ${user && (user.name || user.login) ? `<div><span>Аккаунт</span><b>${esc(user.name || user.login)}</b></div>` : ''}
         ${imported ? `<div><span>Треков</span><b>${(imported.tracks || []).length}</b></div><div><span>Плейлистов</span><b>${(imported.playlists || []).length}</b></div>` : ''}
-        <div><span>Синхронизация</span><b>${esc(syncDate)}</b></div>
+        <div><span>Синхронизация</span><b>${esc(st.lastSync ? U.timeAgo(st.lastSync) : '—')}</b></div>
       </div>` : '';
-    const actions = isDemo ? '' : `<div class="prov-actions">
+    const connectBtn = id === 'yandex'
+      ? ''
+      : `<button class="btn primary" data-action="connect-provider" data-provider="${id}" type="button">${icon('plug')}${id === 'spotify' ? 'Войти и подключить' : 'Подключить'}</button>`;
+    const actions = `<div class="prov-actions">
         ${connected
-          ? `<button class="btn primary" data-action="sync-provider" data-provider="${id}">${icon('refresh')}Синхронизировать</button>`
-          : (id === 'yandex'
-            ? `<button class="btn primary yandex-login-btn" data-action="yandex-login" data-provider="yandex">${icon('login')}Войти через Яндекс</button>`
-            : `<button class="btn primary" data-action="connect-provider" data-provider="${id}">${icon('plug')}${id === 'spotify' ? 'Войти и подключить' : 'Подключить'}</button>`)}
-        ${connected ? `<button class="btn ghost danger-text" data-action="disconnect-provider" data-provider="${id}">${icon('logout')}Отключить</button>` : ''}
-        ${m.link ? `<a class="btn ghost" href="${m.link}" target="_blank" rel="noopener">${icon('external')}${id === 'yandex' ? 'ya.ru/device' : 'Сайт сервиса'}</a>` : ''}
+          ? `<button class="btn primary" data-action="sync-provider" data-provider="${id}" type="button">${icon('refresh')}Синхронизировать</button>`
+          : connectBtn}
+        ${m.steps ? `<button class="btn glass" data-action="provider-steps" data-provider="${id}" type="button">${icon('info')}Как подключить</button>` : ''}
+        ${connected ? `<button class="btn ghost danger-text" data-action="disconnect-provider" data-provider="${id}" type="button">${icon('logout')}Отключить</button>` : ''}
       </div>`;
     return `<article class="prov-card prov-${id} ${connected ? 'connected' : ''} reveal" id="prov-${id}" style="--pc:${m.color};--pbg:${m.bg}">
       <header class="prov-head">
-        <div class="prov-logo" style="background:${m.bg}"><span>${esc(m.icon)}</span></div>
+        <div class="prov-logo"><span>${esc(m.icon)}</span></div>
         <div class="prov-title"><h2>${esc(m.name)}</h2><span class="prov-tag">${esc(m.tag)}</span></div>
         <span class="prov-status ${status.connected ? (status.error ? 'err' : 'ok') : ''}"><i></i>${esc(status.label)}</span>
       </header>
       <p class="prov-desc">${esc(m.desc)}</p>
-      <ul class="prov-features">${(m.features || []).map((f) => `<li>${icon('check')}${esc(f)}</li>`).join('')}</ul>
       ${stats}
-      ${connected && status.error ? `<div class="inline-note warn">${icon('alert')}<span>${esc(status.detail || '')}</span></div>` : ''}
+      ${connected && status.error ? `<div class="inline-note warn">${icon('alert')}<span>${esc(status.error)}</span></div>` : ''}
       ${formHTML}
       ${actions}
-      ${m.steps ? `<details class="prov-steps-box" ${connected ? '' : 'open'}><summary>Как подключить</summary><ol class="prov-steps">${m.steps.map((s) => `<li>${esc(s)}</li>`).join('')}</ol></details>` : ''}
-      <p class="prov-note">${icon('info')}<span>${esc(m.note || '')}</span></p>
     </article>`;
+  };
+  ui.action('open-integration', function (el) {
+    const id = el.dataset.provider;
+    if (!id) return;
+    this.nav('#/integrations');
+    setTimeout(() => {
+      const card = document.getElementById('prov-' + id);
+      if (card) {
+        card.scrollIntoView({ block: 'center', behavior: 'smooth' });
+        card.classList.add('prov-flash');
+        setTimeout(() => card.classList.remove('prov-flash'), 1100);
+      }
+    }, 120);
+  });
+  /* Окно «Как подключить»: короткие шаги + ссылка на сервис. */
+  ui.action('provider-steps', function (el) {
+    const id = el.dataset.provider;
+    const m = NP.PROVIDERS_META[id];
+    if (!m) return;
+    const steps = (m.steps || []).map((s, i) => `<li><span>${i + 1}</span><p>${esc(s)}</p></li>`).join('');
+    const body = `<div class="steps-modal-body">
+        <ol class="prov-steps-list">${steps}</ol>
+        ${m.note ? `<div class="inline-note">${icon('info')}<span>${esc(m.note)}</span></div>` : ''}
+        <div class="steps-modal-links">
+          ${m.link ? `<a class="btn glass sm" href="${esc(m.link)}" target="_blank" rel="noopener">${icon('external')}${esc(m.linkLabel || 'Открыть сайт')}</a>` : ''}
+          <button class="btn primary sm" data-action="provider-close-steps" type="button">${icon('check')}Понятно</button>
+        </div>
+      </div>`;
+    const modal = NP.modal({ eyebrow: m.name, title: 'Как подключить', size: 'sm', className: 'steps-modal', body });
+    modal.wrap.addEventListener('click', (e) => {
+      if (e.target.closest('[data-action="provider-close-steps"]')) modal.close();
+    });
+  });
+
+  /* ------------------------------------------------------------- VERSIONS */
+  ui.viewVersions = function () {
+    const cur = NP.APP_VERSION;
+    const list = (NP.CHANGELOG || []).map((rel) => `<section class="release reveal ${rel.current ? 'current' : ''}">
+        <header class="release-head">
+          <div class="release-ver"><b>${esc(rel.version)}</b>${rel.current ? '<span class="release-badge">Сейчас</span>' : ''}</div>
+          <div class="release-title">${esc(rel.title)}</div>
+          <div class="release-date">${esc(rel.date)}</div>
+        </header>
+        ${rel.summary ? `<p class="release-summary">${esc(rel.summary)}</p>` : ''}
+        <ul class="release-list">${(rel.changes || []).map((c) => `<li><span class="release-ico">${icon(c.icon || 'check')}</span><span>${esc(c.text)}</span></li>`).join('')}</ul>
+      </section>`).join('');
+    const inShell = !!NP.providers.localShell;
+    return `<section class="page-head reveal">
+        <div><div class="eyebrow">Обновления</div><h1 class="page-title">Что нового</h1><p class="page-sub">Сейчас у вас версия ${esc(cur)}. Здесь коротко — что менялось в каждой версии.</p></div>
+        <div class="page-head-actions">
+          ${inShell ? '' : `<a class="btn primary" href="${esc(NP.DOWNLOAD_URL)}" target="_blank" rel="noopener">${icon('download')}Скачать приложение</a>`}
+          <a class="btn glass" href="${esc(NP.RELEASES_URL)}" target="_blank" rel="noopener">${icon('external')}Все выпуски</a>
+        </div>
+      </section>
+      <div class="release-list-wrap">${list}</div>
+      <p class="fine-print">${icon('info')}Приложение для Windows — версия ${esc(cur)}. Скачать: github.com/qpepmep/Novera/releases.</p>`;
   };
 
   /* ------------------------------------------------------------- PLAY ACTIONS */
@@ -600,12 +654,8 @@
     if (shuffle) { if (!NP.player.state.shuffle) NP.player.toggleShuffle(); NP.player.playContext(tracks, this.randomInt(tracks.length), ctx); }
     else NP.player.playContext(tracks, 0, ctx);
   };
-  ui.playGenre = function (g, shuffle) {
-    const tracks = NP.genreTracks(g);
-    if (!tracks.length) return;
-    const ctx = { type: 'genre', id: g, name: g };
-    if (shuffle) { if (!NP.player.state.shuffle) NP.player.toggleShuffle(); NP.player.playContext(tracks, this.randomInt(tracks.length), ctx); }
-    else NP.player.playContext(tracks, 0, ctx);
+  ui.playGenre = function () {
+    NP.toast('Жанровый каталог убран', { type: 'info', sub: 'Ищите музыку по подключённым сервисам' });
   };
   ui.action('play-playlist', function (el) { this.playPlaylist(el.dataset.id, false); });
   ui.action('shuffle-playlist', function (el) { this.playPlaylist(el.dataset.id, true); });
@@ -617,15 +667,26 @@
   ui.action('shuffle-artist', function (el) { this.playArtist(el.dataset.name, true); });
   ui.action('play-genre', function (el) { this.playGenre(el.dataset.genre, false); });
   ui.action('shuffle-genre', function (el) { this.playGenre(el.dataset.genre, true); });
-  ui.action('shuffle-demo', function () {
-    const tracks = NP.TRACKS.slice();
+  ui.action('shuffle-all', function () {
+    const tracks = NP.allTracks();
+    if (!tracks.length) return;
     if (!NP.player.state.shuffle) NP.player.toggleShuffle();
-    NP.player.playContext(tracks, this.randomInt(tracks.length), { type: 'demo', id: 'all', name: 'Все треки Novera' });
+    NP.player.playContext(tracks, this.randomInt(tracks.length), { type: 'library', id: 'all', name: 'Вся библиотека' });
   });
   ui.action('play-all-library', function () {
     const tracks = NP.allTracks();
     if (!tracks.length) return;
     NP.player.playContext(tracks, 0, { type: 'library', id: 'all', name: 'Библиотека' });
+  });
+  ui.action('play-library-smart', function () {
+    const tracks = NP.allTracks();
+    if (!tracks.length) {
+      NP.toast('В библиотеке пока пусто', { type: 'info', sub: 'Подключите сервис или добавьте локальные файлы' });
+      this.nav('#/integrations');
+      return;
+    }
+    if (NP.player.state.shuffle) NP.player.playContext(tracks, this.randomInt(tracks.length), { type: 'library', id: 'all', name: 'Библиотека' });
+    else NP.player.playContext(tracks, 0, { type: 'library', id: 'all', name: 'Библиотека' });
   });
   ui.action('play-local', function () {
     const tracks = NP.localTracks || [];
@@ -638,7 +699,7 @@
     if (name === 'recent') { tracks = NP.recentTracks(); ctx = { type: 'recent', id: 'recent', name: 'Недавно прослушано' }; }
     else if (name === 'liked') { tracks = NP.likedTracks(); ctx = { type: 'liked', id: 'liked', name: 'Мне нравится' }; }
     else if (name === 'local') { tracks = NP.localTracks || []; ctx = { type: 'local', id: 'local', name: 'Локальные файлы' }; }
-    else { tracks = NP.TRACKS.slice(); ctx = { type: 'demo', id: 'all', name: 'Все треки Novera' }; }
+    else { tracks = NP.allTracks(); ctx = { type: 'library', id: 'all', name: 'Библиотека' }; }
     if (!tracks.length) return;
     const idx = Math.max(0, tracks.findIndex((t) => t.id === id));
     NP.player.playContext(tracks, idx, ctx);

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
-  <meta name="description" content="Novera — спокойный музыкальный плеер с демо-каталогом и поддержкой Яндекс Музыки, VK Музыки, Spotify и SoundCloud.">
+  <meta name="description" content="Novera — спокойный музыкальный плеер для Яндекс Музыки, VK Музыки, Spotify, SoundCloud и локальных файлов.">
   <title>Novera</title>
   <link rel="icon" href="assets/logo.svg?v=2" type="image/svg+xml">
   <link rel="stylesheet" href="css/style.css">
@@ -15,6 +15,15 @@
 </head>
 <body>
   <div id="app" class="app booting drawer-closed">
+    <header class="titlebar" id="titlebar">
+      <div class="titlebar-brand"><img src="assets/logo.svg?v=2" alt=""><span>Novera</span><em data-shell-version>1.1.0</em></div>
+      <div class="titlebar-space"></div>
+      <div class="titlebar-btns">
+        <button class="win-btn" data-action="win-minimize" title="Свернуть" aria-label="Свернуть"><span data-icon="minus"></span></button>
+        <button class="win-btn" data-action="win-maximize" title="Развернуть" aria-label="Развернуть"><span data-icon="maximize"></span></button>
+        <button class="win-btn win-close" data-action="win-close" title="Закрыть" aria-label="Закрыть"><span data-icon="x"></span></button>
+      </div>
+    </header>
     <canvas id="bg-canvas" aria-hidden="true"></canvas>
     <div class="bg-veil" aria-hidden="true"></div>
     <div class="bg-noise" aria-hidden="true"></div>
@@ -52,6 +61,7 @@
         </div>
 
         <div class="side-foot">
+          <a class="side-whatsnew" href="#/versions" data-nav="versions"><span class="side-cta-ico" data-icon="sparkles"></span><span class="side-cta-text"><b>Что нового</b><small>Версия <span data-shell-version>1.1.0</span></small></span><span class="side-cta-arrow" data-icon="chevron-right"></span></a>
           <button class="side-cta" data-action="open-theme-studio" title="Студия тем">
             <span class="side-cta-ico" data-icon="palette"></span>
             <span class="side-cta-text"><b>Студия тем</b><small>Цвет и оформление</small></span>
@@ -77,6 +87,9 @@
             </label>
           </div>
           <div class="topbar-right">
+            <a class="dl-btn" id="topbar-download" href="https://github.com/qpepmep/Novera/releases/latest/download/Novera.exe" target="_blank" rel="noopener" title="Скачать Novera для Windows">
+              <span class="dl-btn-ico" data-icon="download"></span><span class="dl-btn-text">Скачать приложение</span><span class="dl-btn-ver">v1.1.0</span>
+            </a>
             <button class="pill-btn theme-pill" data-action="cycle-theme" id="theme-pill" title="Сменить тему">
               <span class="theme-pill-dot" id="theme-pill-dot"></span>
               <span class="theme-pill-name" id="theme-pill-name">Aurora</span>
@@ -181,7 +194,7 @@
           </div>
           <div class="np-art-meta">
             <span class="np-chip" id="np-album">—</span>
-            <span class="np-chip ghost" id="np-provider">Novera Local</span>
+            <span class="np-chip ghost" id="np-provider">Novera</span>
           </div>
         </div>
 
@@ -236,6 +249,23 @@
         </div>
       </div>
     </section>
+
+    <!-- ============================================================== GATE -->
+    <div class="gate" id="gate" hidden>
+      <div class="gate-inner">
+        <div class="gate-brand"><img src="assets/logo.svg?v=2" alt=""><span>Novera</span></div>
+        <div class="gate-head">
+          <div class="eyebrow">Первый шаг</div>
+          <h1 class="gate-title">Подключите сервис,<br>чтобы слушать музыку</h1>
+          <p class="gate-sub" id="gate-sub">Подключите любой сервис — после этого плеер откроется.</p>
+        </div>
+        <div class="gate-list" id="gate-list"></div>
+        <div class="gate-foot">
+          <span class="gate-count" id="gate-count">0 из 4</span>
+          <p>Novera не хранит пароли и играет только вашу музыку: из сервисов и локальных файлов.</p>
+        </div>
+      </div>
+    </div>
 
     <div id="modal-root"></div>
     <div id="palette-root"></div>

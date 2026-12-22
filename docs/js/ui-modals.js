@@ -58,7 +58,7 @@
     menu.className = 'ctx-menu';
     menu.setAttribute('role', 'menu');
     menu.innerHTML = `<div class="ctx-head">
-        <img src="${esc(NP.coverFor(t))}" alt="" onerror="this.onerror=null;this.src='assets/covers/aurora.svg'">
+        <img src="${esc(NP.coverFor(t))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=2'">
         <div class="ctx-head-main"><b>${esc(t.title)}</b><span>${esc(t.artist)}</span></div>
         ${t.duration > 0 ? `<span class="ctx-head-dur">${U.fmtTime(t.duration)}</span>` : ''}
       </div>
@@ -262,7 +262,7 @@
           <input type="file" id="set-import-file" accept="application/json,.json" hidden>
         </div>
       </section>
-      <p class="set-about">Novera 1.0 · демо-каталог и интеграции работают офлайн и онлайн · <a href="https://qpepmep.github.io/Novera/site/" target="_blank" rel="noopener">О Novera на сайте</a></p>
+      <p class="set-about">Novera 1.1.0 · Яндекс Музыка, VK Музыка, Spotify, SoundCloud и локальные файлы · <a href="https://qpepmep.github.io/Novera/site/" target="_blank" rel="noopener">О Novera на сайте</a></p>
     </div>`;
     const m = NP.modal({ eyebrow: 'Настройки', title: 'Настройки Novera', size: 'md', className: 'settings-modal', body });
     const wrap = m.wrap;
@@ -417,7 +417,7 @@
           </div>
           <div class="prof-col">
             <h4>${icon('clock')}Последние прослушивания</h4>
-            ${events.length ? events.map((h) => { const t = NP.getTrack(h.id); return t ? `<button class="prof-event" data-action="profile-play" data-track-id="${esc(t.id)}" type="button"><img src="${esc(NP.coverFor(t))}" alt="" onerror="this.onerror=null;this.src='assets/covers/aurora.svg'"><span><b>${esc(t.title)}</b><small>${esc(t.artist)} · ${esc(fmtDate(h.at || Date.now()))}</small></span>${icon('play')}</button>` : ''; }).join('') : '<p class="set-text">История пока пуста.</p>'}
+            ${events.length ? events.map((h) => { const t = NP.getTrack(h.id); return t ? `<button class="prof-event" data-action="profile-play" data-track-id="${esc(t.id)}" type="button"><img src="${esc(NP.coverFor(t))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=2'"><span><b>${esc(t.title)}</b><small>${esc(t.artist)} · ${esc(fmtDate(h.at || Date.now()))}</small></span>${icon('play')}</button>` : ''; }).join('') : '<p class="set-text">История пока пуста.</p>'}
           </div>
         </div>
         <div class="prof-ach">
@@ -514,7 +514,7 @@
       }).join('');
     };
     const body = `<div class="pick">
-        <div class="pick-track"><img src="${esc(NP.coverFor(t))}" alt="" onerror="this.onerror=null;this.src='assets/covers/aurora.svg'"><div><b>${esc(t.title)}</b><span>${esc(t.artist)}</span></div></div>
+        <div class="pick-track"><img src="${esc(NP.coverFor(t))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=2'"><div><b>${esc(t.title)}</b><span>${esc(t.artist)}</span></div></div>
         <div class="pick-list" id="pick-list">${listHTML()}</div>
         <div class="pick-new"><input id="pick-new-title" type="text" maxlength="60" placeholder="Название нового плейлиста" autocomplete="off"><button class="btn primary sm" id="pick-new-btn" type="button">${icon('plus')}Создать</button></div>
       </div>`;
@@ -783,13 +783,13 @@
   /* ================================================================ COMMAND PALETTE */
   ui.paletteCommands = function () {
     const cmds = [], P = NP.player, st = P.state, cur = P.current();
-    [['Главная', 'home', 'home'], ['Поиск', 'search', 'search'], ['Библиотека', 'library', 'library'], ['Мне нравится', 'heart', 'liked'], ['Локальные файлы', 'folder', 'local'], ['Недавно прослушано', 'clock', 'recent'], ['Сервисы и интеграции', 'plug', 'integrations']].forEach((n) => {
+    [['Главная', 'home', 'home'], ['Поиск', 'search', 'search'], ['Библиотека', 'library', 'library'], ['Мне нравится', 'heart', 'liked'], ['Локальные файлы', 'folder', 'local'], ['Недавно прослушано', 'clock', 'recent'], ['Сервисы и интеграции', 'plug', 'integrations'], ['Что нового', 'sparkles', 'versions']].forEach((n) => {
       cmds.push({ group: 'Навигация', label: n[0], sub: 'Перейти в раздел', icon: n[1], type: 'nav', value: '#/' + n[2], keywords: 'перейти открыть раздел ' + n[0] });
     });
     cmds.push({ group: 'Воспроизведение', label: st.playing ? 'Пауза' : 'Играть', sub: 'Пробел', icon: st.playing ? 'pause' : 'play', type: 'act', value: 'toggle-play', keywords: 'play pause музыка пуск стоп' });
     cmds.push({ group: 'Воспроизведение', label: 'Следующий трек', sub: 'N', icon: 'next', type: 'act', value: 'next', keywords: 'skip вперёд' });
     cmds.push({ group: 'Воспроизведение', label: 'Предыдущий трек', sub: 'P', icon: 'prev', type: 'act', value: 'prev', keywords: 'назад' });
-    cmds.push({ group: 'Воспроизведение', label: 'Смешать весь демо-каталог', sub: 'Случайный порядок', icon: 'shuffle', type: 'act', value: 'shuffle-demo', keywords: 'shuffle случайно перемешать всё' });
+    cmds.push({ group: 'Воспроизведение', label: 'Смешать всю музыку', sub: 'Случайный порядок', icon: 'shuffle', type: 'act', value: 'shuffle-all', keywords: 'shuffle случайно перемешать всё' });
     cmds.push({ group: 'Воспроизведение', label: st.shuffle ? 'Выключить перемешивание' : 'Включить перемешивание', sub: 'S', icon: 'shuffle', type: 'act', value: 'toggle-shuffle', keywords: 'shuffle' });
     cmds.push({ group: 'Воспроизведение', label: 'Повтор: ' + ({ off: 'выключен', all: 'все треки', one: 'один трек' }[st.repeat] || 'выкл'), sub: 'R — переключить', icon: 'repeat', type: 'act', value: 'cycle-repeat', keywords: 'repeat повтор' });
     cmds.push({ group: 'Воспроизведение', label: st.muted ? 'Включить звук' : 'Выключить звук', sub: 'M', icon: st.muted ? 'volume-2' : 'volume-x', type: 'act', value: 'toggle-mute', keywords: 'mute звук тишина' });
@@ -803,9 +803,9 @@
     cmds.push({ group: 'Настройки', label: 'Горячие клавиши', sub: 'Справка', icon: 'keyboard', type: 'act', value: 'open-shortcuts', keywords: 'shortcuts клавиши справка' });
     cmds.push({ group: 'Настройки', label: 'Профиль и статистика', sub: 'Достижения и история', icon: 'user', type: 'act', value: 'open-profile', keywords: 'profile профиль статистика достижения' });
     NP.THEMES.forEach((t) => cmds.push({ group: 'Темы', label: 'Тема: ' + t.name, sub: t.ru + ' · ' + t.desc, icon: 'palette', type: 'theme', value: t.id, keywords: 'тема оформление theme ' + t.id + ' ' + t.ru }));
-    (NP.CURATED_PLAYLISTS || []).forEach((p) => cmds.push({ group: 'Плейлисты', label: p.title, sub: 'Плейлист · ' + (p.description || ''), icon: 'list-music', type: 'playlist', value: p.id, keywords: 'плейлист подборка слушать ' + p.title }));
+    ['yandex', 'vk', 'spotify', 'soundcloud'].forEach((id) => (NP.providers.playlists(id) || []).forEach((p) => cmds.push({ group: 'Плейлисты', label: p.title, sub: 'Из сервиса · ' + ui.tracksWord((p.trackIds || []).length), icon: 'list-music', type: 'playlist', value: p.id, keywords: 'плейлист подборка слушать ' + p.title })));
     (st.userPlaylists || []).forEach((p) => cmds.push({ group: 'Плейлисты', label: p.title, sub: 'Мой плейлист · ' + ui.tracksWord((p.trackIds || []).length), icon: 'list-music', type: 'playlist', value: p.id, keywords: 'плейлист мой ' + p.title }));
-    NP.TRACKS.forEach((t) => cmds.push({ group: 'Треки', label: t.title, sub: t.artist + ' · ' + t.genre, icon: 'music', type: 'track', value: t.id, cover: NP.coverFor(t), keywords: 'трек песня слушать ' + t.artist + ' ' + (t.album || '') + ' ' + (t.genre || '') }));
+    NP.allTracks().slice(0, 300).forEach((t) => cmds.push({ group: 'Треки', label: t.title, sub: t.artist, icon: 'music', type: 'track', value: t.id, cover: NP.coverFor(t), keywords: 'трек песня слушать ' + t.artist + ' ' + (t.album || '') + ' ' + (t.genre || '') }));
     return cmds;
   };
   function norm(s) { return String(s || '').toLowerCase().replace(/ё/g, 'е'); }
@@ -857,7 +857,7 @@
           <span class="palette-item-main"><b>${esc(c.label)}</b>${c.sub ? `<small>${esc(c.sub)}</small>` : ''}</span>${mark}
         </button>`;
       });
-      if (!items.length) html = `<div class="palette-empty">${icon('search')}<span>Ничего не найдено. Попробуйте «тема», «очередь», «Aurora» или «настройки».</span></div>`;
+      if (!items.length) html = `<div class="palette-empty">${icon('search')}<span>Ничего не найдено. Попробуйте «тема», «очередь» или «настройки».</span></div>`;
       list.innerHTML = html;
       const sel = list.querySelector('.palette-item.sel');
       if (sel && sel.scrollIntoView) sel.scrollIntoView({ block: 'nearest' });
@@ -897,7 +897,7 @@
     const fake = { dataset: {} };
     try {
       if (c.type === 'nav') this.nav(c.value);
-      else if (c.type === 'act') { const fn = this.actions[c.value]; if (fn) fn.call(this, fake); }
+      else if (c.type === 'act') { if (this.gated && !this.gateAllows(c.value)) { this.syncGate(); return; } const fn = this.actions[c.value]; if (fn) fn.call(this, fake); }
       else if (c.type === 'theme') {
         NP.player.setTheme(c.value);
         const t = NP.THEMES.find((x) => x.id === c.value);
@@ -905,8 +905,9 @@
       } else if (c.type === 'playlist') {
         this.nav('#/playlist/' + encodeURIComponent(c.value));
       } else if (c.type === 'track') {
-        const idx = NP.TRACKS.findIndex((t) => t.id === c.value);
-        if (idx >= 0) NP.player.playContext(NP.TRACKS, idx, { type: 'demo', id: 'all', name: 'Все треки Novera' });
+        const list = NP.allTracks();
+        const idx = list.findIndex((t) => t.id === c.value);
+        if (idx >= 0) NP.player.playContext(list, idx, { type: 'library', id: 'all', name: 'Вся музыка' });
       } else if (c.type === 'search') {
         this.setSearch(c.value);
         this.nav('#/search');
