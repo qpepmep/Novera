@@ -4,18 +4,28 @@
   const NP = (window.NP = window.NP || {});
 
   /* Версия приложения (показывается в интерфейсе и в кнопке «Скачать приложение»). */
-  NP.APP_VERSION = '1.1.1';
+  NP.APP_VERSION = '1.1.2';
   NP.APP_VERSION_NAME = '1.1';
   NP.DOWNLOAD_URL = 'https://github.com/qpepmep/Novera/releases/latest/download/Novera.exe';
   NP.RELEASES_URL = 'https://github.com/qpepmep/Novera/releases';
-  /* Страница входа VK (implicit flow официального клиента vk.com): после входа VK
-     перенаправляет на oauth.vk.ru/blank.html#access_token=… — этот адрес и разбирает Novera. */
-  NP.VK_AUTH_URL = 'https://oauth.vk.com/authorize?client_id=6287487&scope=audio%2Coffline&redirect_uri=https%3A%2F%2Foauth.vk.com%2Fblank.html&display=page&response_type=token&revoke=1';
+  /* Страница входа VK (implicit flow официального приложения «VK Музыка», client_id 6767438):
+     после входа VK перенаправляет на oauth.vk.ru/blank.html#access_token=… — этот адрес
+     и разбирает Novera. */
+  NP.VK_AUTH_URL = 'https://oauth.vk.com/authorize?client_id=6767438&scope=audio%2Coffline&redirect_uri=https%3A%2F%2Foauth.vk.com%2Fblank.html&display=page&response_type=token&revoke=1';
 
   /* История версий — простыми словами, без технических подробностей. */
   NP.CHANGELOG = [
     {
-      version: '1.1.1', date: '22 декабря 2026', title: 'Вход через VK в один клик', current: true,
+      version: '1.1.2', date: '22 декабря 2026', title: 'Вход через VK снова работает', current: true,
+      summary: 'VK обновил страницу входа — теперь окно входа открывает приложение «VK Музыка», и вход по телефону или почте с паролем снова проходит как обычно.',
+      changes: [
+        { icon: 'login', text: 'Кнопка «Войти через VK» в Novera.exe снова открывает рабочее окно входа: телефон или почта, пароль и код подтверждения принимаются без ошибки «Unknown method passed».' },
+        { icon: 'globe', text: 'В веб-версии ссылка «Войти через VK» ведёт на ту же рабочую страницу входа — после входа всё так же скопируйте ссылку из адресной строки и вставьте её в поле.' },
+        { icon: 'music', text: 'VK Музыка подключается и импортирует треки и плейлисты как раньше — токен теперь выдаётся приложением «VK Музыка», поэтому каталог и воспроизведение остаются доступны.' },
+      ],
+    },
+    {
+      version: '1.1.1', date: '22 декабря 2026', title: 'Вход через VK в один клик',
       summary: 'VK Музыку теперь можно подключить прямо из Novera — без поиска токенов на сторонних сайтах.',
       changes: [
         { icon: 'login', text: 'В Novera.exe появилась кнопка «Войти через VK»: открывается отдельное окно входа VK, после входа Novera сама подключает VK Музыку и импортирует ваши треки и плейлисты.' },

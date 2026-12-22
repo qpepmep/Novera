@@ -160,7 +160,7 @@ def scenario_gate(s):
                  vkLink: a ? { href: a.getAttribute('href'), target: a.getAttribute('target'), rel: a.getAttribute('rel') || '', text: a.innerText.trim() } : null }; }""")
     print('  gate modal:', modal)
     check(modal and modal['card'] and modal['token'] and modal['steps'], 'gate card must open working provider form')
-    check(modal['vkLink'] and 'oauth.vk.com/authorize' in modal['vkLink']['href'] and 'client_id=6287487' in modal['vkLink']['href']
+    check(modal['vkLink'] and 'oauth.vk.com/authorize' in modal['vkLink']['href'] and 'client_id=6767438' in modal['vkLink']['href']
           and modal['vkLink']['target'] == '_blank' and 'noopener' in modal['vkLink']['rel'] and 'Войти через VK' in modal['vkLink']['text'],
           'VK card must offer a «Войти через VK» OAuth link in the web version: %r' % (modal.get('vkLink'),))
     pg.keyboard.press('Escape')
@@ -173,14 +173,14 @@ def scenario_gate(s):
         current: ((document.querySelector('#view .release.current .release-ver b') || {}).innerText || '').trim(), changes: document.querySelectorAll('#view .release.current .release-list li').length,
         dl: [...document.querySelectorAll('#view a')].filter(a => /Скачать приложение/.test(a.innerText)).map(a => a.href), dlVisible: [...document.querySelectorAll('#view a')].some(a => /Скачать приложение/.test(a.innerText) && a.offsetParent) })""")
     print('  versions:', json.dumps(ver, ensure_ascii=False))
-    check(ver['title'] == 'Что нового' and '1.1.1' in ver['releases'] and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'] and ver['current'] == '1.1.1', 'versions page must list 1.1.1 (current), 1.1.0 and 1.0.0')
+    check(ver['title'] == 'Что нового' and '1.1.2' in ver['releases'] and '1.1.1' in ver['releases'] and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'] and ver['current'] == '1.1.2', 'versions page must list 1.1.2 (current), 1.1.1, 1.1.0 and 1.0.0')
     check(ver['changes'] >= 3 and ver['dlVisible'] and ver['dl'] and ver['dl'][0].endswith('/releases/latest/download/Novera.exe'), 'web versions page must offer the exe download')
     s.shot('gate-versions')
 
     # Top bar download button with version (web only) + no native titlebar in browser.
     top = s.ev("() => { const a = document.querySelector('#topbar-download'); return { visible: !!(a && a.offsetParent), href: a && a.href, text: a ? a.innerText.replace(/\\n/g, ' ') : '', titlebar: !!document.querySelector('#titlebar').offsetParent, shellLocal: !!NP.providers.localShell }; }")
     print('  topbar:', json.dumps(top, ensure_ascii=False))
-    check(top['visible'] and top['href'].endswith('/releases/latest/download/Novera.exe') and 'Скачать приложение' in top['text'] and '1.1.1' in top['text'], 'web top bar must show «Скачать приложение» with version')
+    check(top['visible'] and top['href'].endswith('/releases/latest/download/Novera.exe') and 'Скачать приложение' in top['text'] and '1.1.2' in top['text'], 'web top bar must show «Скачать приложение» with version')
     check(not top['titlebar'] and not top['shellLocal'], 'native titlebar must be hidden in the web version')
 
     # Integrations: exactly 4 compact cards + «Как подключить» modal.
@@ -296,7 +296,7 @@ def scenario_vk(s):
                  metaAll: JSON.stringify(NP.PROVIDERS_META.vk || {}) }; }""")
     print('  vk web login:', json.dumps(login, ensure_ascii=False))
     auth_href = login['link']['href'] if login['link'] else ''
-    check(login['link'] and auth_href == login['authUrl'] and 'client_id=6287487' in auth_href and 'response_type=token' in auth_href
+    check(login['link'] and auth_href == login['authUrl'] and 'client_id=6767438' in auth_href and 'response_type=token' in auth_href
           and 'blank.html' in auth_href and 'audio' in auth_href and 'offline' in auth_href, 'VK auth link must use the VK OAuth implicit flow: %r' % (login['link'],))
     check(login['link']['target'] == '_blank' and 'noopener' in login['link']['rel'] and 'Войти через VK' in login['link']['text'], 'VK login link must open a new tab safely: %r' % (login['link'],))
     check('Ссылка после входа' in login['label'] and login['tokenType'] == 'password' and login['detailsOpen'] is False, 'VK web card must ask for the link after login and hide advanced fields: %r' % (login,))

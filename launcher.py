@@ -26,11 +26,13 @@ import webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 APP_NAME = 'Novera'
-APP_BUILD = '2026.12.22.5'  # сборка оболочки: старая запущенная версия не переиспользуется новой
+APP_BUILD = '2026.12.22.6'  # сборка оболочки: старая запущенная версия не переиспользуется новой
 DEFAULT_PORT = 47317
-# Вход в VK Музыку (implicit flow официального клиента vk.com): после входа VK
-# перенаправляет на https://oauth.vk.ru/blank.html#access_token=… — этот адрес и ловит окно входа.
-VK_AUTH_URL = ('https://oauth.vk.com/authorize?client_id=6287487&scope=audio%2Coffline'
+# Вход в VK Музыку (implicit flow официального приложения «VK Музыка», client_id 6767438):
+# после входа VK перенаправляет на https://oauth.vk.ru/blank.html#access_token=… — этот адрес
+# и ловит окно входа. Старый client_id 6287487 VK больше не пускает через страницу входа
+# («Unknown method passed [3]» на шаге ввода телефона/почты).
+VK_AUTH_URL = ('https://oauth.vk.com/authorize?client_id=6767438&scope=audio%2Coffline'
                '&redirect_uri=https%3A%2F%2Foauth.vk.com%2Fblank.html&display=page&response_type=token&revoke=1')
 VK_AUTH_HOSTS = {'oauth.vk.ru', 'oauth.vk.com', 'vk.com', 'm.vk.com', 'vk.ru', 'm.vk.ru'}
 VK_TEST_TOKEN = 'vk1.a.mock-token'

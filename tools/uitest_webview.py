@@ -70,7 +70,7 @@ with sync_playwright() as p:
     assert env['winBtns'] == ['win-minimize', 'win-maximize', 'win-close'], 'custom window buttons missing: %r' % (env['winBtns'],)
     assert env['api'] and 'vk_login' in env['apiList'], 'pywebview window API must expose window_cmd and vk_login: %r' % (env['apiList'],)
     assert not env['dlBtnVisible'], 'web download button must be hidden inside the exe'
-    assert env['version'] == '1.1.1' and env['gated'] == (not env['connected']), 'gate must match connected services'
+    assert env['version'] == '1.1.2' and env['gated'] == (not env['connected']), 'gate must match connected services'
 
     # Window state round-trip through the real frameless window (maximize -> restore).
     win_ok = ev("""async () => {
@@ -126,7 +126,7 @@ with sync_playwright() as p:
         releasesLink: [...document.querySelectorAll('#view a')].some(a => /Все выпуски/.test(a.innerText) && a.href.indexOf('github.com/qpepmep/Novera/releases') > 0) })""")
     print('versions:', json.dumps(ver, ensure_ascii=False))
     shot('wv-versions')
-    assert ver['title'] == 'Что нового' and '1.1.1' in ver['releases'] and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'], 'versions page broken: %r' % (ver,)
+    assert ver['title'] == 'Что нового' and '1.1.2' in ver['releases'] and '1.1.1' in ver['releases'] and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'], 'versions page broken: %r' % (ver,)
     assert not ver['dlVisible'] and ver['releasesLink'], 'exe should link to releases instead of downloading itself'
 
     # ---------------------------------------------------------------- integrations page

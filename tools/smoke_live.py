@@ -49,11 +49,11 @@ def main():
         assert gate['protocol'] == 'https:', 'not https'
         assert gate['redirectUri'] == URL, 'redirectUri %r != %r' % (gate['redirectUri'], URL)
         assert not gate['localShell'], 'web version must not detect desktop shell'
-        assert gate['version'] == '1.1.1', 'unexpected version: %r' % (gate['version'],)
+        assert gate['version'] == '1.1.2', 'unexpected version: %r' % (gate['version'],)
         assert not gate['hidden'] and gate['gated'], 'live web app must show the gate without connected services'
         assert gate['cards'] == ['yandex', 'vk', 'spotify', 'soundcloud'], 'gate cards: %r' % (gate['cards'],)
         assert gate['tracks'] == 0 and gate['demoMeta'] == ['yandex', 'vk', 'spotify', 'soundcloud'], 'demo music still present: %r' % (gate,)
-        assert gate['dl'] and gate['dl']['href'] == EXE and 'Скачать приложение' in gate['dl']['text'] and '1.1.1' in gate['dl']['text'], 'topbar download button wrong: %r' % (gate['dl'],)
+        assert gate['dl'] and gate['dl']['href'] == EXE and 'Скачать приложение' in gate['dl']['text'] and '1.1.2' in gate['dl']['text'], 'topbar download button wrong: %r' % (gate['dl'],)
         assert not gate['titlebar'], 'frameless titlebar must stay hidden in a normal browser'
         assert gate['themes'] == 8, 'themes count'
 
@@ -79,7 +79,7 @@ def main():
         assert integ['steps'] == ['yandex', 'vk', 'spotify', 'soundcloud'], 'steps buttons: %r' % (integ['steps'],)
         assert integ['yandex'] and integ['yandex']['login'] and not integ['yandex']['client'] and not integ['yandex']['oldApi'], 'yandex card wrong: %r' % (integ['yandex'],)
         assert ('яндекс' in integ['yandex']['tag'].lower() or 'код' in integ['yandex']['tag'].lower()) and integ['yandex']['url'].startswith('https://api.music.yandex.net/'), 'yandex device-flow tag/url: %r' % (integ['yandex'],)
-        assert integ['vk']['type'] == 'password' and integ['vk']['href'] == pg.evaluate('() => NP.VK_AUTH_URL') and 'client_id=6287487' in integ['vk']['href'] and integ['vk']['target'] == '_blank', 'VK web login link wrong: %r' % (integ['vk'],)
+        assert integ['vk']['type'] == 'password' and integ['vk']['href'] == pg.evaluate('() => NP.VK_AUTH_URL') and 'client_id=6767438' in integ['vk']['href'] and integ['vk']['target'] == '_blank', 'VK web login link wrong: %r' % (integ['vk'],)
         assert 'Войти через VK' in integ['vk']['text'] and 'Ссылка после входа' in integ['vk']['label'] and integ['vk']['prompt'] and not integ['vk']['old'], 'VK web card text wrong: %r' % (integ['vk'],)
         pg.evaluate("() => { document.querySelector('#view #prov-yandex [data-action=\"provider-steps\"]').click(); return 1; }")
         pg.wait_for_timeout(450)
@@ -89,14 +89,14 @@ def main():
         pg.keyboard.press('Escape')
         pg.wait_for_timeout(350)
 
-        # 3. «Что нового»: версии 1.1.1, 1.1.0 и 1.0.0, кнопка скачивания.
+        # 3. «Что нового»: версии 1.1.2, 1.1.1, 1.1.0 и 1.0.0, кнопка скачивания.
         pg.evaluate("() => { location.hash = '#/versions'; return 1; }")
         pg.wait_for_timeout(700)
         ver = pg.evaluate("""() => ({ title: ((document.querySelector('#view .page-title') || {}).innerText || '').trim(),
             releases: [...document.querySelectorAll('#view .release-ver b')].map(b => b.innerText.trim()),
             dl: [...document.querySelectorAll('#view a')].filter(a => /Скачать приложение/.test(a.innerText)).map(a => a.href) })""")
         print('versions:', json.dumps(ver, ensure_ascii=False))
-        assert ver['title'] == 'Что нового' and '1.1.1' in ver['releases'] and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'], 'versions page wrong: %r' % (ver,)
+        assert ver['title'] == 'Что нового' and '1.1.2' in ver['releases'] and '1.1.1' in ver['releases'] and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'], 'versions page wrong: %r' % (ver,)
         assert EXE in ver['dl'], 'versions download link missing'
 
         # 4. Лендинг: новые тексты, без упоминаний удалённого демо-каталога и битых картинок.
@@ -117,7 +117,7 @@ def main():
             services: [...document.querySelectorAll('#services .svc-card')].map(c => ((c.querySelector('.svc-name b') || {}).innerText || '').trim()),
             imgs: [...document.querySelectorAll('img')].map(i => ({ src: i.getAttribute('src'), ok: i.complete && i.naturalWidth > 0 })),
             exeLinks: [...document.querySelectorAll('a')].filter(a => /releases\\/latest\\/download\\/Novera\\.exe/.test(a.href)).length,
-            hasFaq: /Куда делся демо-каталог/.test(document.body.innerText), hasNew: /1\\.1\\.1/.test(document.body.innerText), hasVk: /Войти через VK/.test(document.body.innerText),
+            hasFaq: /Куда делся демо-каталог/.test(document.body.innerText), hasNew: /1\\.1\\.2/.test(document.body.innerText), hasVk: /Войти через VK/.test(document.body.innerText),
         })""")
         bad_imgs = [i for i in site['imgs'] if not i['ok']]
         print('site:', json.dumps({k: site[k] for k in ('title', 'services', 'exeLinks', 'hasFaq', 'hasNew')}, ensure_ascii=False), 'images=%d bad=%r' % (len(site['imgs']), bad_imgs))
