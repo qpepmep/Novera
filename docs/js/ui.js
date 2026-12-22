@@ -30,7 +30,7 @@
     const arts = (tracks || []).slice(0, 4).map((t) => t && t.cover).filter(Boolean);
     let inner;
     if (!arts.length) inner = `<span class="mosaic-empty">${icon('music')}</span>`;
-    else if (arts.length === 1) inner = `<img src="${esc(arts[0])}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=3'">`;
+    else if (arts.length === 1) inner = `<img src="${esc(arts[0])}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=4'">`;
     else inner = arts.slice(0, 4).map((a) => `<img src="${esc(a)}" alt="" loading="lazy" onerror="this.onerror=null;this.remove()">`).join('');
     return `<div class="mosaic ${arts.length <= 1 ? 'single' : ''} ${cls || ''}" style="--m-c1:${c1};--m-c2:${c2}">${inner}</div>`;
   }
@@ -401,7 +401,7 @@
       if (!NP.providers.canPlay(t) && t.externalUrl) extra.unshift(`<button class="icon-btn sm" data-action="open-external" data-track-id="${esc(t.id)}" title="Открыть в сервисе">${icon('external')}</button>`);
       return `<div class="track-row reveal ${isCur ? 'is-current' : ''}" data-track-id="${esc(t.id)}" role="button" tabindex="0" aria-label="Играть: ${esc(t.title)} — ${esc(t.artist)}">
         <div class="tr-index"><span class="tr-num">${i + 1}</span><span class="tr-play">${icon('play')}</span><span class="tr-bars"><i></i><i></i><i></i></span></div>
-        <img class="tr-cover" src="${esc(NP.coverFor(t))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=3'">
+        <img class="tr-cover" src="${esc(NP.coverFor(t))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=4'">
         <div class="tr-main">
           <div class="tr-title">${esc(t.title)}${t.provider ? ` ${providerChip(t)}` : ''}</div>
           <div class="tr-artist">${esc(t.artist)}</div>
@@ -534,7 +534,7 @@
         const tb = $('#pb-title'), ta = $('#pb-artist'), nt = $('#np-title'), na = $('#np-artist');
         if (tb) tb.textContent = 'Tishora'; if (ta) ta.textContent = this.gated ? 'Подключите сервис' : 'Выберите трек';
         if (nt) nt.textContent = '—'; if (na) na.textContent = '—';
-        ['#pb-cover', '#np-art', '#hero-disc-cover'].forEach((sel) => { const el = $(sel); if (el) el.src = 'assets/logo.svg?v=3'; });
+        ['#pb-cover', '#np-art', '#hero-disc-cover'].forEach((sel) => { const el = $(sel); if (el) el.src = 'assets/logo.svg?v=4'; });
         const npv = $('#np-lyrics'); if (npv) npv.innerHTML = '';
         this.syncLikes(); this.renderQueue(); this.refreshCurrentRows(); this.updateDocTitle();
         return;
@@ -737,7 +737,7 @@
       const upcoming = q.slice(idx + 1);
       const nowHTML = cur ? `<div class="q-item q-now" data-queue-index="${idx}">
           <span class="q-bars"><i></i><i></i><i></i><i></i></span>
-          <img class="q-cover" src="${esc(NP.coverFor(cur))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=3'">
+          <img class="q-cover" src="${esc(NP.coverFor(cur))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=4'">
           <div class="q-main"><div class="q-title">${esc(cur.title)}</div><div class="q-artist">${esc(cur.artist)}</div></div>
           <span class="q-dur">${cur.duration > 0 ? U.fmtTime(cur.duration) : ''}</span>
         </div>` : '';
@@ -752,7 +752,7 @@
         <div class="queue-list" id="queue-list">
           ${upcoming.map((t, k) => { const i = idx + 1 + k; return `<div class="q-item" draggable="true" data-queue-index="${i}" data-track-id="${esc(t.id)}">
             <span class="q-drag">${icon('drag')}</span>
-            <img class="q-cover" src="${esc(NP.coverFor(t))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=3'">
+            <img class="q-cover" src="${esc(NP.coverFor(t))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=4'">
             <div class="q-main"><div class="q-title">${esc(t.title)}</div><div class="q-artist">${esc(t.artist)}</div></div>
             <span class="q-dur">${t.duration > 0 ? U.fmtTime(t.duration) : ''}</span>
             <button class="icon-btn sm q-remove" data-action="queue-remove" data-index="${i}" title="Убрать из очереди">${icon('x')}</button>

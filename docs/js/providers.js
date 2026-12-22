@@ -490,7 +490,7 @@
       return {
         id: 'spotify:' + t.id, provider: 'spotify', providerId: t.id,
         title: t.name, artist: (t.artists || []).map((a) => a.name).join(', ') || 'Spotify',
-        album: (t.album && t.album.name) || '', cover: (images[0] && images[0].url) || (images[1] && images[1].url) || 'assets/logo.svg?v=3',
+        album: (t.album && t.album.name) || '', cover: (images[0] && images[0].url) || (images[1] && images[1].url) || 'assets/logo.svg?v=4',
         duration: (t.duration_ms || 0) / 1000, src: t.preview_url || null,
         externalUrl: (t.external_urls && t.external_urls.spotify) || null,
         year: t.album && t.album.release_date ? parseInt(t.album.release_date.slice(0, 4), 10) : null,
@@ -788,7 +788,7 @@
       if (!t) return null;
       const artists = (t.artists || []).map((a) => a.name).filter(Boolean).join(', ');
       const albums = t.albums || [];
-      let cover = 'assets/logo.svg?v=3';
+      let cover = 'assets/logo.svg?v=4';
       if (t.coverUri) cover = 'https://' + t.coverUri.replace('%%', '400x400');
       else if (albums[0] && albums[0].coverUri) cover = 'https://' + albums[0].coverUri.replace('%%', '400x400');
       return {
@@ -1013,7 +1013,7 @@
       const url = String(raw.url || raw.fileUrl || '');
       const playable = this.vkUsableUrl(url);
       const artist = raw.artist || ((raw.main_artists || []).map((a) => a && a.name).filter(Boolean).join(', ')) || 'VK Музыка';
-      const cover = this.vkPhoto(raw.thumb) || this.vkPhoto(raw.album && raw.album.thumb) || 'assets/logo.svg?v=3';
+      const cover = this.vkPhoto(raw.thumb) || this.vkPhoto(raw.album && raw.album.thumb) || 'assets/logo.svg?v=4';
       const fullId = ownerId + '_' + raw.id;
       const now = Date.now();
       return {

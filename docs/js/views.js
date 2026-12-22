@@ -52,7 +52,7 @@
     const c1 = (al.colors && al.colors[0]) || '#3ef0c2', c2 = (al.colors && al.colors[1]) || '#8b5cf6';
     return `<a class="card reveal" href="#/album/${encodeURIComponent(al.id)}">
       <div class="card-art">
-        <div class="mosaic single" style="--m-c1:${c1};--m-c2:${c2}"><img src="${esc(NP.coverFor(al))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=3'"></div>
+        <div class="mosaic single" style="--m-c1:${c1};--m-c2:${c2}"><img src="${esc(NP.coverFor(al))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=4'"></div>
         <span class="card-tag">${esc(al.year || 'Альбом')}</span>
         <button class="card-play" data-action="play-album" data-id="${esc(al.id)}" aria-label="Слушать ${esc(al.title)}">${icon('play')}</button>
       </div>
@@ -63,7 +63,7 @@
   function artistCard(a) {
     return `<a class="card artist-card reveal" href="#/artist/${encodeURIComponent(a.name)}">
       <div class="card-art round">
-        <div class="mosaic single round"><img src="${esc(a.cover)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=3'"></div>
+        <div class="mosaic single round"><img src="${esc(a.cover)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=4'"></div>
         <button class="card-play" data-action="play-artist" data-name="${esc(a.name)}" aria-label="Слушать ${esc(a.name)}">${icon('play')}</button>
       </div>
       <div class="card-title">${esc(a.name)}</div>
@@ -72,7 +72,7 @@
   }
   function tileCard(t, listName) {
     return `<button class="tile reveal" data-action="play-from-list" data-list="${listName}" data-track-id="${esc(t.id)}" title="Играть ${esc(t.title)}">
-      <div class="tile-art"><img src="${esc(NP.coverFor(t))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=3'"><span class="tile-play">${icon('play')}</span></div>
+      <div class="tile-art"><img src="${esc(NP.coverFor(t))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=4'"><span class="tile-play">${icon('play')}</span></div>
       <div class="tile-title">${esc(t.title)}</div>
       <div class="tile-sub">${esc(t.artist)}</div>
     </button>`;
@@ -101,7 +101,7 @@
     const all = NP.allTracks();
     const cur = NP.player.current();
     const dateStr = new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
-    const heroCover = cur ? NP.coverFor(cur) : 'assets/logo.svg?v=3';
+    const heroCover = cur ? NP.coverFor(cur) : 'assets/logo.svg?v=4';
     const services = ['yandex', 'vk', 'spotify'];
     const hasContent = recent.length || userPls.length || providerPls.length || albums.length || artists.length;
 
@@ -146,7 +146,7 @@
       </div>
       <div class="hero-visual" aria-hidden="true">
         <div class="hero-orb orb-1"></div><div class="hero-orb orb-2"></div><div class="hero-orb orb-3"></div>
-        <div class="hero-disc"><div class="hero-disc-ring"></div><img id="hero-disc-cover" src="${esc(heroCover)}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=3'"></div>
+        <div class="hero-disc"><div class="hero-disc-ring"></div><img id="hero-disc-cover" src="${esc(heroCover)}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=4'"></div>
         ${services.map((id) => { const m = NP.PROVIDERS_META[id]; return `<div class="hero-svc hero-svc-${id}" style="--pc:${m.color};--pbg:${m.bg}"><span>${esc(m.icon)}</span></div>`; }).join('')}
       </div>
     </section>
@@ -446,7 +446,7 @@
     const key = this.reg('album', tracks, { type: 'album', id: al.id, name: al.title });
     const colors = al.colors || ['#3ef0c2', '#8b5cf6'];
     return `<section class="page-hero reveal" style="--h1:${colors[0]};--h2:${colors[1]}">
-        <div class="ph-art"><div class="ph-cover"><img src="${esc(NP.coverFor(al))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=3'"></div></div>
+        <div class="ph-art"><div class="ph-cover"><img src="${esc(NP.coverFor(al))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=4'"></div></div>
         <div class="ph-copy">
           <div class="ph-type">${icon('disc')}Альбом</div>
           <h1>${esc(al.title)}</h1>
@@ -470,7 +470,7 @@
     const albums = NP.getAlbums().filter((a) => a.tracks.some((t) => t.artist === name));
     const colors = first.colors || ['#3ef0c2', '#8b5cf6'];
     return `<section class="page-hero artist-hero reveal" style="--h1:${colors[0]};--h2:${colors[1]}">
-        <div class="ph-art round"><div class="ph-cover round"><img src="${esc(NP.coverFor(first))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=3'"></div></div>
+        <div class="ph-art round"><div class="ph-cover round"><img src="${esc(NP.coverFor(first))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=4'"></div></div>
         <div class="ph-copy">
           <div class="ph-type">${icon('mic')}Исполнитель</div>
           <h1>${esc(name)}</h1>

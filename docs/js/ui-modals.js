@@ -58,7 +58,7 @@
     menu.className = 'ctx-menu';
     menu.setAttribute('role', 'menu');
     menu.innerHTML = `<div class="ctx-head">
-        <img src="${esc(NP.coverFor(t))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=3'">
+        <img src="${esc(NP.coverFor(t))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=4'">
         <div class="ctx-head-main"><b>${esc(t.title)}</b><span>${esc(t.artist)}</span></div>
         ${t.duration > 0 ? `<span class="ctx-head-dur">${U.fmtTime(t.duration)}</span>` : ''}
       </div>
@@ -429,7 +429,7 @@
           </div>
           <div class="prof-col">
             <h4>${icon('clock')}Последние прослушивания</h4>
-            ${events.length ? events.map((h) => { const t = NP.getTrack(h.id); return t ? `<button class="prof-event" data-action="profile-play" data-track-id="${esc(t.id)}" type="button"><img src="${esc(NP.coverFor(t))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=3'"><span><b>${esc(t.title)}</b><small>${esc(t.artist)} · ${esc(fmtDate(h.at || Date.now()))}</small></span>${icon('play')}</button>` : ''; }).join('') : '<p class="set-text">История пока пуста.</p>'}
+            ${events.length ? events.map((h) => { const t = NP.getTrack(h.id); return t ? `<button class="prof-event" data-action="profile-play" data-track-id="${esc(t.id)}" type="button"><img src="${esc(NP.coverFor(t))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=4'"><span><b>${esc(t.title)}</b><small>${esc(t.artist)} · ${esc(fmtDate(h.at || Date.now()))}</small></span>${icon('play')}</button>` : ''; }).join('') : '<p class="set-text">История пока пуста.</p>'}
           </div>
         </div>
         <div class="prof-ach">
@@ -526,7 +526,7 @@
       }).join('');
     };
     const body = `<div class="pick">
-        <div class="pick-track"><img src="${esc(NP.coverFor(t))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=3'"><div><b>${esc(t.title)}</b><span>${esc(t.artist)}</span></div></div>
+        <div class="pick-track"><img src="${esc(NP.coverFor(t))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=4'"><div><b>${esc(t.title)}</b><span>${esc(t.artist)}</span></div></div>
         <div class="pick-list" id="pick-list">${listHTML()}</div>
         <div class="pick-new"><input id="pick-new-title" type="text" maxlength="60" placeholder="Название нового плейлиста" autocomplete="off"><button class="btn primary sm" id="pick-new-btn" type="button">${icon('plus')}Создать</button></div>
       </div>`;
