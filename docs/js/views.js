@@ -116,6 +116,12 @@
     }
 
     const sections = [];
+    if (connected.length) {
+      sections.push(`<section class="section reveal"><div class="side-panel" style="background:linear-gradient(120deg,rgba(62,240,194,.18),rgba(139,92,246,.22));border:1px solid rgba(139,92,246,.3)">
+        <h2>${icon('wave')} Моя волна</h2><p>Бесконечное радио по твоему вкусу. Учитывает лайки, историю и пропуски.</p>
+        <button class="btn primary lg" data-action="start-my-wave">${icon('play')} Слушать волну</button>
+      </div></section>`);
+    }
     if (recent.length) {
       sections.push(`<section class="section reveal"><div class="section-head"><div><h2>Продолжить</h2><p>Вы недавно слушали</p></div><a class="link-more" href="#/recent">История ${icon('chevron-right')}</a></div><div class="tile-row">${recent.map((t) => tileCard(t, 'recent')).join('')}</div></section>`);
     }
@@ -713,6 +719,7 @@
   ui.action('shuffle-playlist', function (el) { this.playPlaylist(el.dataset.id, true); });
   ui.action('play-album', function (el) { this.playAlbum(el.dataset.id, false); });
   ui.action('shuffle-album', function (el) { this.playAlbum(el.dataset.id, true); });
+  ui.action('start-my-wave', function () { NP.myWave.start(); });
   ui.action('play-liked', function () { this.playLiked(false); });
   ui.action('shuffle-liked', function () { this.playLiked(true); });
   ui.action('play-artist', function (el) { this.playArtist(el.dataset.name, false); });
