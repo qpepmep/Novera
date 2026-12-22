@@ -262,10 +262,22 @@
           <input type="file" id="set-import-file" accept="application/json,.json" hidden>
         </div>
       </section>
+      <section class="set-sec" id="set-update">
+        <h3>${icon('refresh')}Обновления</h3>
+        <div class="set-row">
+          <div class="set-info"><b>Версия Novera</b><small class="js-upd-status">${esc(NP.updater ? NP.updater.statusText() : ('У вас версия ' + NP.APP_VERSION))}</small></div>
+          <div class="set-ctrl set-upd-actions">
+            <button class="btn sm glass js-upd-check" data-action="update-check" type="button">${icon('refresh')}Проверить обновления</button>
+            <button class="btn sm primary js-upd-action" data-action="update-open" type="button" hidden></button>
+          </div>
+        </div>
+        <p class="set-text js-upd-note"></p>
+      </section>
       <p class="set-about">Novera ${esc(NP.APP_VERSION)} · Яндекс Музыка, VK Музыка, Spotify, SoundCloud и локальные файлы · <a href="https://qpepmep.github.io/Novera/site/" target="_blank" rel="noopener">О Novera на сайте</a></p>
     </div>`;
     const m = NP.modal({ eyebrow: 'Настройки', title: 'Настройки Novera', size: 'md', className: 'settings-modal', body });
     const wrap = m.wrap;
+    if (NP.updater && NP.updater.syncSettings) { try { NP.updater.syncSettings(wrap); } catch (e) {} }
     const xf = $('#set-xfade', wrap);
     if (xf) {
       const s = NP.slider(xf, {

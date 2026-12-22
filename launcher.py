@@ -19,15 +19,30 @@ import os
 import sys
 import socket
 import threading
+import time
+import json
+import re
+import hashlib
+import shutil
+import subprocess
 import urllib.parse
 import urllib.request
+import urllib.error
 import posixpath
 import webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 APP_NAME = 'Novera'
-APP_BUILD = '2026.12.22.6'  # сборка оболочки: старая запущенная версия не переиспользуется новой
+APP_BUILD = '2026.12.22.7'  # сборка оболочки: старая запущенная версия не переиспользуется новой и не мешает автообновлению
 DEFAULT_PORT = 47317
+# Автообновление: последний выпуск на GitHub → ассет Novera.exe (размер и sha256 из ответа API).
+UPDATE_API_URL = 'https://api.github.com/repos/qpepmep/Novera/releases/latest'
+UPDATE_RELEASES_URL = 'https://github.com/qpepmep/Novera/releases'
+UPDATE_ASSET_NAME = 'Novera.exe'
+UPDATE_CACHE_SECONDS = 600
+UPDATE_MAX_API_BYTES = 512 * 1024
+UPDATE_ALLOWED_HOSTS = {'github.com', 'api.github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com'}
+UPDATE_ALLOWED_SUFFIXES = ('.githubusercontent.com',)
 # Вход в VK Музыку (implicit flow официального приложения «VK Музыка», client_id 6767438):
 # после входа VK перенаправляет на https://oauth.vk.ru/blank.html#access_token=… — этот адрес
 # и ловит окно входа. Старый client_id 6287487 VK больше не пускает через страницу входа
@@ -74,6 +89,609 @@ def resource_dir():
 
 
 APP_DIR = os.path.abspath(resource_dir())
+
+
+# ============================================================================
+# Автообновление (Novera.exe): проверка последнего выпуска на GitHub,
+# загрузка Novera.exe, проверка размера/sha256/PE-заголовка и замена файла.
+# ============================================================================
+
+def read_app_version():
+    """Версия приложения из встроенного docs/js/data.js (NP.APP_VERSION)."""
+    try:
+        with open(os.path.join(APP_DIR, 'js', 'data.js'), 'r', encoding='utf-8', errors='replace') as f:
+            text = f.read(131072)
+        m = re.search(r"NP\.APP_VERSION\s*=\s*['\"]([^'\"]+)['\"]", text)
+        if m:
+            return m.group(1).strip()
+    except Exception:
+        pass
+    return '0.0.0'
+
+
+APP_VERSION = read_app_version()
+
+
+def version_tuple(v):
+    """'1.10.2' -> (1, 10, 2, 0); нечисловые хвосты отбрасываются."""
+    parts = []
+    for p in re.split(r'[.\-+_]', str(v or '').strip().lstrip('vV'))[:4]:
+        m = re.match(r'^(\d+)', p)
+        parts.append(int(m.group(1)) if m else 0)
+    while len(parts) < 4:
+        parts.append(0)
+    return tuple(parts)
+
+
+def version_newer(latest, current):
+    return version_tuple(latest) > version_tuple(current)
+
+
+def is_release_version(v):
+    return bool(re.match(r'^\d+(?:\.\d+){1,3}$', str(v or '').strip()))
+
+
+def update_api_url():
+    return (os.environ.get('NOVERA_UPDATE_API') or '').strip() or UPDATE_API_URL
+
+
+def update_dir():
+    """Папка для скачанных обновлений (в тестах переопределяется NOVERA_UPDATE_DIR)."""
+    custom = (os.environ.get('NOVERA_UPDATE_DIR') or '').strip()
+    if custom:
+        path = custom
+    else:
+        base = os.environ.get('LOCALAPPDATA') or os.environ.get('APPDATA') or os.environ.get('TEMP') or os.path.expanduser('~')
+        path = os.path.join(base, 'Novera', 'Updates')
+    try:
+        os.makedirs(path, exist_ok=True)
+    except OSError:
+        pass
+    return path
+
+
+def update_url_allowed(url, api_url=None):
+    """Разрешаем только https на домены GitHub (и тот же origin, что у API-адреса в тестах)."""
+    try:
+        u = urllib.parse.urlsplit(url or '')
+        host = (u.hostname or '').lower()
+        port = u.port
+    except Exception:
+        return False
+    if not host or u.username or u.password or not u.scheme:
+        return False
+    scheme = u.scheme.lower()
+    if api_url:
+        try:
+            a = urllib.parse.urlsplit(api_url)
+            ahost = (a.hostname or '').lower()
+            aport = a.port or (443 if a.scheme == 'https' else 80)
+            uport = port or (443 if scheme == 'https' else 80)
+            if scheme == a.scheme.lower() and host == ahost and uport == aport:
+                return True
+        except Exception:
+            pass
+    if scheme != 'https' or port not in (None, 443):
+        return False
+    return host in UPDATE_ALLOWED_HOSTS or any(host.endswith(sfx) for sfx in UPDATE_ALLOWED_SUFFIXES)
+
+
+def file_sha256(path):
+    h = hashlib.sha256()
+    with open(path, 'rb') as f:
+        while True:
+            chunk = f.read(1024 * 256)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def looks_like_windows_exe(path):
+    try:
+        if os.path.getsize(path) < 1024:
+            return False
+        with open(path, 'rb') as f:
+            return f.read(2) == b'MZ'
+    except OSError:
+        return False
+
+
+def parse_release(data, current_version, api_url=None):
+    """Данные GitHub Release -> описание доступного обновления (или None, если обновления нет)."""
+    if not isinstance(data, dict):
+        return None
+    if data.get('draft') or data.get('prerelease'):
+        return None
+    tag = str(data.get('tag_name') or '').strip()
+    latest = tag.lstrip('vV')
+    if not is_release_version(latest) or not version_newer(latest, current_version):
+        return None
+    asset = None
+    for a in (data.get('assets') or []):
+        if isinstance(a, dict) and a.get('name') == UPDATE_ASSET_NAME:
+            asset = a
+            break
+    if asset is None:
+        return None
+    url = str(asset.get('browser_download_url') or '').strip()
+    if not update_url_allowed(url, api_url):
+        return None
+    try:
+        size = int(asset.get('size') or 0)
+    except Exception:
+        size = 0
+    if size < 0:
+        size = 0
+    sha = ''
+    m = re.match(r'^sha256:([0-9a-fA-F]{64})$', str(asset.get('digest') or '').strip())
+    if m:
+        sha = m.group(1).lower()
+    page = str(data.get('html_url') or '').strip()
+    if not update_url_allowed(page, api_url) and not (page.startswith('https://github.com/')):
+        page = UPDATE_RELEASES_URL
+    return {
+        'latest': latest,
+        'tag': tag or ('v' + latest),
+        'name': str(data.get('name') or ('Novera ' + latest)),
+        'notes': str(data.get('body') or '')[:20000],
+        'publishedAt': str(data.get('published_at') or ''),
+        'size': size,
+        'sha256': sha,
+        'url': url,
+        'pageUrl': page,
+    }
+
+
+def swap_executable(src, target):
+    """Заменить работающий target на src: переименовать старый exe в .old и скопировать новый.
+
+    На Windows запущенный exe нельзя перезаписать, но можно переименовать — этим и пользуемся.
+    """
+    old = target + '.old'
+    try:
+        if os.path.isfile(old):
+            os.remove(old)
+    except OSError:
+        pass
+    try:
+        os.rename(target, old)
+    except OSError:
+        return False
+    try:
+        shutil.copyfile(src, target)
+        if os.path.getsize(target) != os.path.getsize(src):
+            raise OSError('size mismatch')
+    except Exception:
+        try:
+            os.remove(target)
+        except OSError:
+            pass
+        try:
+            os.rename(old, target)
+        except OSError:
+            pass
+        return False
+    return True
+
+
+def wait_process_exit(pid, timeout=10.0):
+    """Дождаться завершения процесса pid (нужно новому exe, чтобы занять тот же порт)."""
+    try:
+        pid = int(pid)
+    except Exception:
+        return
+    if pid <= 0 or pid == os.getpid():
+        return
+    if sys.platform == 'win32':
+        try:
+            import ctypes
+            SYNCHRONIZE = 0x00100000
+            h = ctypes.windll.kernel32.OpenProcess(SYNCHRONIZE, False, pid)
+            if not h:
+                return  # процесс уже завершён
+            ctypes.windll.kernel32.WaitForSingleObject(h, int(timeout * 1000))
+            ctypes.windll.kernel32.CloseHandle(h)
+            return
+        except Exception:
+            pass
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        time.sleep(0.1)
+
+
+def child_env():
+    """Окружение для запуска нового Novera.exe из уже работающего frozen-процесса.
+
+    PyInstaller onefile передаёт своим процессам переменные _PYI_* (путь к распакованной
+    папке _MEI, уровень родителя). Если их унаследует новый exe, он решит, что он
+    дочерний процесс старой копии, и не распакуется заново — поэтому убираем их.
+    """
+    env = os.environ.copy()
+    for k in list(env):
+        ku = k.upper()
+        if ku.startswith('_PYI') or ku == '_MEIPASS2':
+            env.pop(k, None)
+    return env
+
+
+def cleanup_old_exe_async():
+    """Удалить <exe>.old после обновления (старый процесс мог ещё держать файл)."""
+    if not getattr(sys, 'frozen', False):
+        return
+    old = os.path.abspath(sys.executable) + '.old'
+    if not os.path.isfile(old):
+        return
+
+    def _clean():
+        for _ in range(40):
+            try:
+                os.remove(old)
+                return
+            except OSError:
+                time.sleep(0.5)
+
+    threading.Thread(target=_clean, name='novera-update-clean', daemon=True).start()
+
+
+def cleanup_update_files():
+    """Убрать старые скачанные обновления (старше суток), чтобы не копить файлы."""
+    d = update_dir()
+    try:
+        names = os.listdir(d)
+    except OSError:
+        return
+    cutoff = time.time() - 24 * 3600
+    for name in names:
+        low = name.lower()
+        if not (low.startswith('novera-') and (low.endswith('.exe') or low.endswith('.part'))):
+            continue
+        path = os.path.join(d, name)
+        try:
+            if os.path.getmtime(path) < cutoff:
+                os.remove(path)
+        except OSError:
+            pass
+
+
+def _update_error_text(exc):
+    if isinstance(exc, urllib.error.HTTPError):
+        return 'Не удалось скачать обновление (код %s). Попробуйте позже.' % exc.code
+    if isinstance(exc, urllib.error.URLError) or isinstance(exc, TimeoutError) or isinstance(exc, socket.timeout):
+        return 'Не удалось скачать обновление. Проверьте подключение к интернету.'
+    if isinstance(exc, RuntimeError):
+        return str(exc)
+    return 'Не удалось скачать обновление: %s' % exc
+
+
+class UpdateManager:
+    """Проверка обновлений GitHub, загрузка Novera.exe и установка с перезапуском."""
+
+    def __init__(self, current=None, api_url=None, update_dir=None, frozen=None, port=DEFAULT_PORT, exe_path=None):
+        self.current = current or APP_VERSION
+        self.api_url = (api_url or '').strip() or update_api_url()
+        self._dir_override = update_dir
+        self.frozen = bool(getattr(sys, 'frozen', False)) if frozen is None else bool(frozen)
+        self.exe_path = os.path.abspath(exe_path) if exe_path else ''
+        self.port = int(port or DEFAULT_PORT)
+        self._lock = threading.RLock()
+        self._release = None
+        self._phase = 'idle'
+        self._error = ''
+        self._progress = 0.0
+        self._received = 0
+        self._total = 0
+        self._checked_at = 0.0
+        self._install_started = False
+
+    # ------------------------------------------------------------------ state
+    def _dir(self):
+        if self._dir_override:
+            try:
+                os.makedirs(self._dir_override, exist_ok=True)
+            except OSError:
+                pass
+            return self._dir_override
+        return update_dir()
+
+    def _target_path(self, rel):
+        safe = re.sub(r'[^0-9A-Za-z._-]', '_', str(rel.get('latest') or '0'))
+        return os.path.join(self._dir(), 'Novera-%s.exe' % safe)
+
+    def snapshot(self):
+        with self._lock:
+            rel = self._release or {}
+            phase = self._phase
+            return {
+                'ok': True,
+                'phase': phase,
+                'current': self.current,
+                'latest': rel.get('latest', ''),
+                'tag': rel.get('tag', ''),
+                'name': rel.get('name', ''),
+                'notes': rel.get('notes', ''),
+                'publishedAt': rel.get('publishedAt', ''),
+                'size': int(rel.get('size') or 0),
+                'sha256': rel.get('sha256', ''),
+                'url': rel.get('url', ''),
+                'pageUrl': rel.get('pageUrl', UPDATE_RELEASES_URL),
+                'progress': round(float(self._progress), 4),
+                'received': int(self._received),
+                'total': int(self._total or rel.get('size') or 0),
+                'error': self._error if phase == 'error' else '',
+                'canInstall': bool(self.frozen and phase == 'ready' and rel and not self._install_started),
+                'frozen': bool(self.frozen),
+            }
+
+    # ------------------------------------------------------------------ check
+    def check(self, force=False):
+        with self._lock:
+            if self._phase in ('downloading', 'ready', 'installing'):
+                return self.snapshot()
+            now = time.monotonic()
+            if not force and self._checked_at and (now - self._checked_at) < UPDATE_CACHE_SECONDS:
+                return self.snapshot()
+            prev_phase = self._phase
+            if force:
+                self._phase = 'checking'
+        release, error = self._fetch_release()
+        with self._lock:
+            self._checked_at = time.monotonic()
+            if error:
+                if prev_phase in ('available', 'ready') and self._release:
+                    self._phase = prev_phase
+                else:
+                    self._phase = 'error'
+                    self._error = error
+                return self.snapshot()
+            self._error = ''
+            if release:
+                self._release = release
+                self._phase = 'available'
+                self._progress = 0.0
+                self._received = 0
+                self._total = int(release.get('size') or 0)
+                path = self._target_path(release)
+                if os.path.isfile(path):
+                    if not self._verify_file(path, release):
+                        self._phase = 'ready'
+                        self._progress = 1.0
+                        self._received = os.path.getsize(path)
+                    else:
+                        try:
+                            os.remove(path)
+                        except OSError:
+                            pass
+            else:
+                self._release = None
+                self._phase = 'uptodate'
+                self._progress = 0.0
+                self._received = 0
+                self._total = 0
+            return self.snapshot()
+
+    def _fetch_release(self):
+        url = self.api_url
+        try:
+            req = urllib.request.Request(url, headers={
+                'User-Agent': 'Novera/%s (%s)' % (self.current, APP_BUILD),
+                'Accept': 'application/vnd.github+json',
+                'X-GitHub-Api-Version': '2022-11-28',
+            }, method='GET')
+            with urllib.request.urlopen(req, timeout=12) as r:
+                if not update_url_allowed(r.geturl(), url):
+                    return None, 'Адрес проверки обновлений отклонён'
+                raw = r.read(UPDATE_MAX_API_BYTES + 1)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return None, ''
+            if exc.code in (403, 429):
+                return None, 'GitHub временно ограничил проверку обновлений. Попробуйте позже.'
+            return None, 'GitHub ответил ошибкой %s. Попробуйте позже.' % exc.code
+        except Exception:
+            return None, 'Не удалось связаться с GitHub. Проверьте подключение к интернету.'
+        if len(raw) > UPDATE_MAX_API_BYTES:
+            return None, 'GitHub вернул слишком большой ответ'
+        try:
+            data = json.loads(raw.decode('utf-8', 'replace'))
+        except Exception:
+            return None, 'GitHub вернул неожиданный ответ'
+        return parse_release(data, self.current, url), ''
+
+    def _verify_file(self, path, rel):
+        try:
+            if not os.path.isfile(path):
+                return 'Файл обновления не найден'
+            size = os.path.getsize(path)
+        except OSError:
+            return 'Файл обновления не найден'
+        if rel.get('size') and size != int(rel['size']):
+            return 'Размер файла обновления не совпадает'
+        if rel.get('sha256') and file_sha256(path) != str(rel['sha256']).lower():
+            return 'Контрольная сумма файла обновления не совпадает'
+        if not looks_like_windows_exe(path):
+            return 'Файл обновления не похож на приложение Windows'
+        return ''
+
+    # ------------------------------------------------------------------ download
+    def start_download(self):
+        with self._lock:
+            if self._phase in ('downloading', 'installing'):
+                return self.snapshot()
+            rel = self._release
+            if not rel:
+                return self.snapshot()
+            if self._phase == 'ready':
+                if not self._verify_file(self._target_path(rel), rel):
+                    return self.snapshot()
+                try:
+                    os.remove(self._target_path(rel))
+                except OSError:
+                    pass
+            if not update_url_allowed(rel.get('url'), self.api_url):
+                self._phase = 'error'
+                self._error = 'Ссылка на обновление отклонена'
+                return self.snapshot()
+            self._phase = 'downloading'
+            self._error = ''
+            self._progress = 0.0
+            self._received = 0
+            self._total = int(rel.get('size') or 0)
+            threading.Thread(target=self._download_worker, args=(dict(rel),), name='novera-update-dl', daemon=True).start()
+            return self.snapshot()
+
+    def _download_worker(self, rel):
+        dest = self._target_path(rel)
+        part = dest + '.part'
+        try:
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            req = urllib.request.Request(rel['url'], headers={
+                'User-Agent': 'Novera/%s (%s)' % (self.current, APP_BUILD),
+                'Accept': 'application/octet-stream',
+            }, method='GET')
+            expect = int(rel.get('size') or 0)
+            with urllib.request.urlopen(req, timeout=30) as r:
+                if not update_url_allowed(r.geturl(), self.api_url):
+                    raise RuntimeError('Ссылка на обновление отклонена')
+                clen = str(r.headers.get('Content-Length') or '').strip()
+                if clen.isdigit():
+                    clen_n = int(clen)
+                    if expect and clen_n != expect:
+                        raise RuntimeError('Размер файла обновления на сервере не совпадает')
+                    if not expect:
+                        expect = clen_n
+                with self._lock:
+                    self._total = expect
+                got = 0
+                with open(part, 'wb') as f:
+                    while True:
+                        chunk = r.read(64 * 1024)
+                        if not chunk:
+                            break
+                        f.write(chunk)
+                        got += len(chunk)
+                        if expect and got > expect:
+                            raise RuntimeError('Файл обновления больше ожидаемого')
+                        with self._lock:
+                            self._received = got
+                            self._progress = (got / expect) if expect else 0.0
+            check = dict(rel)
+            if not check.get('size') and expect:
+                check['size'] = expect
+            err = self._verify_file(part, check)
+            if err:
+                raise RuntimeError(err)
+            if os.path.isfile(dest):
+                os.remove(dest)
+            os.replace(part, dest)
+            with self._lock:
+                self._received = os.path.getsize(dest)
+                self._total = self._received
+                self._progress = 1.0
+                self._phase = 'ready'
+                self._error = ''
+        except Exception as exc:
+            try:
+                if os.path.isfile(part):
+                    os.remove(part)
+            except OSError:
+                pass
+            with self._lock:
+                self._phase = 'error'
+                self._error = _update_error_text(exc)
+                self._progress = 0.0
+
+    # ------------------------------------------------------------------ install
+    def install(self):
+        with self._lock:
+            rel = self._release
+            if not rel or self._phase != 'ready' or self._install_started:
+                return self.snapshot()
+            if not self.frozen:
+                # Из исходников exe не подменяем: только скачиваем и показываем статус.
+                return self.snapshot()
+            path = self._target_path(rel)
+            err = self._verify_file(path, rel)
+            if err:
+                self._phase = 'error'
+                self._error = err
+                return self.snapshot()
+            self._install_started = True
+            self._phase = 'installing'
+            self._error = ''
+            threading.Thread(target=self._install_worker, args=(path,), name='novera-update-install', daemon=True).start()
+            return self.snapshot()
+
+    def _install_worker(self, src):
+        time.sleep(1.0)  # даём интерфейсу показать «Перезапускаем…»
+        target = self.exe_path or os.path.abspath(sys.executable)
+        try:
+            if not swap_executable(src, target):
+                raise RuntimeError('Не удалось заменить файл приложения')
+            old = target + '.old'
+            args = [target, '--after-update', '--wait-pid', str(os.getpid()), '--port', str(self.port)]
+            try:
+                subprocess.Popen(args, close_fds=True, cwd=os.path.dirname(target) or None, env=child_env())
+            except Exception:
+                # откат: вернуть старый exe на место
+                try:
+                    os.remove(target)
+                    if os.path.isfile(old):
+                        os.rename(old, target)
+                except OSError:
+                    pass
+                raise
+            try:
+                os.remove(src)
+            except OSError:
+                pass
+            time.sleep(0.25)
+            try:
+                sys.stdout.flush()
+                sys.stderr.flush()
+            except Exception:
+                pass
+            os._exit(0)
+        except Exception as exc:
+            with self._lock:
+                self._install_started = False
+                self._phase = 'error'
+                self._error = 'Не удалось запустить обновление: %s' % exc
+
+
+_updater = [None]
+
+
+def _arg_value(argv, name):
+    for i, a in enumerate(argv):
+        if a == name and i + 1 < len(argv):
+            return argv[i + 1]
+        if a.startswith(name + '='):
+            return a.split('=', 1)[1]
+    return ''
+
+
+def run_apply_update(argv):
+    """Запасной путь установки: скачанный exe ждёт выхода старого, заменяет его и запускает."""
+    target = _arg_value(argv, '--apply-update')
+    if not target:
+        return 2
+    target = os.path.abspath(target)
+    wait_pid = _arg_value(argv, '--wait-pid')
+    port = _arg_value(argv, '--port') or str(DEFAULT_PORT)
+    src = os.path.abspath(sys.executable)
+    if wait_pid.isdigit():
+        wait_process_exit(int(wait_pid), 15.0)
+    for _ in range(80):
+        if swap_executable(src, target):
+            try:
+                subprocess.Popen([target, '--after-update', '--port', str(port)], close_fds=True, cwd=os.path.dirname(target) or None, env=child_env())
+                time.sleep(0.3)
+                return 0
+            except Exception:
+                pass
+        time.sleep(0.25)
+    return 1
 
 
 class NoveraHandler(BaseHTTPRequestHandler):
@@ -184,7 +802,7 @@ class NoveraHandler(BaseHTTPRequestHandler):
         raw_path = urllib.parse.unquote(parsed.path or '/')
 
         if raw_path == '/__novera/ping':
-            self._send_json({'app': APP_NAME, 'version': 2, 'build': APP_BUILD, 'root': '', 'shell': 'frameless', 'vkLogin': True, 'proxy': list(sorted(PROXY_HOSTS)), 'proxySuffixes': list(PROXY_SUFFIXES)})
+            self._send_json({'app': APP_NAME, 'version': 2, 'build': APP_BUILD, 'appVersion': APP_VERSION, 'root': '', 'shell': 'frameless', 'vkLogin': True, 'update': True, 'proxy': list(sorted(PROXY_HOSTS)), 'proxySuffixes': list(PROXY_SUFFIXES)})
             return
 
         # Локальная заглушка страницы входа VK для автотестов (только при NOVERA_VK_AUTH_URL=test).
@@ -328,11 +946,13 @@ def _ping(port, timeout=0.6):
         return None
 
 
-def start_server(preferred=DEFAULT_PORT):
+def start_server(preferred=DEFAULT_PORT, allow_reuse=True):
     """Returns (server, port, reused). Tries the preferred port first (stable localStorage origin).
 
     An already running server is reused only when it is the same build: otherwise the new
     instance takes the next free port, so launching a fresh Novera.exe never shows the old UI.
+    allow_reuse=False needs a fresh server (after self-update: wait for the old process and
+    keep the same port so localStorage / WebView2 login stays on the same origin).
     """
     candidates = [preferred] + [preferred + i for i in range(1, PORT_TRIES)]
     for port in candidates:
@@ -346,9 +966,10 @@ def start_server(preferred=DEFAULT_PORT):
             t.start()
             return srv, port, False
         except OSError:
-            info = _ping(port)
-            if info is not None and info.get('build') == APP_BUILD:
-                return None, port, True
+            if allow_reuse:
+                info = _ping(port)
+                if info is not None and info.get('build') == APP_BUILD:
+                    return None, port, True
             continue
     # last resort: random free port
     srv = NoveraServer(('127.0.0.1', 0), NoveraHandler)
@@ -585,6 +1206,22 @@ class WindowApi:
             _vk_win[0] = child
         return {'ok': True, 'pending': True}
 
+    def update_status(self):
+        mgr = _updater[0]
+        return mgr.snapshot() if mgr is not None else {'ok': False, 'error': 'updater unavailable'}
+
+    def update_check(self, force=False):
+        mgr = _updater[0]
+        return mgr.check(bool(force)) if mgr is not None else {'ok': False, 'error': 'updater unavailable'}
+
+    def update_download(self):
+        mgr = _updater[0]
+        return mgr.start_download() if mgr is not None else {'ok': False, 'error': 'updater unavailable'}
+
+    def update_install(self):
+        mgr = _updater[0]
+        return mgr.install() if mgr is not None else {'ok': False, 'error': 'updater unavailable'}
+
     def window_cmd(self, cmd):
         cmd = str(cmd or '').strip().lower()
         win = _main_window[0] if _main_window else None
@@ -697,6 +1334,20 @@ def main(argv=None):
 
     set_app_id()
 
+    # Запасной путь установки обновления: запущенный из папки Updates exe заменяет старый Novera.exe.
+    if '--apply-update' in argv or any(a.startswith('--apply-update=') for a in argv):
+        return run_apply_update(argv)
+
+    after_update = '--after-update' in argv
+    wait_pid = _arg_value(argv, '--wait-pid')
+    if after_update and wait_pid.isdigit():
+        wait_process_exit(int(wait_pid), 12.0)
+    cleanup_old_exe_async()
+    cleanup_update_files()
+    if after_update:
+        # старый WebView2 мог ещё не отпустить порт отладки и профиль
+        time.sleep(0.6)
+
     if not os.path.isdir(APP_DIR):
         sys.stderr.write('Novera: web assets not found at %s\n' % APP_DIR)
         try:
@@ -706,9 +1357,10 @@ def main(argv=None):
             pass
         return 2
 
-    srv, port, reused = start_server(preferred)
+    srv, port, reused = start_server(preferred, allow_reuse=not after_update)
     url = 'http://127.0.0.1:%d/' % port
     _app_url[0] = url
+    _updater[0] = UpdateManager(port=port)
 
     # Second launch while Novera is already open: just focus the existing window.
     if reused and not no_window and not browser_only and activate_existing(APP_NAME):

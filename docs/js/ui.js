@@ -80,6 +80,7 @@
       root.classList.toggle('shell-local', on);
       root.classList.toggle('shell-web', !on);
       root.classList.toggle('shell-native', native);
+      if (on && NP.updater && NP.updater.ensureStart) { try { NP.updater.ensureStart(); } catch (e) {} }
       /* pywebview подключает JS API после загрузки страницы: если локальная оболочка
          определилась раньше, перерисовываем карточки — VK показывает кнопку входа в приложении. */
       if (native && !hadNative && this.booted) {
@@ -310,6 +311,7 @@
       if (!view) return;
       $$('.reveal', view).forEach((el, i) => { el.style.animationDelay = Math.min(i * 32, 420) + 'ms'; });
       this.updateDocTitle();
+      if (NP.updater && NP.updater.syncAll) { try { NP.updater.syncAll(); } catch (e) {} }
     },
     updateNav() {
       const r = this.route;
@@ -974,7 +976,7 @@
     /* Действия, которые нельзя выполнять, пока плеер закрыт. */
     gateAllows(name) {
       if (!this.gated) return true;
-      return ['open-settings','open-shortcuts','open-theme-studio','open-profile','open-palette','open-integration','set-theme','copy-text','provider-steps','provider-close-steps','connect-provider','yandex-login','connect-yandex-token','sync-provider','disconnect-provider','search-clear','retry-search','toggle-bg-anim','toggle-reduce-motion','toggle-eq','eq-preset','set-visualizer','toggle-drawer','toggle-fullscreen'].indexOf(name) >= 0
+      return ['open-settings','open-shortcuts','open-theme-studio','open-profile','open-palette','open-integration','set-theme','copy-text','provider-steps','provider-close-steps','connect-provider','yandex-login','connect-yandex-token','sync-provider','disconnect-provider','search-clear','retry-search','toggle-bg-anim','toggle-reduce-motion','toggle-eq','eq-preset','set-visualizer','toggle-drawer','toggle-fullscreen','update-open','update-check','update-install','update-later'].indexOf(name) >= 0
         && !(this.gated && (name === 'toggle-drawer'));
     },
     onClick(e) {

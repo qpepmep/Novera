@@ -35,6 +35,7 @@
       setTimeout(() => {
         NP.ui.bootDone();
         if (NP.bg) { try { NP.bg.resize(); } catch (e) {} }
+        if (NP.updater) { try { NP.updater.init(); } catch (e) { console.warn('[updater]', e); } }
         if (NP.bus) NP.bus.emit('app:ready');
       }, 420);
     } catch (err) {

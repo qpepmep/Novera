@@ -173,14 +173,14 @@ def scenario_gate(s):
         current: ((document.querySelector('#view .release.current .release-ver b') || {}).innerText || '').trim(), changes: document.querySelectorAll('#view .release.current .release-list li').length,
         dl: [...document.querySelectorAll('#view a')].filter(a => /Скачать приложение/.test(a.innerText)).map(a => a.href), dlVisible: [...document.querySelectorAll('#view a')].some(a => /Скачать приложение/.test(a.innerText) && a.offsetParent) })""")
     print('  versions:', json.dumps(ver, ensure_ascii=False))
-    check(ver['title'] == 'Что нового' and '1.1.2' in ver['releases'] and '1.1.1' in ver['releases'] and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'] and ver['current'] == '1.1.2', 'versions page must list 1.1.2 (current), 1.1.1, 1.1.0 and 1.0.0')
+    check(ver['title'] == 'Что нового' and '1.2.0' in ver['releases'] and '1.1.2' in ver['releases'] and '1.1.1' in ver['releases'] and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'] and ver['current'] == '1.2.0', 'versions page must list 1.2.0 (current), 1.1.2, 1.1.1, 1.1.0 and 1.0.0')
     check(ver['changes'] >= 3 and ver['dlVisible'] and ver['dl'] and ver['dl'][0].endswith('/releases/latest/download/Novera.exe'), 'web versions page must offer the exe download')
     s.shot('gate-versions')
 
     # Top bar download button with version (web only) + no native titlebar in browser.
     top = s.ev("() => { const a = document.querySelector('#topbar-download'); return { visible: !!(a && a.offsetParent), href: a && a.href, text: a ? a.innerText.replace(/\\n/g, ' ') : '', titlebar: !!document.querySelector('#titlebar').offsetParent, shellLocal: !!NP.providers.localShell }; }")
     print('  topbar:', json.dumps(top, ensure_ascii=False))
-    check(top['visible'] and top['href'].endswith('/releases/latest/download/Novera.exe') and 'Скачать приложение' in top['text'] and '1.1.2' in top['text'], 'web top bar must show «Скачать приложение» with version')
+    check(top['visible'] and top['href'].endswith('/releases/latest/download/Novera.exe') and 'Скачать приложение' in top['text'] and '1.2.0' in top['text'], 'web top bar must show «Скачать приложение» with version')
     check(not top['titlebar'] and not top['shellLocal'], 'native titlebar must be hidden in the web version')
 
     # Integrations: exactly 4 compact cards + «Как подключить» modal.
@@ -459,6 +459,18 @@ def scenario_misc(s):
         s.wait(350)
         print('  modal %-16s %s' % (name, ok))
         check(isinstance(ok, int) and ok >= 1, '%s must open while gated' % name)
+    # Web version: no self-update button, settings explain that the web app updates on reload.
+    s.ev("() => NP.ui.openSettings()")
+    s.wait(450)
+    webset = s.ev("""() => { const b = document.querySelector('#set-update'); const c = document.querySelector('#update-chip'); const a = b && b.querySelector('.js-upd-action'); const chk = b && b.querySelector('.js-upd-check');
+        return b ? { supported: !!(NP.updater && NP.updater.supported), chipHidden: !c || c.hidden, status: (b.querySelector('.js-upd-status') || {}).innerText || '',
+            note: (b.querySelector('.js-upd-note') || {}).innerText || '', checkHidden: !chk || chk.hidden || !chk.offsetParent, actionHidden: !a || a.hidden || !a.offsetParent } : null; }""")
+    print('  web updater:', json.dumps(webset, ensure_ascii=False))
+    check(webset and not webset['supported'] and webset['chipHidden'], 'web version must not show an update chip')
+    check(webset and 'веб-версия' in webset['status'] and 'веб-версия обновляется сама' in webset['note'].lower() and webset['checkHidden'] and webset['actionHidden'],
+          'web settings must explain that the web version updates on reload, without download/install buttons')
+    s.ev("() => { NP.closeAllModals(); return 1; }")
+    s.wait(350)
     s.go('#/home', 500)
     # Data actions not allowed by gate (new playlist) are blocked.
     s.ev("() => { const b = document.querySelector('[data-action=\"new-playlist\"]'); if (b) b.click(); return 1; }")

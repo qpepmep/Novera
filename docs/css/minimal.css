@@ -1377,6 +1377,60 @@ html.win-dragging, html.win-dragging * { cursor: default !important; user-select
 .release-ico { flex: 0 0 auto; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--border); color: var(--accent); }
 .release-ico svg { width: 14px; height: 14px; }
 
+/* ------------------------------------------------------- автообновление (Novera.exe) */
+.update-chip[hidden], .upd-banner[hidden], .set-upd-actions [hidden] { display: none !important; }
+.update-chip {
+  display: inline-flex; align-items: center; gap: 6px; align-self: center; height: 26px; margin-right: 8px; padding: 0 10px;
+  border-radius: 7px; border: 1px solid color-mix(in srgb, var(--accent) 42%, var(--border));
+  background: color-mix(in srgb, var(--accent) 14%, var(--surface)); color: var(--text);
+  font-size: 12px; font-weight: 600; white-space: nowrap; cursor: pointer;
+  transition: background .16s ease, border-color .16s ease;
+}
+.update-chip:hover { background: color-mix(in srgb, var(--accent) 22%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 58%, var(--border)); }
+.update-chip-ico { display: inline-flex; color: var(--accent); }
+.update-chip-ico svg { width: 14px; height: 14px; display: block; }
+.update-chip.busy .update-chip-ico svg { animation: spin 1.6s linear infinite; }
+.upd-banner {
+  display: flex; align-items: center; gap: 12px; padding: 12px 14px 12px 16px; margin-bottom: 14px;
+  border-radius: 12px; background: color-mix(in srgb, var(--accent) 10%, var(--surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 36%, var(--border));
+}
+.upd-banner-ico { flex: 0 0 auto; width: 34px; height: 34px; display: grid; place-items: center; border-radius: 9px; background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+.upd-banner-ico svg { width: 17px; height: 17px; }
+.upd-banner-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.upd-banner-main b { font-size: 13.5px; font-weight: 600; }
+.upd-banner-main small { font-size: 12px; color: var(--text-2); line-height: 1.45; }
+.upd-banner .btn { flex: 0 0 auto; white-space: nowrap; }
+.update-modal .modal-body { display: flex; flex-direction: column; gap: 12px; }
+.upd-vers { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; font-size: 13px; color: var(--text-2); }
+.upd-vers .upd-cur { padding: 2px 8px; border-radius: 6px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); font-weight: 600; }
+.upd-vers .upd-new { padding: 2px 8px; border-radius: 6px; background: var(--accent); color: var(--on-accent); font-weight: 700; }
+.upd-arrow { display: inline-flex; color: var(--text-3); }
+.upd-arrow svg { width: 14px; height: 14px; }
+.upd-meta { margin-left: auto; font-size: 12px; color: var(--text-3); white-space: nowrap; }
+.upd-notes { max-height: 232px; overflow-y: auto; padding: 12px 14px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); font-size: 13px; line-height: 1.55; color: var(--text-2); }
+.upd-notes p { margin: 0 0 7px; }
+.upd-notes p:last-child, .upd-notes ul:last-child { margin-bottom: 0; }
+.upd-notes ul { margin: 4px 0 8px; padding-left: 18px; list-style: disc; }
+.upd-notes li { margin: 3px 0; }
+.upd-notes li::marker { color: var(--accent); }
+.upd-notes h4 { margin: 10px 0 4px; font-size: 11.5px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--text-3); }
+.upd-notes h4:first-child { margin-top: 0; }
+.upd-progress { display: flex; flex-direction: column; gap: 7px; }
+.upd-bar { height: 6px; border-radius: 99px; background: var(--surface-3); overflow: hidden; }
+.upd-bar i { display: block; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent), var(--accent-2, var(--accent))); transition: width .2s ease; }
+.upd-progress-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 12px; color: var(--text-2); }
+.upd-progress-row span:last-child { color: var(--text-3); white-space: nowrap; }
+.upd-error { display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; border-radius: 9px; background: color-mix(in srgb, #e69aa3 12%, transparent); border: 1px solid color-mix(in srgb, #e69aa3 35%, var(--border)); color: #e69aa3; font-size: 12.5px; line-height: 1.45; }
+.upd-error svg { flex: 0 0 auto; width: 15px; height: 15px; margin-top: 1px; }
+.upd-links { display: flex; flex-wrap: wrap; gap: 8px 16px; font-size: 12.5px; }
+.upd-links a { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 2px; }
+.upd-links a:hover { color: var(--accent); }
+.upd-links svg { width: 13px; height: 13px; }
+.upd-empty { margin: 0; }
+.set-upd-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+#set-update .set-text { margin: 8px 0 0; }
+
 /* small helpers */
 .artist-card { display: block; }
 .duo-main { min-width: 0; }

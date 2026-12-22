@@ -16,8 +16,9 @@
 <body>
   <div id="app" class="app booting drawer-closed">
     <header class="titlebar" id="titlebar">
-      <div class="titlebar-brand"><img src="assets/logo.svg?v=2" alt=""><span>Novera</span><em data-shell-version>1.1.2</em></div>
+      <div class="titlebar-brand"><img src="assets/logo.svg?v=2" alt=""><span>Novera</span><em data-shell-version>1.2.0</em></div>
       <div class="titlebar-space"></div>
+      <button class="update-chip" id="update-chip" data-action="update-open" type="button" hidden><span class="update-chip-ico" data-icon="download"></span><span class="update-chip-text" id="update-chip-text"></span></button>
       <div class="titlebar-btns">
         <button class="win-btn" data-action="win-minimize" title="Свернуть" aria-label="Свернуть"><span data-icon="minus"></span></button>
         <button class="win-btn" data-action="win-maximize" title="Развернуть" aria-label="Развернуть"><span data-icon="maximize"></span></button>
@@ -61,7 +62,7 @@
         </div>
 
         <div class="side-foot">
-          <a class="side-whatsnew" href="#/versions" data-nav="versions"><span class="side-cta-ico" data-icon="sparkles"></span><span class="side-cta-text"><b>Что нового</b><small>Версия <span data-shell-version>1.1.2</span></small></span><span class="side-cta-arrow" data-icon="chevron-right"></span></a>
+          <a class="side-whatsnew" href="#/versions" data-nav="versions"><span class="side-cta-ico" data-icon="sparkles"></span><span class="side-cta-text"><b>Что нового</b><small>Версия <span data-shell-version>1.2.0</span></small></span><span class="side-cta-arrow" data-icon="chevron-right"></span></a>
           <button class="side-cta" data-action="open-theme-studio" title="Студия тем">
             <span class="side-cta-ico" data-icon="palette"></span>
             <span class="side-cta-text"><b>Студия тем</b><small>Цвет и оформление</small></span>
@@ -88,7 +89,7 @@
           </div>
           <div class="topbar-right">
             <a class="dl-btn" id="topbar-download" href="https://github.com/qpepmep/Novera/releases/latest/download/Novera.exe" target="_blank" rel="noopener" title="Скачать Novera для Windows">
-              <span class="dl-btn-ico" data-icon="download"></span><span class="dl-btn-text">Скачать приложение</span><span class="dl-btn-ver">v1.1.2</span>
+              <span class="dl-btn-ico" data-icon="download"></span><span class="dl-btn-text">Скачать приложение</span><span class="dl-btn-ver">v1.2.0</span>
             </a>
             <button class="pill-btn theme-pill" data-action="cycle-theme" id="theme-pill" title="Сменить тему">
               <span class="theme-pill-dot" id="theme-pill-dot"></span>
@@ -297,6 +298,7 @@
   <script src="js/ui.js"></script>
   <script src="js/views.js"></script>
   <script src="js/ui-modals.js"></script>
+  <script src="js/updater.js"></script>
   <script src="js/app.js"></script>
 </body>
 </html>

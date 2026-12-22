@@ -650,6 +650,11 @@
           <a class="btn glass" href="${esc(NP.RELEASES_URL)}" target="_blank" rel="noopener">${icon('external')}Все выпуски</a>
         </div>
       </section>
+      <div class="upd-banner" id="upd-banner" hidden>
+        <span class="upd-banner-ico">${icon('download')}</span>
+        <div class="upd-banner-main"><b id="upd-banner-title"></b><small id="upd-banner-sub"></small></div>
+        <button class="btn sm primary" id="upd-banner-btn" data-action="update-open" type="button">${icon('download')}<span id="upd-banner-btn-text">Обновить</span></button>
+      </div>
       <div class="release-list-wrap">${list}</div>
       <p class="fine-print">${icon('info')}Приложение для Windows — версия ${esc(cur)}. Скачать: github.com/qpepmep/Novera/releases.</p>`;
   };
