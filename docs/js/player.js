@@ -1,4 +1,4 @@
-/* Novera player: queue, shuffle, repeat, likes, playlists, local files, sleep timer */
+/* Tishora player: queue, shuffle, repeat, likes, playlists, local files, sleep timer */
 (function () {
   'use strict';
   const NP = (window.NP = window.NP || {});
@@ -18,11 +18,41 @@
   function openDB() {
     return new Promise((resolve, reject) => {
       if (!window.indexedDB) { reject(new Error('no idb')); return; }
-      const req = indexedDB.open('novera-files', 1);
+      const req = indexedDB.open('tishora-files', 1);
       req.onupgradeneeded = () => { const db = req.result; if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'id' }); };
-      req.onsuccess = () => resolve(req.result);
+      req.onsuccess = () => { const db = req.result; migrateLegacyDB(db).then(() => resolve(db), () => resolve(db)); };
       req.onerror = () => reject(req.error);
     });
+  }
+  /* До 2.0.0 локальные файлы лежали в базе novera-files: один раз переносим их. */
+  async function migrateLegacyDB(db) {
+    try {
+      if (!indexedDB.databases) return;
+      const dbs = await indexedDB.databases();
+      if (!dbs.some((d) => d && d.name === 'novera-files')) return;
+      const old = await new Promise((res, rej) => {
+        const r = indexedDB.open('novera-files');
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => rej(r.error);
+      });
+      if (old.objectStoreNames.contains('files')) {
+        const rows = await new Promise((res, rej) => {
+          const q = old.transaction('files', 'readonly').objectStore('files').getAll();
+          q.onsuccess = () => res(q.result || []);
+          q.onerror = () => rej(q.error);
+        });
+        if (rows.length) {
+          await new Promise((res, rej) => {
+            const tx = db.transaction('files', 'readwrite');
+            const store = tx.objectStore('files');
+            rows.forEach((rec) => { try { store.put(rec); } catch (e) {} });
+            tx.oncomplete = res; tx.onerror = () => rej(tx.error);
+          });
+        }
+      }
+      old.close();
+      try { indexedDB.deleteDatabase('novera-files'); } catch (e) {}
+    } catch (e) { /* оставляем старую базу как есть */ }
   }
   async function idbAll() {
     try {
@@ -58,7 +88,7 @@
   }
 
   function localCover(title) {
-    const h = U.hash(title || 'novera');
+    const h = U.hash(title || 'tishora');
     const h1 = h % 360, h2 = (h1 + 58) % 360;
     const initial = (title || 'N').trim().charAt(0).toUpperCase();
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="hsl(${h1} 75% 46%)"/><stop offset="1" stop-color="hsl(${h2} 70% 24%)"/></linearGradient></defs><rect width="400" height="400" fill="url(#g)"/><circle cx="310" cy="90" r="160" fill="#fff" opacity=".08"/><circle cx="70" cy="340" r="120" fill="#000" opacity=".15"/><g fill="none" stroke="#fff" stroke-opacity=".55" stroke-width="4" stroke-linecap="round"><path d="M160 240v-90l80-14v90"/><circle cx="148" cy="242" r="14"/><circle cx="228" cy="226" r="14"/></g><text x="42" y="360" font-family="Segoe UI, sans-serif" font-size="150" font-weight="700" fill="#fff" opacity=".16">${U.esc(initial)}</text></svg>`;
@@ -223,7 +253,7 @@
             action: hasLink ? { label: 'Открыть в Spotify', onClick: () => NP.providers.openExternal(track) } : undefined,
           });
         } else {
-          NP.toast(track.provider === 'yandex' ? 'Поток недоступен в Novera' : 'Нужен внешний плеер', {
+          NP.toast(track.provider === 'yandex' ? 'Поток недоступен в Tishora' : 'Нужен внешний плеер', {
             type: 'info', sub: 'Откройте трек в сервисе — кнопка ниже', action: { label: 'Открыть', onClick: () => NP.providers.openExternal(track) },
           });
         }
@@ -755,7 +785,7 @@
       if (!track) { try { navigator.mediaSession.metadata = null; } catch (e) {} return; }
       try {
         navigator.mediaSession.metadata = new MediaMetadata({
-          title: track.title, artist: track.artist, album: track.album || 'Novera',
+          title: track.title, artist: track.artist, album: track.album || 'Tishora',
           artwork: [{ src: track.cover, sizes: '512x512', type: track.cover.endsWith('.svg') ? 'image/svg+xml' : 'image/jpeg' }],
         });
       } catch (e) {}

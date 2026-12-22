@@ -1,12 +1,12 @@
-# Novera CORS proxy (Cloudflare Worker)
+# Tishora CORS proxy (Cloudflare Worker)
 
-Небольшой прокси для **веб-версии** Novera на GitHub Pages. Он нужен потому, что
+Небольшой прокси для **веб-версии** Tishora на GitHub Pages. Он нужен потому, что
 `api.music.yandex.net` и `api.vk.ru` не отдают CORS-заголовки и браузер
 не может обращаться к ним напрямую с чужого домена. Spotify из браузера работает
 напрямую, без прокси.
 
-В настольном приложении **Novera.exe** прокси уже встроен в `launcher.py`
-(`/__novera/proxy`) — этот воркер для exe не нужен.
+В настольном приложении **Tishora.exe** прокси уже встроен в `launcher.py`
+(`/__tishora/proxy`) — этот воркер для exe не нужен.
 
 ## Что делает
 
@@ -23,10 +23,10 @@
 ### Вариант 1 — через Cloudflare Dashboard (без установки чего-либо)
 
 1. Зайдите в [dash.cloudflare.com](https://dash.cloudflare.com) → **Workers & Pages** → **Create** → **Create Worker**.
-2. Назовите воркер, например `novera-proxy`, нажмите **Deploy**.
+2. Назовите воркер, например `tishora-proxy`, нажмите **Deploy**.
 3. Откройте **Edit code**, удалите шаблон и вставьте содержимое `worker.js`, нажмите **Deploy**.
-4. Скопируйте адрес вида `https://novera-proxy.<ваш-поддомен>.workers.dev`.
-5. В Novera откройте **Сервисы и интеграции** → карточку Яндекс Музыки или VK Музыки → поле **CORS-прокси** → вставьте адрес.
+4. Скопируйте адрес вида `https://tishora-proxy.<ваш-поддомен>.workers.dev`.
+5. В Tishora откройте **Сервисы и интеграции** → карточку Яндекс Музыки или VK Музыки → поле **CORS-прокси** → вставьте адрес.
 
 ### Вариант 2 — через Wrangler CLI
 
@@ -41,7 +41,7 @@ Wrangler напечатает URL задеплоенного воркера.
 ## Проверка
 
 ```bash
-curl "https://novera-proxy.<ваш-поддомен>.workers.dev/?url=https%3A%2F%2Fapi.music.yandex.net%2Faccount%2Fstatus" \
+curl "https://tishora-proxy.<ваш-поддомен>.workers.dev/?url=https%3A%2F%2Fapi.music.yandex.net%2Faccount%2Fstatus" \
   -H "Authorization: OAuth <токен>" -H "Accept-Language: ru"
 ```
 

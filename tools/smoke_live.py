@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Проверка опубликованной Novera 1.3.x (GitHub Pages + лендинг + exe) в headless Chrome.
+"""Проверка опубликованной Tishora 2.0.x (GitHub Pages + лендинг + exe) в headless Chrome.
 
 Использование:  python -X utf8 tools/smoke_live.py [url]
-По умолчанию проверяется https://qpepmep.github.io/Novera/.
+По умолчанию проверяется https://qpepmep.github.io/Tishora/.
 """
 import json
 import sys
@@ -10,13 +10,13 @@ import urllib.request
 
 from playwright.sync_api import sync_playwright
 
-URL = (sys.argv[1] if len(sys.argv) > 1 else 'https://qpepmep.github.io/Novera/').rstrip('/') + '/'
+URL = (sys.argv[1] if len(sys.argv) > 1 else 'https://qpepmep.github.io/Tishora/').rstrip('/') + '/'
 SITE = URL + 'site/'
-EXE = 'https://github.com/qpepmep/Novera/releases/latest/download/Novera.exe'
+EXE = 'https://github.com/qpepmep/Tishora/releases/latest/download/Tishora.exe'
 
 
 def head_size(url):
-    req = urllib.request.Request(url, method='HEAD', headers={'User-Agent': 'NoveraSmoke/1.1'})
+    req = urllib.request.Request(url, method='HEAD', headers={'User-Agent': 'TishoraSmoke/1.1'})
     with urllib.request.urlopen(req, timeout=60) as r:
         return r.status, r.geturl(), int(r.headers.get('Content-Length') or 0)
 
@@ -49,11 +49,11 @@ def main():
         assert gate['protocol'] == 'https:', 'not https'
         assert gate['redirectUri'] == URL, 'redirectUri %r != %r' % (gate['redirectUri'], URL)
         assert not gate['localShell'], 'web version must not detect desktop shell'
-        assert gate['version'] == '1.3.0', 'unexpected version: %r' % (gate['version'],)
+        assert gate['version'] == '2.0.0', 'unexpected version: %r' % (gate['version'],)
         assert not gate['hidden'] and gate['gated'], 'live web app must show the gate without connected services'
         assert gate['cards'] == ['yandex', 'vk', 'spotify'], 'gate cards: %r' % (gate['cards'],)
         assert gate['tracks'] == 0 and gate['demoMeta'] == ['yandex', 'vk', 'spotify'], 'demo music still present: %r' % (gate,)
-        assert gate['dl'] and gate['dl']['href'] == EXE and 'Скачать приложение' in gate['dl']['text'] and '1.3.0' in gate['dl']['text'], 'topbar download button wrong: %r' % (gate['dl'],)
+        assert gate['dl'] and gate['dl']['href'] == EXE and 'Скачать приложение' in gate['dl']['text'] and '2.0.0' in gate['dl']['text'], 'topbar download button wrong: %r' % (gate['dl'],)
         assert not gate['titlebar'], 'frameless titlebar must stay hidden in a normal browser'
         assert gate['themes'] == 8, 'themes count'
 
@@ -99,14 +99,14 @@ def main():
         pg.keyboard.press('Escape')
         pg.wait_for_timeout(350)
 
-        # 3. «Что нового»: версии 1.3.0, 1.2.0, 1.1.2, 1.1.1, 1.1.0 и 1.0.0, кнопка скачивания.
+        # 3. «Что нового»: версии 2.0.0, 1.3.0, 1.2.0, 1.1.2, 1.1.1, 1.1.0 и 1.0.0, кнопка скачивания.
         pg.evaluate("() => { location.hash = '#/versions'; return 1; }")
         pg.wait_for_timeout(700)
         ver = pg.evaluate("""() => ({ title: ((document.querySelector('#view .page-title') || {}).innerText || '').trim(),
             releases: [...document.querySelectorAll('#view .release-ver b')].map(b => b.innerText.trim()),
             dl: [...document.querySelectorAll('#view a')].filter(a => /Скачать приложение/.test(a.innerText)).map(a => a.href) })""")
         print('versions:', json.dumps(ver, ensure_ascii=False))
-        assert ver['title'] == 'Что нового' and '1.3.0' in ver['releases'] and '1.2.0' in ver['releases'] and '1.1.2' in ver['releases'] and '1.1.1' in ver['releases'] and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'], 'versions page wrong: %r' % (ver,)
+        assert ver['title'] == 'Что нового' and '2.0.0' in ver['releases'] and '1.3.0' in ver['releases'] and '1.2.0' in ver['releases'] and '1.1.2' in ver['releases'] and '1.1.1' in ver['releases'] and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'], 'versions page wrong: %r' % (ver,)
         assert EXE in ver['dl'], 'versions download link missing'
 
         # 4. Лендинг: новые тексты, без упоминаний удалённого демо-каталога и битых картинок.
@@ -126,17 +126,17 @@ def main():
             title: document.title, h1: ((document.querySelector('h1') || {}).innerText || '').replace(/\\s+/g, ' ').trim(),
             services: [...document.querySelectorAll('#services .svc-card')].map(c => ((c.querySelector('.svc-name b') || {}).innerText || '').trim()),
             imgs: [...document.querySelectorAll('img')].map(i => ({ src: i.getAttribute('src'), ok: i.complete && i.naturalWidth > 0 })),
-            exeLinks: [...document.querySelectorAll('a')].filter(a => /releases\\/latest\\/download\\/Novera\\.exe/.test(a.href)).length,
-            hasFaq: /Куда делся демо-каталог/.test(document.body.innerText), hasNew: /1\\.3\\.0/.test(document.body.innerText), hasVk: /Войти через VK/.test(document.body.innerText),
-            hasSoundcloudFaq: /Куда делся SoundCloud/.test(document.body.innerText), text: document.body.innerText.replace(/\\s+/g, ' '),
+            exeLinks: [...document.querySelectorAll('a')].filter(a => /releases\\/latest\\/download\\/Tishora\\.exe/.test(a.href)).length,
+            hasFaq: /Куда делся демо-каталог/.test(document.body.innerText), hasNew: /1\\.3\\.1/.test(document.body.innerText), hasVk: /Войти через VK/.test(document.body.innerText),
+            hasSoundcloudFaq: /Куда делся SoundCloud/.test(document.body.innerText), hasSpotifyPremiumFaq: /Почему Spotify требует Premium/.test(document.body.innerText), text: document.body.innerText.replace(/\\s+/g, ' '),
         })""")
         bad_imgs = [i for i in site['imgs'] if not i['ok']]
         print('site:', json.dumps({k: site[k] for k in ('title', 'services', 'exeLinks', 'hasFaq', 'hasNew', 'hasSoundcloudFaq')}, ensure_ascii=False), 'images=%d bad=%r' % (len(site['imgs']), bad_imgs))
         assert site['h1'].startswith('Твоя музыка'), 'landing hero missing'
         assert site['services'] == ['Яндекс Музыка', 'VK Музыка', 'Spotify'], 'landing services wrong: %r' % (site['services'],)
         assert not bad_imgs, 'broken landing images: %r' % (bad_imgs,)
-        assert site['exeLinks'] >= 3 and site['hasFaq'] and site['hasNew'] and site['hasVk'] and site['hasSoundcloudFaq'], 'landing content outdated'
-        assert '3 сервиса музыки' in site['text'] and 'версия 1.3.0' in site['text'] and 'четыре компактные' not in site['text'], 'landing stats/version/cards text outdated'
+        assert site['exeLinks'] >= 3 and site['hasFaq'] and site['hasNew'] and site['hasVk'] and site['hasSoundcloudFaq'] and site['hasSpotifyPremiumFaq'], 'landing content outdated'
+        assert '3 сервиса музыки' in site['text'] and 'версия 2.0.0' in site['text'] and 'четыре компактные' not in site['text'] and 'Spotify Premium' in site['text'], 'landing stats/version/cards text outdated'
 
         print('console errors:', json.dumps(errors, ensure_ascii=False))
         print('console warnings:', json.dumps(warnings[:10], ensure_ascii=False))

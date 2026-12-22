@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""Smoke-test the packaged Novera.exe through WebView2 remote debugging (CDP).
+"""Smoke-test the packaged Tishora.exe through WebView2 remote debugging (CDP).
 
-Start the exe with NOVERA_REMOTE_DEBUG=9333 first, then run:
+Start the exe with TISHORA_REMOTE_DEBUG=9333 first, then run:
     python -X utf8 tools/uitest_webview.py
 
 Checks: frameless window (custom titlebar + pywebview window API), the
@@ -17,9 +17,9 @@ from ctypes import wintypes
 
 from playwright.sync_api import sync_playwright
 
-CDP = 'http://127.0.0.1:%s' % os.environ.get('NOVERA_CDP', '9333')
-MATCH = os.environ.get('NOVERA_WV_URL', '127.0.0.1')
-SHOTS = os.path.join(os.environ.get('TEMP', '.'), 'opencode', 'novera-shots')
+CDP = 'http://127.0.0.1:%s' % os.environ.get('TISHORA_CDP', '9333')
+MATCH = os.environ.get('TISHORA_WV_URL', '127.0.0.1')
+SHOTS = os.path.join(os.environ.get('TEMP', '.'), 'opencode', 'tishora-shots')
 os.makedirs(SHOTS, exist_ok=True)
 
 with sync_playwright() as p:
@@ -30,7 +30,7 @@ with sync_playwright() as p:
         if MATCH in page.url:
             pg = page
     if not pg:
-        raise SystemExit('no Novera page found: %r' % [x.url for x in ctx.pages])
+        raise SystemExit('no Tishora page found: %r' % [x.url for x in ctx.pages])
     errors, warnings = [], []
     pg.on('console', lambda m: errors.append(m.text) if m.type == 'error' else (warnings.append(m.text) if m.type == 'warning' else None))
     pg.on('pageerror', lambda e: errors.append('PAGEERROR: ' + str(e)))
@@ -71,7 +71,7 @@ with sync_playwright() as p:
     assert env['api'] and 'vk_login' in env['apiList'] and 'spotify_login' in env['apiList'], 'pywebview window API must expose window_cmd, vk_login and spotify_login: %r' % (env['apiList'],)
     assert set(['update_check', 'update_status', 'update_download', 'update_install']) <= set(env['apiList']), 'pywebview API must expose update_* methods: %r' % (env['apiList'],)
     assert not env['dlBtnVisible'], 'web download button must be hidden inside the exe'
-    assert env['version'] == '1.3.0' and env['gated'] == (not env['connected']), 'gate must match connected services'
+    assert env['version'] == '2.0.0' and env['gated'] == (not env['connected']), 'gate must match connected services'
 
     # Window state round-trip through the real frameless window (maximize -> restore).
     win_ok = ev("""async () => {
@@ -126,10 +126,10 @@ with sync_playwright() as p:
     wait(700)
     ver = ev("""() => ({ title: (document.querySelector('#view .page-title') || {}).innerText || '', releases: [...document.querySelectorAll('#view .release')].map(r => ((r.querySelector('.release-ver b') || {}).innerText || '').trim()),
         dlVisible: [...document.querySelectorAll('#view a')].some(a => /Скачать приложение/.test(a.innerText) && a.offsetParent),
-        releasesLink: [...document.querySelectorAll('#view a')].some(a => /Все выпуски/.test(a.innerText) && a.href.indexOf('github.com/qpepmep/Novera/releases') > 0) })""")
+        releasesLink: [...document.querySelectorAll('#view a')].some(a => /Все выпуски/.test(a.innerText) && a.href.indexOf('github.com/qpepmep/Tishora/releases') > 0) })""")
     print('versions:', json.dumps(ver, ensure_ascii=False))
     shot('wv-versions')
-    assert ver['title'] == 'Что нового' and '1.3.0' in ver['releases'] and '1.2.0' in ver['releases'] and '1.1.2' in ver['releases'] and '1.1.1' in ver['releases'] and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'], 'versions page broken: %r' % (ver,)
+    assert ver['title'] == 'Что нового' and '2.0.0' in ver['releases'] and '1.3.0' in ver['releases'] and '1.2.0' in ver['releases'] and '1.1.2' in ver['releases'] and '1.1.1' in ver['releases'] and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'], 'versions page broken: %r' % (ver,)
     assert not ver['dlVisible'] and ver['releasesLink'], 'exe should link to releases instead of downloading itself'
 
     # ---------------------------------------------------------------- auto-update (in-app)
@@ -137,9 +137,9 @@ with sync_playwright() as p:
         return { supported: !!(NP.updater && NP.updater.supported), phase: s ? s.phase : '', current: s ? s.current : '', latest: s ? s.latest : '',
                  chipHidden: !c || c.hidden, error: s ? (s.error || '') : '' }; }""")
     print('updater:', json.dumps(upd, ensure_ascii=False))
-    assert upd['supported'], 'in-app updater must start inside Novera.exe'
+    assert upd['supported'], 'in-app updater must start inside Tishora.exe'
     assert upd['chipHidden'] and upd['phase'] not in ('available', 'downloading', 'ready', 'installing'), 'no newer release should be offered before publishing: %r' % (upd,)
-    assert upd['current'] in ('1.3.0', ''), 'updater current version wrong: %r' % (upd,)
+    assert upd['current'] in ('2.0.0', ''), 'updater current version wrong: %r' % (upd,)
     ev("() => { NP.ui.openSettings(); return 1; }")
     wait(500)
     us = ev("""() => { const b = document.querySelector('#set-update'); if (!b) return null; const a = b.querySelector('.js-upd-action'); const c = b.querySelector('.js-upd-check');
@@ -158,10 +158,10 @@ with sync_playwright() as p:
         const out = { ping: null, denied: null, cards: [...document.querySelectorAll('#view .prov-card')].map(c => c.id), features: document.querySelectorAll('#view .prov-features').length,
             steps: [...document.querySelectorAll('#view [data-action="provider-steps"]')].map(b => b.dataset.provider), yandexUrl: NP.providers.yandexUrl('/account/status'),
             card: null, vkCard: null, oldYandexApi: typeof NP.providers.yandexLogin !== 'undefined' || typeof NP.providers.yandexClientId !== 'undefined' };
-        try { const r = await fetch('__novera/ping', { cache: 'no-store' }); out.ping = await r.json(); } catch (e) { out.ping = 'ERR ' + e; }
-        try { const r = await fetch('__novera/proxy?url=' + encodeURIComponent('https://example.com/')); out.denied = r.status; } catch (e) { out.denied = 'ERR ' + e; }
+        try { const r = await fetch('__tishora/ping', { cache: 'no-store' }); out.ping = await r.json(); } catch (e) { out.ping = 'ERR ' + e; }
+        try { const r = await fetch('__tishora/proxy?url=' + encodeURIComponent('https://example.com/')); out.denied = r.status; } catch (e) { out.denied = 'ERR ' + e; }
         try {
-            const r = await fetch('__novera/proxy?url=' + encodeURIComponent('https://api.music.yandex.net/account/status'), { headers: { Authorization: 'OAuth invalid-test-token', 'Accept-Language': 'ru' } });
+            const r = await fetch('__tishora/proxy?url=' + encodeURIComponent('https://api.music.yandex.net/account/status'), { headers: { Authorization: 'OAuth invalid-test-token', 'Accept-Language': 'ru' } });
             out.upstream = { status: r.status, type: r.type };
         } catch (e) { out.upstream = 'ERR ' + e; }
         const c = document.querySelector('#prov-yandex');
@@ -185,17 +185,17 @@ with sync_playwright() as p:
     }""")
     print('shell/proxy:', json.dumps(sh, ensure_ascii=False))
     shot('wv-integrations')
-    assert isinstance(sh['ping'], dict) and sh['ping'].get('app') == 'Novera' and sh['ping'].get('shell') == 'frameless' and sh['ping'].get('vkLogin') is True and sh['ping'].get('spotifyLogin') is True, 'ping must report the frameless shell with VK and Spotify login: %r' % (sh['ping'],)
-    assert sh['ping'].get('spotifyTest') == bool(os.environ.get('NOVERA_SPOTIFY_AUTH_URL', '').strip() == 'test'), 'ping.spotifyTest must reflect the test stub flag: %r' % (sh['ping'],)
+    assert isinstance(sh['ping'], dict) and sh['ping'].get('app') == 'Tishora' and sh['ping'].get('shell') == 'frameless' and sh['ping'].get('vkLogin') is True and sh['ping'].get('spotifyLogin') is True, 'ping must report the frameless shell with VK and Spotify login: %r' % (sh['ping'],)
+    assert sh['ping'].get('spotifyTest') == bool(os.environ.get('TISHORA_SPOTIFY_AUTH_URL', '').strip() == 'test'), 'ping.spotifyTest must reflect the test stub flag: %r' % (sh['ping'],)
     assert sh['denied'] == 400, 'proxy must reject foreign hosts'
     assert isinstance(sh['upstream'], dict) and sh['upstream']['status'] in (401, 403) and sh['upstream']['type'] == 'basic', 'proxy must pass through the Yandex response'
     assert sh['cards'] == ['prov-yandex', 'prov-vk', 'prov-spotify'] and sh['features'] == 0, 'integrations must be 3 compact cards: %r' % (sh['cards'],)
     assert sh['steps'] == ['yandex', 'vk', 'spotify'], 'each service needs «Как подключить»'
     sp = sh['spotifyCard']
     assert sp and sp['name'] == 'Spotify' and sp['loginBtn'] and 'Войти через Spotify' in sp['loginText'], 'Spotify card must offer «Войти через Spotify» in exe: %r' % (sp,)
-    assert sp['clientInput'] and sp['redirect'].endswith('/__novera/spotify/callback') and sp['redirect'].startswith('http://127.0.0.1:'), 'Spotify card must show Client ID field and the exe loopback Redirect URI: %r' % (sp,)
+    assert sp['clientInput'] and sp['redirect'].endswith('/__tishora/spotify/callback') and sp['redirect'].startswith('http://127.0.0.1:'), 'Spotify card must show Client ID field and the exe loopback Redirect URI: %r' % (sp,)
     assert sp['copy'] and sp['token'] and sp['tokenInDetails'] and sp['tokenType'] == 'password' and sp['manualBtn'] and not sp['oldConnect'], 'Spotify card must keep access token as a collapsed fallback and no extra connect button: %r' % (sp,)
-    assert sh['yandexUrl'].startswith('__novera/proxy?url='), 'yandex API calls must use the built-in proxy'
+    assert sh['yandexUrl'].startswith('__tishora/proxy?url='), 'yandex API calls must use the built-in proxy'
     assert sh['card'] and (sh['card']['loginBtn'] or sh['card']['syncBtn']) and not sh['card']['clientInput'] and ('яндекс' in sh['card']['tag'].lower() or 'код' in sh['card']['tag'].lower()), 'yandex device-flow card wrong: %r' % (sh['card'],)
     assert not sh['oldYandexApi'], 'legacy Yandex PKCE API still present'
     assert sh['vkCard'] and sh['vkCard']['name'] == 'VK Музыка' and sh['vkCard']['loginBtn'] and 'Войти через VK' in sh['vkCard']['loginText'], 'VK card must offer «Войти через VK» in exe: %r' % (sh['vkCard'],)
@@ -212,7 +212,7 @@ with sync_playwright() as p:
     wait(400)
 
     # ---------------------------------------------------------------- VK built-in login window (test hook)
-    if os.environ.get('NOVERA_VK_AUTH_URL', '').strip():
+    if os.environ.get('TISHORA_VK_AUTH_URL', '').strip():
         vk_before = ev("() => ({ had: NP.providers.connectedIds().indexOf('vk') >= 0, toasts: [...document.querySelectorAll('#toasts .toast')].length })")
         if vk_before['had']:
             print('VK login window test: skipped, VK is already connected in this profile')
@@ -221,7 +221,7 @@ with sync_playwright() as p:
                 const P = NP.providers;
                 window.__vkEvt = null; window.__vkErr = null;
                 window.__vkOnEvt = (e) => { window.__vkEvt = e.detail; };
-                window.addEventListener('novera:vk-login', window.__vkOnEvt);
+                window.addEventListener('tishora:vk-login', window.__vkOnEvt);
                 window.__vkOrigSync = P.syncVk;
                 P.syncVk = async function () {
                     this.state.vk.connected = true; this.state.vk.live = true; this.state.vk.error = null;
@@ -263,11 +263,11 @@ with sync_playwright() as p:
             vk_res = ev("""() => {
                 const P = NP.providers;
                 const out = { evt: window.__vkEvt, token: (P.cfg.vk || {}).token, connected: P.connectedIds(), live: !!(P.state.vk && P.state.vk.live),
-                    stored: (() => { try { return (JSON.parse(localStorage.getItem('novera.provider.vk') || '{}') || {}).token || ''; } catch (e) { return 'ERR ' + e; } })(),
+                    stored: (() => { try { return (JSON.parse(localStorage.getItem('tishora.provider.vk') || '{}') || {}).token || ''; } catch (e) { return 'ERR ' + e; } })(),
                     gateHidden: document.querySelector('#gate').hidden, gated: !!NP.ui.gated,
                     toasts: [...document.querySelectorAll('#toasts .toast')].map(t => t.innerText.replace(/\\n/g, ' | ')),
                     btn: (() => { const b = document.querySelector('#prov-vk [data-action="vk-login"]'); return b ? { loading: b.classList.contains('is-loading'), disabled: b.disabled } : null; })() };
-                window.removeEventListener('novera:vk-login', window.__vkOnEvt);
+                window.removeEventListener('tishora:vk-login', window.__vkOnEvt);
                 P.syncVk = window.__vkOrigSync;
                 try { P.disconnect('vk'); } catch (e) {}
                 try { document.querySelector('#toasts').innerHTML = ''; } catch (e) {}
@@ -285,7 +285,7 @@ with sync_playwright() as p:
 
             # Cancel flow: user closes the login window right away -> cancelled event, no connection, button reset.
             ev("""() => { window.__vkEvt = null; window.__vkOnEvt = (e) => { window.__vkEvt = e.detail; };
-                window.addEventListener('novera:vk-login', window.__vkOnEvt);
+                window.addEventListener('tishora:vk-login', window.__vkOnEvt);
                 document.querySelector('#toasts').innerHTML = '';
                 document.querySelector('#view #prov-vk [data-action="vk-login"]').click();
                 return 1; }""")
@@ -323,10 +323,10 @@ with sync_playwright() as p:
             assert cancel_res['btn'] and not cancel_res['btn']['loading'] and not cancel_res['btn']['disabled'], 'VK login button must reset after cancel: %r' % (cancel_res.get('btn'),)
             assert 'vk' not in cancel_res['connected'], 'cancelled VK login must not connect VK'
     else:
-        print('VK login window test: skipped (set NOVERA_VK_AUTH_URL=test for the exe to run the local login stub)')
+        print('VK login window test: skipped (set TISHORA_VK_AUTH_URL=test for the exe to run the local login stub)')
 
     # ---------------------------------------------------------------- Spotify built-in login window (test hook)
-    if os.environ.get('NOVERA_SPOTIFY_AUTH_URL', '').strip() == 'test':
+    if os.environ.get('TISHORA_SPOTIFY_AUTH_URL', '').strip() == 'test':
         sp_before = ev("() => ({ had: NP.providers.connectedIds().indexOf('spotify') >= 0, test: !!(NP.providers.shellInfo && NP.providers.shellInfo.spotifyTest) })")
         assert sp_before['test'], 'Spotify test stub flag must be detected from ping: %r' % (sp_before,)
         if sp_before['had']:
@@ -336,7 +336,7 @@ with sync_playwright() as p:
                 const P = NP.providers;
                 window.__spEvt = null;
                 window.__spOnEvt = (e) => { window.__spEvt = e.detail; };
-                window.addEventListener('novera:spotify-login', window.__spOnEvt);
+                window.addEventListener('tishora:spotify-login', window.__spOnEvt);
                 location.hash = '#/integrations';
                 document.querySelector('#toasts').innerHTML = '';
                 const i = document.querySelector('#view #prov-spotify [data-provider-field="clientId"]');
@@ -432,9 +432,9 @@ with sync_playwright() as p:
             assert any('Вход через Spotify отменён' in t for t in sp_cancel['toasts']), 'Spotify cancel toast missing: %r' % (sp_cancel['toasts'],)
             assert sp_cancel['btn'] and not sp_cancel['btn']['loading'] and not sp_cancel['btn']['disabled'], 'Spotify login button must reset after cancel: %r' % (sp_cancel.get('btn'),)
             assert 'spotify' not in sp_cancel['connected'] and not sp_cancel['pkce'], 'cancelled Spotify login must not connect Spotify or leak pkce state: %r' % (sp_cancel,)
-            ev("() => { window.removeEventListener('novera:spotify-login', window.__spOnEvt); try { document.querySelector('#toasts').innerHTML = ''; } catch (e) {} return 1; }")
+            ev("() => { window.removeEventListener('tishora:spotify-login', window.__spOnEvt); try { document.querySelector('#toasts').innerHTML = ''; } catch (e) {} return 1; }")
     else:
-        print('Spotify login window test: skipped (set NOVERA_SPOTIFY_AUTH_URL=test for the exe to run the local login stub)')
+        print('Spotify login window test: skipped (set TISHORA_SPOTIFY_AUTH_URL=test for the exe to run the local login stub)')
 
     # ---------------------------------------------------------------- player (only with a connected service)
     if not env['gated']:

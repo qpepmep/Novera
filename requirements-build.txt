@@ -1,4 +1,4 @@
-# Зависимости для сборки dist\Novera.exe (Windows 10/11, Python 3.10+)
+# Зависимости для сборки dist\Tishora.exe (Windows 10/11, Python 3.10+)
 pywebview==6.2.1
 pythonnet==3.2.1
 clr_loader==0.3.1

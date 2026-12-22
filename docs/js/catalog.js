@@ -1,4 +1,4 @@
-/* Novera catalog helpers: tracks come only from connected services and local files */
+/* Tishora catalog helpers: tracks come only from connected services and local files */
 (function () {
   'use strict';
   const NP = (window.NP = window.NP || {});
@@ -82,6 +82,6 @@
   };
 
   NP.coverFor = function (track) {
-    return (track && (track.cover || track.artwork)) || 'assets/logo.svg?v=2';
+    return (track && (track.cover || track.artwork)) || 'assets/logo.svg?v=3';
   };
 })();

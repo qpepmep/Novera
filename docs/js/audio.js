@@ -1,4 +1,4 @@
-/* Novera audio engine: dual decks, Web Audio EQ, analyser, crossfade */
+/* Tishora audio engine: dual decks, Web Audio EQ, analyser, crossfade */
 (function () {
   'use strict';
   const NP = (window.NP = window.NP || {});

@@ -1,4 +1,4 @@
-/* Novera integrations: Spotify (PKCE), Yandex Music, VK Music */
+/* Tishora integrations: Spotify (PKCE), Yandex Music, VK Music */
 (function () {
   'use strict';
   const NP = (window.NP = window.NP || {});
@@ -9,7 +9,7 @@
   const SPOTIFY_SCOPES = 'user-read-private playlist-read-private playlist-read-collaborative user-library-read';
   const SPOTIFY_TOKEN = 'https://accounts.spotify.com/api/token';
   const SPOTIFY_API = 'https://api.spotify.com';
-  const SPOTIFY_CALLBACK_PATH = '/__novera/spotify/callback';
+  const SPOTIFY_CALLBACK_PATH = '/__tishora/spotify/callback';
   const YANDEX_TOKEN = 'https://oauth.yandex.ru/token';
   const YANDEX_DEVICE_CODE = 'https://oauth.yandex.ru/device/code';
   const YANDEX_DEVICE_URL = 'https://ya.ru/device';
@@ -17,7 +17,7 @@
      открытые клиенты (MarshalX/yandex-music-token, yamu и др.). Обычное приложение с
      oauth.yandex.ru получает токен только для Яндекс ID, и API Музыки его не принимает.
      Вход идёт по Device Flow: код подтверждается на ya.ru/device, пароль вводится только
-     на сайте Яндекса, а Novera сама забирает токен и синхронизирует библиотеку. */
+     на сайте Яндекса, а Tishora сама забирает токен и синхронизирует библиотеку. */
   const YANDEX_MUSIC_CLIENT_ID = '23cabbbdc6cd418abb4b39c32c41195d';
   const YANDEX_MUSIC_CLIENT_SECRET = '53bc75238f0c4d08a118e51fe9203300';
   /* Соль из подписи прямых ссылок Яндекс Музыки (используется в открытых клиентах). */
@@ -101,7 +101,7 @@
     state: {},
     redirectUri() {
       if (location.protocol === 'file:') return '';
-      /* В Novera.exe локальный сервер обслуживает отдельный путь-колбэк на loopback-адресе:
+      /* В Tishora.exe локальный сервер обслуживает отдельный путь-колбэк на loopback-адресе:
          Spotify разрешает для 127.0.0.1 любой порт, поэтому адрес не зависит от занятости порта. */
       if (this.isLauncherOrigin()) return location.origin + SPOTIFY_CALLBACK_PATH;
       const path = location.pathname.replace(/index\.html?$/i, '');
@@ -120,7 +120,7 @@
       S.del('provider.demo');
       S.del('provider.demo.imported');
       S.del('provider.demo.synced');
-      /* SoundCloud удалён из Novera: чистим его старые ключи и импортированные данные. */
+      /* SoundCloud удалён из Tishora: чистим его старые ключи и импортированные данные. */
       S.del('provider.soundcloud');
       S.del('provider.soundcloud.imported');
       S.del('provider.soundcloud.synced');
@@ -162,7 +162,7 @@
       }
       this.detectShell();
     },
-    localProxy(url) { return '__novera/proxy?url=' + encodeURIComponent(url); },
+    localProxy(url) { return '__tishora/proxy?url=' + encodeURIComponent(url); },
     /* Настольное приложение (launcher.py) поднимает локальный сервер на 127.0.0.1:47317
        с same-origin прокси для музыкальных API — в exe CORS-прокси настраивать не нужно. */
     detectShell() {
@@ -172,8 +172,8 @@
         /* Порт по умолчанию и следующие 40 портов, которые занимает launcher.py, если 47317 занят. */
         const launcherPort = port >= 47317 && port < 47317 + 40;
         if (!launcherPort && !S.get('shell.local', false)) return;
-        fetch('__novera/ping', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((d) => {
-          if (d && d.app === 'Novera') {
+        fetch('__tishora/ping', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).then((d) => {
+          if (d && d.app === 'Tishora') {
             this.localShell = true;
             this.shellInfo = d;
             S.set('shell.local', true);
@@ -182,7 +182,7 @@
         }).catch(() => {});
       } catch (e) {}
     },
-    /* Отправить окно назад в оболочку приложения (только Novera.exe). */
+    /* Отправить окно назад в оболочку приложения (только Tishora.exe). */
     titlebar(cmd) {
       try {
         if (window.pywebview && window.pywebview.api && typeof window.pywebview.api.window_cmd === 'function') {
@@ -250,6 +250,10 @@
       if (/Failed to fetch|NetworkError|Load failed|Network request failed/i.test(msg)) return 'Не удалось связаться со Spotify. Проверьте подключение к интернету.';
       if (/invalid_grant/.test(msg)) return 'Сессия или код входа Spotify устарели. Нажмите «Войти через Spotify» ещё раз.';
       if (/^HTTP 429\b/.test(msg)) return 'Слишком много запросов к Spotify. Подождите немного и повторите.';
+      /* С 2026 года Spotify в личном (Personal) тарифе разработчика разрешает Web API
+         только владельцу приложения с активной подпиской Spotify Premium. */
+      if (/premium subscription required|active premium/i.test(msg)) return 'Spotify разрешает API только владельцу приложения с активной подпиской Spotify Premium. Оформите Premium на аккаунте, где создано приложение, и нажмите «Синхронизировать» ещё раз.';
+      if (/not registered|may not be registered/i.test(msg)) return 'Этот аккаунт Spotify не добавлен в приложение. В Spotify Developer Dashboard откройте приложение → User Management и добавьте аккаунт (до 5 пользователей).';
       if (/^HTTP 400\b/.test(msg)) return 'Spotify отклонил запрос. Проверьте Client ID и Redirect URI в настройках приложения Spotify.';
       if (/^HTTP 401\b|^HTTP 403\b/.test(msg)) return 'Spotify отклонил запрос. Проверьте Client ID, Redirect URI или войдите заново.';
       if (/^HTTP 5\d\d\b/.test(msg)) return 'Сервис Spotify временно недоступен. Попробуйте ещё раз чуть позже.';
@@ -259,19 +263,19 @@
       const cfg = this.cfg.spotify || {};
       return String((cfg.clientId || NP.SPOTIFY_CLIENT_ID || '')).trim();
     },
-    /* В тестовом режиме оболочки (NOVERA_SPOTIFY_AUTH_URL=test) запросы идут на локальные
+    /* В тестовом режиме оболочки (TISHORA_SPOTIFY_AUTH_URL=test) запросы идут на локальные
        заглушки launcher.py — так автотесты проверяют весь вход целиком, без аккаунта Spotify. */
     spotifyBase() {
-      return (this.shellInfo && this.shellInfo.spotifyTest) ? (location.origin + '/__novera/spotify-test') : SPOTIFY_API;
+      return (this.shellInfo && this.shellInfo.spotifyTest) ? (location.origin + '/__tishora/spotify-test') : SPOTIFY_API;
     },
     spotifyTokenUrl() {
-      return (this.shellInfo && this.shellInfo.spotifyTest) ? (location.origin + '/__novera/spotify-test/api/token') : SPOTIFY_TOKEN;
+      return (this.shellInfo && this.shellInfo.spotifyTest) ? (location.origin + '/__tishora/spotify-test/api/token') : SPOTIFY_TOKEN;
     },
     spotifyApiUrl(path) {
       if (/^https?:\/\//i.test(path)) {
         if (this.shellInfo && this.shellInfo.spotifyTest) {
           try {
-            const localTest = location.origin + '/__novera/spotify-test';
+            const localTest = location.origin + '/__tishora/spotify-test';
             if (path.indexOf(localTest) === 0) return path;
             const u = new URL(path);
             return localTest + '/v1' + u.pathname.replace(/^\/v1/, '') + u.search;
@@ -346,7 +350,7 @@
       const clientId = this.spotifyClientId();
       if (!clientId) throw new Error('Сначала укажите Client ID приложения Spotify');
       const redirectUri = this.redirectUri();
-      if (!redirectUri || location.protocol === 'file:') throw new Error('Вход через Spotify не работает с file:// — откройте Novera.exe или сайт по http(s)');
+      if (!redirectUri || location.protocol === 'file:') throw new Error('Вход через Spotify не работает с file:// — откройте Tishora.exe или сайт по http(s)');
       const verifier = randomString(64);
       const challenge = await pkceChallenge(verifier);
       const state = randomString(16);
@@ -359,7 +363,7 @@
       const url = 'https://accounts.spotify.com/authorize?' + params.toString();
       const api = window.pywebview && window.pywebview.api;
       if (api && typeof api.spotify_login === 'function') {
-        /* Novera.exe: отдельное встроенное окно входа, результат придёт событием novera:spotify-login. */
+        /* Tishora.exe: отдельное встроенное окно входа, результат придёт событием tishora:spotify-login. */
         const res = await api.spotify_login(url);
         if (res && res.ok === false) {
           S.del('spotify.pkce');
@@ -378,7 +382,7 @@
       } catch (e) {}
       let popup = null;
       try {
-        popup = window.open(url, 'novera-spotify-login', 'popup=yes,width=' + w + ',height=' + h + ',left=' + Math.round(left) + ',top=' + Math.round(top));
+        popup = window.open(url, 'tishora-spotify-login', 'popup=yes,width=' + w + ',height=' + h + ',left=' + Math.round(left) + ',top=' + Math.round(top));
       } catch (e) { popup = null; }
       if (!popup) {
         /* Всплывающее окно заблокировано — входим через перенаправление на этой же вкладке. */
@@ -435,7 +439,7 @@
       S.set('provider.spotify', this.cfg.spotify);
     },
     /* Общая точка завершения входа: из всплывающего окна, после перенаправления
-       или из встроенного окна Novera.exe (событие novera:spotify-login). */
+       или из встроенного окна Tishora.exe (событие tishora:spotify-login). */
     async spotifyFinishLogin(raw) {
       raw = raw || {};
       if (raw.error) {
@@ -486,7 +490,7 @@
       return {
         id: 'spotify:' + t.id, provider: 'spotify', providerId: t.id,
         title: t.name, artist: (t.artists || []).map((a) => a.name).join(', ') || 'Spotify',
-        album: (t.album && t.album.name) || '', cover: (images[0] && images[0].url) || (images[1] && images[1].url) || 'assets/logo.svg?v=2',
+        album: (t.album && t.album.name) || '', cover: (images[0] && images[0].url) || (images[1] && images[1].url) || 'assets/logo.svg?v=3',
         duration: (t.duration_ms || 0) / 1000, src: t.preview_url || null,
         externalUrl: (t.external_urls && t.external_urls.spotify) || null,
         year: t.album && t.album.release_date ? parseInt(t.album.release_date.slice(0, 4), 10) : null,
@@ -630,7 +634,7 @@
       if (!id) {
         const arr = new Uint8Array(12);
         crypto.getRandomValues(arr);
-        id = 'novera-' + Array.from(arr).map((b) => b.toString(16).padStart(2, '0')).join('');
+        id = 'tishora-' + Array.from(arr).map((b) => b.toString(16).padStart(2, '0')).join('');
         S.set('yandex.deviceId', id);
       }
       return id;
@@ -639,7 +643,7 @@
       let res;
       try {
         res = await this.yandexOAuthPost(YANDEX_DEVICE_CODE, {
-          client_id: YANDEX_MUSIC_CLIENT_ID, device_id: this.yandexDeviceId(), device_name: 'Novera',
+          client_id: YANDEX_MUSIC_CLIENT_ID, device_id: this.yandexDeviceId(), device_name: 'Tishora',
         });
       } catch (e) {
         const msg = String((e && e.message) || e);
@@ -763,7 +767,7 @@
         if (/Failed to fetch|NetworkError|Load failed|Network request failed/i.test(msg)) {
           throw new Error(viaProxy
             ? 'Не удалось связаться с API Яндекс Музыки. Проверьте подключение к интернету и повторите попытку.'
-            : 'Яндекс API недоступен из браузера (CORS). В приложении Novera прокси уже встроен, а на сайте укажите CORS-прокси в карточке интеграции.');
+            : 'Яндекс API недоступен из браузера (CORS). В приложении Tishora прокси уже встроен, а на сайте укажите CORS-прокси в карточке интеграции.');
         }
         if (/^HTTP 451\b/.test(msg)) {
           throw new Error('Яндекс Музыка недоступна из вашей сети (HTTP 451). Если включён VPN, отключите его или выберите российский сервер.');
@@ -784,7 +788,7 @@
       if (!t) return null;
       const artists = (t.artists || []).map((a) => a.name).filter(Boolean).join(', ');
       const albums = t.albums || [];
-      let cover = 'assets/logo.svg?v=2';
+      let cover = 'assets/logo.svg?v=3';
       if (t.coverUri) cover = 'https://' + t.coverUri.replace('%%', '400x400');
       else if (albums[0] && albums[0].coverUri) cover = 'https://' + albums[0].coverUri.replace('%%', '400x400');
       return {
@@ -834,7 +838,7 @@
           const cfg = this.cfg.yandex || {};
           throw new Error(this.localShell || (cfg.proxy || '').trim()
             ? 'Не удалось загрузить поток Яндекс Музыки. Проверьте подключение к интернету и повторите попытку.'
-            : 'Яндекс не отдаёт поток в браузере (CORS). Укажите CORS-прокси в карточке интеграции или используйте Novera.exe.');
+            : 'Яндекс не отдаёт поток в браузере (CORS). Укажите CORS-прокси в карточке интеграции или используйте Tishora.exe.');
         }
         if (/^HTTP 451\b/.test(msg)) throw new Error('Яндекс Музыка недоступна из вашей сети (HTTP 451). Если включён VPN, отключите его или выберите российский сервер.');
         if (/^HTTP 401\b/.test(msg)) throw new Error('Яндекс Музыка не приняла токен (HTTP 401). Войдите через Яндекс заново.');
@@ -925,7 +929,7 @@
 
     /* -------------------------------------------------------------- VK Музыка */
     /* VK не отдаёт сторонним приложениям отдельный OAuth для Музыки, поэтому вход идёт
-       через официальное приложение «VK Музыка» (client_id 6767438): Novera получает
+       через официальное приложение «VK Музыка» (client_id 6767438): Tishora получает
        токен из ссылки после входа — в exe окно входа встроено, в браузере ссылка вставляется
        вручную. Запросы идут на api.vk.ru/method/<method> через прокси. */
     parseVkToken(input) {
@@ -971,7 +975,7 @@
         const msg = String((e && e.message) || e);
         if (/Failed to fetch|NetworkError|Load failed|Network request failed|abort/i.test(msg)) {
           if (this.localShell || (cfg.proxy || '').trim()) throw new Error('Не удалось связаться с VK API. Проверьте подключение к интернету и повторите попытку.');
-          throw new Error('VK API не отдаёт CORS-заголовки: укажите CORS-прокси в карточке VK Музыки или используйте Novera.exe.');
+          throw new Error('VK API не отдаёт CORS-заголовки: укажите CORS-прокси в карточке VK Музыки или используйте Tishora.exe.');
         }
         throw e;
       }
@@ -1009,7 +1013,7 @@
       const url = String(raw.url || raw.fileUrl || '');
       const playable = this.vkUsableUrl(url);
       const artist = raw.artist || ((raw.main_artists || []).map((a) => a && a.name).filter(Boolean).join(', ')) || 'VK Музыка';
-      const cover = this.vkPhoto(raw.thumb) || this.vkPhoto(raw.album && raw.album.thumb) || 'assets/logo.svg?v=2';
+      const cover = this.vkPhoto(raw.thumb) || this.vkPhoto(raw.album && raw.album.thumb) || 'assets/logo.svg?v=3';
       const fullId = ownerId + '_' + raw.id;
       const now = Date.now();
       return {

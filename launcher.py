@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
 """
-Novera launcher
+Tishora launcher
 ---------------
 Serves the bundled web app (docs/) on a stable local port with HTTP Range support
 (needed for audio seeking), a small same-origin CORS proxy for music APIs
-(/__novera/proxy?url=... — only api.music.yandex.net, api.vk.ru/api.vk.com and *.yandex.net
+(/__tishora/proxy?url=... — only api.music.yandex.net, api.vk.ru/api.vk.com and *.yandex.net
 for Yandex track download-info; Spotify works directly because its API supports CORS)
 and opens it in a frameless native window via pywebview + Edge WebView2 with its own
 titlebar controls. Falls back to the default browser if the native shell is unavailable.
@@ -32,13 +32,13 @@ import posixpath
 import webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
-APP_NAME = 'Novera'
-APP_BUILD = '2026.12.22.8'  # сборка оболочки: старая запущенная версия не переиспользуется новой и не мешает автообновлению
+APP_NAME = 'Tishora'
+APP_BUILD = '2026.12.22.10'  # сборка оболочки: старая запущенная версия не переиспользуется новой и не мешает автообновлению
 DEFAULT_PORT = 47317
-# Автообновление: последний выпуск на GitHub → ассет Novera.exe (размер и sha256 из ответа API).
-UPDATE_API_URL = 'https://api.github.com/repos/qpepmep/Novera/releases/latest'
-UPDATE_RELEASES_URL = 'https://github.com/qpepmep/Novera/releases'
-UPDATE_ASSET_NAME = 'Novera.exe'
+# Автообновление: последний выпуск на GitHub → ассет Tishora.exe (размер и sha256 из ответа API).
+UPDATE_API_URL = 'https://api.github.com/repos/qpepmep/Tishora/releases/latest'
+UPDATE_RELEASES_URL = 'https://github.com/qpepmep/Tishora/releases'
+UPDATE_ASSET_NAME = 'Tishora.exe'
 UPDATE_CACHE_SECONDS = 600
 UPDATE_MAX_API_BYTES = 512 * 1024
 UPDATE_ALLOWED_HOSTS = {'github.com', 'api.github.com', 'objects.githubusercontent.com', 'release-assets.githubusercontent.com'}
@@ -52,11 +52,11 @@ VK_AUTH_URL = ('https://oauth.vk.com/authorize?client_id=6767438&scope=audio%2Co
 VK_AUTH_HOSTS = {'oauth.vk.ru', 'oauth.vk.com', 'vk.com', 'm.vk.com', 'vk.ru', 'm.vk.ru'}
 VK_TEST_TOKEN = 'vk1.a.mock-token'
 # Вход в Spotify (Authorization Code + PKCE): после согласия Spotify перенаправляет на
-# loopback-адрес локального сервера /__novera/spotify/callback?code=…&state=… — его и ловит
+# loopback-адрес локального сервера /__tishora/spotify/callback?code=…&state=… — его и ловит
 # встроенное окно. Порт Spotify разрешает любой, путь должен совпадать с Redirect URI в карточке.
 SPOTIFY_AUTH_HOST = 'accounts.spotify.com'
-SPOTIFY_CALLBACK_PATH = '/__novera/spotify/callback'
-SPOTIFY_TEST_PREFIX = '/__novera/spotify-test'
+SPOTIFY_CALLBACK_PATH = '/__tishora/spotify/callback'
+SPOTIFY_TEST_PREFIX = '/__tishora/spotify-test'
 SPOTIFY_TEST_TOKEN = 'sp-test-access'
 SPOTIFY_TEST_REFRESH = 'sp-test-refresh'
 PORT_TRIES = 40
@@ -125,8 +125,8 @@ APP_DIR = os.path.abspath(resource_dir())
 
 
 # ============================================================================
-# Автообновление (Novera.exe): проверка последнего выпуска на GitHub,
-# загрузка Novera.exe, проверка размера/sha256/PE-заголовка и замена файла.
+# Автообновление (Tishora.exe): проверка последнего выпуска на GitHub,
+# загрузка Tishora.exe, проверка размера/sha256/PE-заголовка и замена файла.
 # ============================================================================
 
 def read_app_version():
@@ -165,17 +165,17 @@ def is_release_version(v):
 
 
 def update_api_url():
-    return (os.environ.get('NOVERA_UPDATE_API') or '').strip() or UPDATE_API_URL
+    return (os.environ.get('TISHORA_UPDATE_API') or '').strip() or UPDATE_API_URL
 
 
 def update_dir():
-    """Папка для скачанных обновлений (в тестах переопределяется NOVERA_UPDATE_DIR)."""
-    custom = (os.environ.get('NOVERA_UPDATE_DIR') or '').strip()
+    """Папка для скачанных обновлений (в тестах переопределяется TISHORA_UPDATE_DIR)."""
+    custom = (os.environ.get('TISHORA_UPDATE_DIR') or '').strip()
     if custom:
         path = custom
     else:
         base = os.environ.get('LOCALAPPDATA') or os.environ.get('APPDATA') or os.environ.get('TEMP') or os.path.expanduser('~')
-        path = os.path.join(base, 'Novera', 'Updates')
+        path = os.path.join(base, 'Tishora', 'Updates')
     try:
         os.makedirs(path, exist_ok=True)
     except OSError:
@@ -266,7 +266,7 @@ def parse_release(data, current_version, api_url=None):
     return {
         'latest': latest,
         'tag': tag or ('v' + latest),
-        'name': str(data.get('name') or ('Novera ' + latest)),
+        'name': str(data.get('name') or ('Tishora ' + latest)),
         'notes': str(data.get('body') or '')[:20000],
         'publishedAt': str(data.get('published_at') or ''),
         'size': size,
@@ -334,7 +334,7 @@ def wait_process_exit(pid, timeout=10.0):
 
 
 def child_env():
-    """Окружение для запуска нового Novera.exe из уже работающего frozen-процесса.
+    """Окружение для запуска нового Tishora.exe из уже работающего frozen-процесса.
 
     PyInstaller onefile передаёт своим процессам переменные _PYI_* (путь к распакованной
     папке _MEI, уровень родителя). Если их унаследует новый exe, он решит, что он
@@ -364,7 +364,7 @@ def cleanup_old_exe_async():
             except OSError:
                 time.sleep(0.5)
 
-    threading.Thread(target=_clean, name='novera-update-clean', daemon=True).start()
+    threading.Thread(target=_clean, name='tishora-update-clean', daemon=True).start()
 
 
 def cleanup_update_files():
@@ -377,7 +377,7 @@ def cleanup_update_files():
     cutoff = time.time() - 24 * 3600
     for name in names:
         low = name.lower()
-        if not (low.startswith('novera-') and (low.endswith('.exe') or low.endswith('.part'))):
+        if not (low.startswith('tishora-') and (low.endswith('.exe') or low.endswith('.part'))):
             continue
         path = os.path.join(d, name)
         try:
@@ -398,7 +398,7 @@ def _update_error_text(exc):
 
 
 class UpdateManager:
-    """Проверка обновлений GitHub, загрузка Novera.exe и установка с перезапуском."""
+    """Проверка обновлений GitHub, загрузка Tishora.exe и установка с перезапуском."""
 
     def __init__(self, current=None, api_url=None, update_dir=None, frozen=None, port=DEFAULT_PORT, exe_path=None):
         self.current = current or APP_VERSION
@@ -429,7 +429,7 @@ class UpdateManager:
 
     def _target_path(self, rel):
         safe = re.sub(r'[^0-9A-Za-z._-]', '_', str(rel.get('latest') or '0'))
-        return os.path.join(self._dir(), 'Novera-%s.exe' % safe)
+        return os.path.join(self._dir(), 'Tishora-%s.exe' % safe)
 
     def snapshot(self):
         with self._lock:
@@ -507,7 +507,7 @@ class UpdateManager:
         url = self.api_url
         try:
             req = urllib.request.Request(url, headers={
-                'User-Agent': 'Novera/%s (%s)' % (self.current, APP_BUILD),
+                'User-Agent': 'Tishora/%s (%s)' % (self.current, APP_BUILD),
                 'Accept': 'application/vnd.github+json',
                 'X-GitHub-Api-Version': '2022-11-28',
             }, method='GET')
@@ -570,7 +570,7 @@ class UpdateManager:
             self._progress = 0.0
             self._received = 0
             self._total = int(rel.get('size') or 0)
-            threading.Thread(target=self._download_worker, args=(dict(rel),), name='novera-update-dl', daemon=True).start()
+            threading.Thread(target=self._download_worker, args=(dict(rel),), name='tishora-update-dl', daemon=True).start()
             return self.snapshot()
 
     def _download_worker(self, rel):
@@ -579,7 +579,7 @@ class UpdateManager:
         try:
             os.makedirs(os.path.dirname(dest), exist_ok=True)
             req = urllib.request.Request(rel['url'], headers={
-                'User-Agent': 'Novera/%s (%s)' % (self.current, APP_BUILD),
+                'User-Agent': 'Tishora/%s (%s)' % (self.current, APP_BUILD),
                 'Accept': 'application/octet-stream',
             }, method='GET')
             expect = int(rel.get('size') or 0)
@@ -652,7 +652,7 @@ class UpdateManager:
             self._install_started = True
             self._phase = 'installing'
             self._error = ''
-            threading.Thread(target=self._install_worker, args=(path,), name='novera-update-install', daemon=True).start()
+            threading.Thread(target=self._install_worker, args=(path,), name='tishora-update-install', daemon=True).start()
             return self.snapshot()
 
     def _install_worker(self, src):
@@ -727,9 +727,9 @@ def run_apply_update(argv):
     return 1
 
 
-class NoveraHandler(BaseHTTPRequestHandler):
+class TishoraHandler(BaseHTTPRequestHandler):
     protocol_version = 'HTTP/1.1'
-    server_version = 'Novera/1.1'
+    server_version = 'Tishora/1.1'
     sys_version = ''
 
     def log_message(self, fmt, *args):
@@ -776,7 +776,7 @@ class NoveraHandler(BaseHTTPRequestHandler):
         if not u or u.scheme != 'https' or not allowed or port not in (None, 443) or u.username or u.password:
             self._send(400, denied, 'application/json; charset=utf-8', head_only=head_only)
             return
-        headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Novera/1.1', 'Accept': 'application/json'}
+        headers = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Tishora/1.1', 'Accept': 'application/json'}
         auth = self.headers.get('Authorization') if host in PROXY_HOSTS else None
         if auth:
             headers['Authorization'] = auth
@@ -831,7 +831,7 @@ class NoveraHandler(BaseHTTPRequestHandler):
                 return True
             sep = '&' if '?' in redirect else '?'
             target = redirect + sep + urllib.parse.urlencode({'code': 'test-code', 'state': state})
-            html = ('<!doctype html><html lang="ru"><meta charset="utf-8"><title>Вход в Spotify — тест Novera</title>'
+            html = ('<!doctype html><html lang="ru"><meta charset="utf-8"><title>Вход в Spotify — тест Tishora</title>'
                     '<body style="font-family:Segoe UI,sans-serif;padding:40px;background:#121212;color:#f0f0f0">'
                     '<h2>Тест входа Spotify</h2><p>Перенаправление…</p><script>setTimeout(function(){'
                     'location.replace(' + json.dumps(target) + ');}, 900);</script></body></html>')
@@ -892,7 +892,7 @@ class NoveraHandler(BaseHTTPRequestHandler):
                 with_preview = (i % 3 == 0)
             return {
                 'id': tid, 'name': 'Тестовый трек %s %d' % (kind, i),
-                'artists': [{'name': 'Novera Test'}],
+                'artists': [{'name': 'Tishora Test'}],
                 'album': {'name': 'Проверка синхронизации', 'images': [], 'release_date': '2026-01-01'},
                 'duration_ms': 180000,
                 'preview_url': (preview + tid + '.wav') if with_preview else None,
@@ -907,7 +907,7 @@ class NoveraHandler(BaseHTTPRequestHandler):
                 return default
 
         if path == 'me':
-            self._send_json({'id': 'novera-tester', 'display_name': 'Тестовый слушатель', 'product': 'premium', 'images': []})
+            self._send_json({'id': 'tishora-tester', 'display_name': 'Тестовый слушатель', 'product': 'premium', 'images': []})
             return
         if path == 'me/tracks':
             offset, limit = num('offset', 0), min(50, max(1, num('limit', 50)))
@@ -953,7 +953,7 @@ class NoveraHandler(BaseHTTPRequestHandler):
             self._send(400, b'Bad request')
             return
         if (parsed.path == SPOTIFY_TEST_PREFIX + '/api/token'
-                and os.environ.get('NOVERA_SPOTIFY_AUTH_URL', '').strip() == 'test'):
+                and os.environ.get('TISHORA_SPOTIFY_AUTH_URL', '').strip() == 'test'):
             self._spotify_test(parsed.path, parsed)
             return
         self._send(404, b'Not found')
@@ -980,51 +980,51 @@ class NoveraHandler(BaseHTTPRequestHandler):
             return
         raw_path = urllib.parse.unquote(parsed.path or '/')
 
-        if raw_path == '/__novera/ping':
-            self._send_json({'app': APP_NAME, 'version': 2, 'build': APP_BUILD, 'appVersion': APP_VERSION, 'root': '', 'shell': 'frameless', 'vkLogin': True, 'spotifyLogin': True, 'spotifyTest': bool(os.environ.get('NOVERA_SPOTIFY_AUTH_URL', '').strip() == 'test'), 'update': True, 'proxy': list(sorted(PROXY_HOSTS)), 'proxySuffixes': list(PROXY_SUFFIXES)})
+        if raw_path == '/__tishora/ping':
+            self._send_json({'app': APP_NAME, 'version': 2, 'build': APP_BUILD, 'appVersion': APP_VERSION, 'root': '', 'shell': 'frameless', 'vkLogin': True, 'spotifyLogin': True, 'spotifyTest': bool(os.environ.get('TISHORA_SPOTIFY_AUTH_URL', '').strip() == 'test'), 'update': True, 'proxy': list(sorted(PROXY_HOSTS)), 'proxySuffixes': list(PROXY_SUFFIXES)})
             return
 
-        # Локальные заглушки Spotify для автотестов (только при NOVERA_SPOTIFY_AUTH_URL=test):
+        # Локальные заглушки Spotify для автотестов (только при TISHORA_SPOTIFY_AUTH_URL=test):
         # страница входа с редиректом на callback, token endpoint, Web API и превью-треки.
         if raw_path.startswith(SPOTIFY_TEST_PREFIX):
-            if os.environ.get('NOVERA_SPOTIFY_AUTH_URL', '').strip() == 'test':
+            if os.environ.get('TISHORA_SPOTIFY_AUTH_URL', '').strip() == 'test':
                 if self._spotify_test(raw_path, parsed, head_only=head_only):
                     return
             self._send(404, b'Not found')
             return
 
-        # Колбэк входа Spotify в Novera.exe: встроенное окно входа приходит сюда с ?code=…&state=…,
+        # Колбэк входа Spotify в Tishora.exe: встроенное окно входа приходит сюда с ?code=…&state=…,
         # оболочка читает адрес окна и сразу его закрывает. Страница нарочно без скриптов,
-        # чтобы код не забрал кто-то, кроме основного окна Novera.
+        # чтобы код не забрал кто-то, кроме основного окна Tishora.
         if raw_path == SPOTIFY_CALLBACK_PATH:
             import html as _html
             q = urllib.parse.parse_qs(parsed.query)
             err = (q.get('error') or [''])[0]
             msg = ('Не удалось войти в Spotify. Закройте это окно и попробуйте ещё раз.' if err
                    else 'Вход выполнен. Это окно сейчас закроется.')
-            page = ('<!doctype html><html lang="ru"><meta charset="utf-8"><title>Вход в Spotify — Novera</title>'
+            page = ('<!doctype html><html lang="ru"><meta charset="utf-8"><title>Вход в Spotify — Tishora</title>'
                     '<body style="font-family:Segoe UI,sans-serif;padding:40px;background:#121212;color:#f0f0f0">'
                     '<h2>' + _html.escape(msg) + '</h2></body></html>')
             self._send(200, page.encode('utf-8'), 'text/html; charset=utf-8', {'Cache-Control': 'no-store'}, head_only=head_only)
             return
 
-        # Локальная заглушка страницы входа VK для автотестов (только при NOVERA_VK_AUTH_URL=test).
-        if raw_path == '/__novera/vk-test' or raw_path.startswith('/__novera/vk-test/'):
-            if os.environ.get('NOVERA_VK_AUTH_URL', '').strip():
-                if raw_path.startswith('/__novera/vk-test/'):
+        # Локальная заглушка страницы входа VK для автотестов (только при TISHORA_VK_AUTH_URL=test).
+        if raw_path == '/__tishora/vk-test' or raw_path.startswith('/__tishora/vk-test/'):
+            if os.environ.get('TISHORA_VK_AUTH_URL', '').strip():
+                if raw_path.startswith('/__tishora/vk-test/'):
                     html = '<!doctype html><html lang="ru"><meta charset="utf-8"><title>VK вход</title><body>Готово</body></html>'
                 else:
-                    html = ('<!doctype html><html lang="ru"><meta charset="utf-8"><title>VK вход — тест Novera</title>'
+                    html = ('<!doctype html><html lang="ru"><meta charset="utf-8"><title>VK вход — тест Tishora</title>'
                             '<body style="font-family:Segoe UI,sans-serif;padding:40px;background:#f5f6f8;color:#222">'
                             '<h2>Тест входа VK</h2><p>Перенаправление…</p><script>setTimeout(function(){'
-                            "location.replace('/__novera/vk-test/done#access_token=" + VK_TEST_TOKEN + "&expires_in=0&user_id=777');"
+                            "location.replace('/__tishora/vk-test/done#access_token=" + VK_TEST_TOKEN + "&expires_in=0&user_id=777');"
                             '}, 2200);</script></body></html>')
                 self._send(200, html.encode('utf-8'), 'text/html; charset=utf-8', {'Cache-Control': 'no-store'})
                 return
             self._send(404, b'Not found')
             return
 
-        if raw_path == '/__novera/proxy':
+        if raw_path == '/__tishora/proxy':
             query = urllib.parse.parse_qs(parsed.query)
             self._proxy((query.get('url') or [''])[0], head_only=head_only)
             return
@@ -1121,7 +1121,7 @@ class NoveraHandler(BaseHTTPRequestHandler):
             pass
 
 
-class NoveraServer(ThreadingHTTPServer):
+class TishoraServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = False
     request_queue_size = 64
@@ -1139,9 +1139,9 @@ class NoveraServer(ThreadingHTTPServer):
 
 
 def _ping(port, timeout=0.6):
-    """Return the ping info of a running Novera server on the port, or None."""
+    """Return the ping info of a running Tishora server on the port, or None."""
     try:
-        with urllib.request.urlopen('http://127.0.0.1:%d/__novera/ping' % port, timeout=timeout) as r:
+        with urllib.request.urlopen('http://127.0.0.1:%d/__tishora/ping' % port, timeout=timeout) as r:
             import json
             data = json.loads(r.read().decode('utf-8', 'replace'))
             return data if isinstance(data, dict) and data.get('app') == APP_NAME else None
@@ -1153,7 +1153,7 @@ def start_server(preferred=DEFAULT_PORT, allow_reuse=True):
     """Returns (server, port, reused). Tries the preferred port first (stable localStorage origin).
 
     An already running server is reused only when it is the same build: otherwise the new
-    instance takes the next free port, so launching a fresh Novera.exe never shows the old UI.
+    instance takes the next free port, so launching a fresh Tishora.exe never shows the old UI.
     allow_reuse=False needs a fresh server (after self-update: wait for the old process and
     keep the same port so localStorage / WebView2 login stays on the same origin).
     """
@@ -1162,10 +1162,10 @@ def start_server(preferred=DEFAULT_PORT, allow_reuse=True):
         if port < 1024 or port > 65535:
             continue
         try:
-            srv = NoveraServer(('127.0.0.1', port), NoveraHandler)
+            srv = TishoraServer(('127.0.0.1', port), TishoraHandler)
             srv.dev = False
-            srv.verbose = bool(os.environ.get('NOVERA_HTTP_LOG'))
-            t = threading.Thread(target=srv.serve_forever, kwargs={'poll_interval': 0.25}, name='novera-http', daemon=True)
+            srv.verbose = bool(os.environ.get('TISHORA_HTTP_LOG'))
+            t = threading.Thread(target=srv.serve_forever, kwargs={'poll_interval': 0.25}, name='tishora-http', daemon=True)
             t.start()
             return srv, port, False
         except OSError:
@@ -1175,20 +1175,30 @@ def start_server(preferred=DEFAULT_PORT, allow_reuse=True):
                     return None, port, True
             continue
     # last resort: random free port
-    srv = NoveraServer(('127.0.0.1', 0), NoveraHandler)
+    srv = TishoraServer(('127.0.0.1', 0), TishoraHandler)
     srv.dev = False
-    srv.verbose = bool(os.environ.get('NOVERA_HTTP_LOG'))
-    threading.Thread(target=srv.serve_forever, kwargs={'poll_interval': 0.25}, name='novera-http', daemon=True).start()
+    srv.verbose = bool(os.environ.get('TISHORA_HTTP_LOG'))
+    threading.Thread(target=srv.serve_forever, kwargs={'poll_interval': 0.25}, name='tishora-http', daemon=True).start()
     return srv, srv.server_address[1], False
 
 
 def storage_dir():
     base = os.environ.get('APPDATA') or os.environ.get('LOCALAPPDATA') or os.path.expanduser('~')
-    path = os.path.join(base, 'Novera', 'WebView2')
+    path = os.path.join(base, 'Tishora', 'WebView2')
+    legacy = os.path.join(base, 'Novera', 'WebView2')
+    try:
+        empty = not os.path.isdir(path) or not os.listdir(path)
+        if empty and os.path.isdir(legacy):
+            import shutil
+            os.makedirs(path, exist_ok=True)
+            shutil.copytree(legacy, path, dirs_exist_ok=True,
+                            ignore=shutil.ignore_patterns('LOCK', 'lockfile', '*.lock', 'LOG', 'LOG.old', 'CrashpadMetrics*'))
+    except Exception:
+        pass
     try:
         os.makedirs(path, exist_ok=True)
     except OSError:
-        path = os.path.join(os.environ.get('TEMP') or os.path.expanduser('~'), 'NoveraWebView2')
+        path = os.path.join(os.environ.get('TEMP') or os.path.expanduser('~'), 'TishoraWebView2')
         try:
             os.makedirs(path, exist_ok=True)
         except OSError:
@@ -1201,13 +1211,13 @@ def set_app_id():
         return
     try:
         import ctypes
-        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('Novera.MusicPlayer.1')
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('Tishora.MusicPlayer.1')
     except Exception:
         pass
 
 
 def activate_existing(title=APP_NAME):
-    """Bring an already running Novera window to the front. Returns True if found."""
+    """Bring an already running Tishora window to the front. Returns True if found."""
     if sys.platform != 'win32':
         return False
     try:
@@ -1299,14 +1309,14 @@ def _vk_parse_callback(url, allow_local=False):
 
 
 def _vk_send_result(main_win, result):
-    """Push the login result to the main page (window event novera:vk-login)."""
+    """Push the login result to the main page (window event tishora:vk-login)."""
     try:
         import json
         if not main_win.events.loaded.is_set():
             return
         detail = json.dumps(result, ensure_ascii=False)
         main_win.evaluate_js(
-            "window.dispatchEvent(new CustomEvent('novera:vk-login',{detail:%s}));" % detail
+            "window.dispatchEvent(new CustomEvent('tishora:vk-login',{detail:%s}));" % detail
         )
     except Exception:
         pass
@@ -1355,9 +1365,9 @@ def _vk_watch(main_win, child, allow_local):
 def vk_open_login(main_win):
     """Create the built-in VK login window (WebView2) and start watching it."""
     import webview
-    target = os.environ.get('NOVERA_VK_AUTH_URL', '').strip()
+    target = os.environ.get('TISHORA_VK_AUTH_URL', '').strip()
     if target == 'test':
-        target = _app_url[0] + '__novera/vk-test'
+        target = _app_url[0] + '__tishora/vk-test'
     if not target:
         target = VK_AUTH_URL
     allow_local = (urllib.parse.urlsplit(target).hostname or '').lower() in ('127.0.0.1', 'localhost')
@@ -1375,7 +1385,7 @@ def vk_open_login(main_win):
     )
     if child is None:
         raise RuntimeError('Не удалось открыть окно входа VK')
-    t = threading.Thread(target=_vk_watch, args=(main_win, child, allow_local), name='novera-vk-login', daemon=True)
+    t = threading.Thread(target=_vk_watch, args=(main_win, child, allow_local), name='tishora-vk-login', daemon=True)
     t.start()
     return child
 
@@ -1416,13 +1426,13 @@ def _sp_parse_callback(url):
 
 
 def _sp_send_result(main_win, result):
-    """Push the Spotify login result to the main page (window event novera:spotify-login)."""
+    """Push the Spotify login result to the main page (window event tishora:spotify-login)."""
     try:
         if not main_win.events.loaded.is_set():
             return
         detail = json.dumps(result, ensure_ascii=False)
         main_win.evaluate_js(
-            "window.dispatchEvent(new CustomEvent('novera:spotify-login',{detail:%s}));" % detail
+            "window.dispatchEvent(new CustomEvent('tishora:spotify-login',{detail:%s}));" % detail
         )
     except Exception:
         pass
@@ -1471,7 +1481,7 @@ def spotify_open_login(main_win, auth_url):
     import webview
     auth_url = str(auth_url or '').strip()
     target = auth_url
-    if os.environ.get('NOVERA_SPOTIFY_AUTH_URL', '').strip() == 'test':
+    if os.environ.get('TISHORA_SPOTIFY_AUTH_URL', '').strip() == 'test':
         q = urllib.parse.urlsplit(auth_url).query
         target = _app_url[0] + SPOTIFY_TEST_PREFIX.lstrip('/') + '/authorize' + (('?' + q) if q else '')
     else:
@@ -1492,7 +1502,7 @@ def spotify_open_login(main_win, auth_url):
     )
     if child is None:
         raise RuntimeError('Не удалось открыть окно входа Spotify')
-    t = threading.Thread(target=_sp_watch, args=(main_win, child), name='novera-spotify-login', daemon=True)
+    t = threading.Thread(target=_sp_watch, args=(main_win, child), name='tishora-spotify-login', daemon=True)
     t.start()
     return child
 
@@ -1504,7 +1514,7 @@ class WindowApi:
     в UI-поток через Form.Invoke, иначе окно может подвиснуть.
     """
     def spotify_login(self, auth_url=''):
-        """Открыть встроенное окно входа Spotify; результат придёт событием novera:spotify-login."""
+        """Открыть встроенное окно входа Spotify; результат придёт событием tishora:spotify-login."""
         win = _main_window[0] if _main_window else None
         if win is None:
             return {'ok': False, 'error': 'no window'}
@@ -1527,7 +1537,7 @@ class WindowApi:
         return {'ok': True, 'pending': True}
 
     def vk_login(self):
-        """Открыть встроенное окно входа VK; результат придёт событием novera:vk-login."""
+        """Открыть встроенное окно входа VK; результат придёт событием tishora:vk-login."""
         win = _main_window[0] if _main_window else None
         if win is None:
             return {'ok': False, 'error': 'no window'}
@@ -1635,7 +1645,7 @@ def _push_window_state(win):
             return
         maxed = 'true' if _is_maximized(win) else 'false'
         win.evaluate_js(
-            "window.dispatchEvent(new CustomEvent('novera:window',{detail:{maximized:%s,minimized:false}}));" % maxed
+            "window.dispatchEvent(new CustomEvent('tishora:window',{detail:{maximized:%s,minimized:false}}));" % maxed
         )
     except Exception:
         pass
@@ -1659,7 +1669,7 @@ def window_geometry():
 
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
-    debug = '--debug' in argv or os.environ.get('NOVERA_DEBUG') == '1'
+    debug = '--debug' in argv or os.environ.get('TISHORA_DEBUG') == '1'
     browser_only = '--browser' in argv
     no_window = '--no-window' in argv
     preferred = DEFAULT_PORT
@@ -1677,7 +1687,7 @@ def main(argv=None):
 
     set_app_id()
 
-    # Запасной путь установки обновления: запущенный из папки Updates exe заменяет старый Novera.exe.
+    # Запасной путь установки обновления: запущенный из папки Updates exe заменяет старый Tishora.exe.
     if '--apply-update' in argv or any(a.startswith('--apply-update=') for a in argv):
         return run_apply_update(argv)
 
@@ -1692,7 +1702,7 @@ def main(argv=None):
         time.sleep(0.6)
 
     if not os.path.isdir(APP_DIR):
-        sys.stderr.write('Novera: web assets not found at %s\n' % APP_DIR)
+        sys.stderr.write('Tishora: web assets not found at %s\n' % APP_DIR)
         try:
             import tkinter.messagebox as mb
             mb.showerror(APP_NAME, 'Не найдены файлы приложения:\n' + APP_DIR)
@@ -1705,12 +1715,12 @@ def main(argv=None):
     _app_url[0] = url
     _updater[0] = UpdateManager(port=port)
 
-    # Second launch while Novera is already open: just focus the existing window.
+    # Second launch while Tishora is already open: just focus the existing window.
     if reused and not no_window and not browser_only and activate_existing(APP_NAME):
         return 0
 
     if no_window:
-        sys.stdout.write('Novera server: %s\n' % url)
+        sys.stdout.write('Tishora server: %s\n' % url)
         sys.stdout.flush()
         try:
             while True:
@@ -1742,7 +1752,7 @@ def main(argv=None):
     try:
         import webview
     except Exception as exc:
-        sys.stderr.write('Novera: pywebview unavailable (%s), opening in browser\n' % exc)
+        sys.stderr.write('Tishora: pywebview unavailable (%s), opening in browser\n' % exc)
         webbrowser.open(url)
         if srv is None:
             return 0
@@ -1757,7 +1767,7 @@ def main(argv=None):
     try:
         webview.settings['ALLOW_DOWNLOADS'] = True
         webview.settings['OPEN_EXTERNAL_LINKS_IN_BROWSER'] = True
-        rdbg = os.environ.get('NOVERA_REMOTE_DEBUG', '').strip()
+        rdbg = os.environ.get('TISHORA_REMOTE_DEBUG', '').strip()
         if rdbg.isdigit():
             webview.settings['REMOTE_DEBUGGING_PORT'] = int(rdbg)
     except Exception:
@@ -1806,7 +1816,7 @@ def main(argv=None):
             **start_kwargs
         )
     except Exception as exc:
-        sys.stderr.write('Novera: native window failed (%s), falling back to browser\n' % exc)
+        sys.stderr.write('Tishora: native window failed (%s), falling back to browser\n' % exc)
         webbrowser.open(url)
         if srv is not None:
             try:

@@ -1,4 +1,4 @@
-/* Novera — сайт: спокойные анимации без библиотек. */
+/* Tishora — сайт: спокойные анимации без библиотек. */
 (function () {
   'use strict';
   var reduceQuery = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;

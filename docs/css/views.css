@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Novera — views: home hero, cards, tiles, track lists, page heroes, providers
+   Tishora — views: home hero, cards, tiles, track lists, page heroes, providers
    ========================================================================== */
 .reveal { animation: revealUp .55s var(--ease) backwards; }
 .eyebrow { font-size: 11px; font-weight: 750; letter-spacing: .18em; text-transform: uppercase; color: var(--accent); margin-bottom: 6px; }

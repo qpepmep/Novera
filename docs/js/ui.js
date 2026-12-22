@@ -1,4 +1,4 @@
-/* Novera UI core: routing, shell, player bar, now playing, drawer, theme */
+/* Tishora UI core: routing, shell, player bar, now playing, drawer, theme */
 (function () {
   'use strict';
   const NP = window.NP;
@@ -30,7 +30,7 @@
     const arts = (tracks || []).slice(0, 4).map((t) => t && t.cover).filter(Boolean);
     let inner;
     if (!arts.length) inner = `<span class="mosaic-empty">${icon('music')}</span>`;
-    else if (arts.length === 1) inner = `<img src="${esc(arts[0])}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=2'">`;
+    else if (arts.length === 1) inner = `<img src="${esc(arts[0])}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=3'">`;
     else inner = arts.slice(0, 4).map((a) => `<img src="${esc(a)}" alt="" loading="lazy" onerror="this.onerror=null;this.remove()">`).join('');
     return `<div class="mosaic ${arts.length <= 1 ? 'single' : ''} ${cls || ''}" style="--m-c1:${c1};--m-c2:${c2}">${inner}</div>`;
   }
@@ -326,9 +326,9 @@
     updateDocTitle() {
       const t = NP.player && NP.player.current();
       const gate = this.gated && (!NP.providers || !NP.providers.hasConnected());
-      if (!t || gate) { document.title = 'Novera'; return; }
+      if (!t || gate) { document.title = 'Tishora'; return; }
       const playing = NP.player.state.playing;
-      document.title = (playing ? '▶ ' : '') + t.title + ' — ' + t.artist + ' · Novera';
+      document.title = (playing ? '▶ ' : '') + t.title + ' — ' + t.artist + ' · Tishora';
     },
 
     /* ============================================================= SIDEBAR */
@@ -401,7 +401,7 @@
       if (!NP.providers.canPlay(t) && t.externalUrl) extra.unshift(`<button class="icon-btn sm" data-action="open-external" data-track-id="${esc(t.id)}" title="Открыть в сервисе">${icon('external')}</button>`);
       return `<div class="track-row reveal ${isCur ? 'is-current' : ''}" data-track-id="${esc(t.id)}" role="button" tabindex="0" aria-label="Играть: ${esc(t.title)} — ${esc(t.artist)}">
         <div class="tr-index"><span class="tr-num">${i + 1}</span><span class="tr-play">${icon('play')}</span><span class="tr-bars"><i></i><i></i><i></i></span></div>
-        <img class="tr-cover" src="${esc(NP.coverFor(t))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=2'">
+        <img class="tr-cover" src="${esc(NP.coverFor(t))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=3'">
         <div class="tr-main">
           <div class="tr-title">${esc(t.title)}${t.provider ? ` ${providerChip(t)}` : ''}</div>
           <div class="tr-artist">${esc(t.artist)}</div>
@@ -532,9 +532,9 @@
       if (!track) {
         /* Плеер закрыт или очередь пуста: убираем данные трека из панелей. */
         const tb = $('#pb-title'), ta = $('#pb-artist'), nt = $('#np-title'), na = $('#np-artist');
-        if (tb) tb.textContent = 'Novera'; if (ta) ta.textContent = this.gated ? 'Подключите сервис' : 'Выберите трек';
+        if (tb) tb.textContent = 'Tishora'; if (ta) ta.textContent = this.gated ? 'Подключите сервис' : 'Выберите трек';
         if (nt) nt.textContent = '—'; if (na) na.textContent = '—';
-        ['#pb-cover', '#np-art', '#hero-disc-cover'].forEach((sel) => { const el = $(sel); if (el) el.src = 'assets/logo.svg?v=2'; });
+        ['#pb-cover', '#np-art', '#hero-disc-cover'].forEach((sel) => { const el = $(sel); if (el) el.src = 'assets/logo.svg?v=3'; });
         const npv = $('#np-lyrics'); if (npv) npv.innerHTML = '';
         this.syncLikes(); this.renderQueue(); this.refreshCurrentRows(); this.updateDocTitle();
         return;
@@ -547,8 +547,8 @@
       const npTitle = $('#np-title'); if (npTitle) npTitle.textContent = track.title;
       const npArtist = $('#np-artist'); if (npArtist) npArtist.textContent = track.artist;
       const npAlbum = $('#np-album'); if (npAlbum) npAlbum.textContent = track.album || 'Сингл';
-      const npProv = $('#np-provider'); if (npProv) npProv.textContent = (NP.PROVIDERS_META[track.provider] || {}).name || 'Novera';
-      const npEyebrow = $('#np-eyebrow'); if (npEyebrow) npEyebrow.textContent = ((NP.PROVIDERS_META[track.provider] || {}).name || 'Novera') + (track.year ? ' · ' + track.year : '');
+      const npProv = $('#np-provider'); if (npProv) npProv.textContent = (NP.PROVIDERS_META[track.provider] || {}).name || 'Tishora';
+      const npEyebrow = $('#np-eyebrow'); if (npEyebrow) npEyebrow.textContent = ((NP.PROVIDERS_META[track.provider] || {}).name || 'Tishora') + (track.year ? ' · ' + track.year : '');
       const npTop = $('#np-top-label'); if (npTop) npTop.textContent = 'Сейчас играет';
       const c1 = (track.colors && track.colors[0]) || '#3ef0c2', c2 = (track.colors && track.colors[1]) || '#8b5cf6';
       const np = $('#nowplaying');
@@ -737,7 +737,7 @@
       const upcoming = q.slice(idx + 1);
       const nowHTML = cur ? `<div class="q-item q-now" data-queue-index="${idx}">
           <span class="q-bars"><i></i><i></i><i></i><i></i></span>
-          <img class="q-cover" src="${esc(NP.coverFor(cur))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=2'">
+          <img class="q-cover" src="${esc(NP.coverFor(cur))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=3'">
           <div class="q-main"><div class="q-title">${esc(cur.title)}</div><div class="q-artist">${esc(cur.artist)}</div></div>
           <span class="q-dur">${cur.duration > 0 ? U.fmtTime(cur.duration) : ''}</span>
         </div>` : '';
@@ -752,7 +752,7 @@
         <div class="queue-list" id="queue-list">
           ${upcoming.map((t, k) => { const i = idx + 1 + k; return `<div class="q-item" draggable="true" data-queue-index="${i}" data-track-id="${esc(t.id)}">
             <span class="q-drag">${icon('drag')}</span>
-            <img class="q-cover" src="${esc(NP.coverFor(t))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=2'">
+            <img class="q-cover" src="${esc(NP.coverFor(t))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=3'">
             <div class="q-main"><div class="q-title">${esc(t.title)}</div><div class="q-artist">${esc(t.artist)}</div></div>
             <span class="q-dur">${t.duration > 0 ? U.fmtTime(t.duration) : ''}</span>
             <button class="icon-btn sm q-remove" data-action="queue-remove" data-index="${i}" title="Убрать из очереди">${icon('x')}</button>
@@ -1158,7 +1158,7 @@
   ui.action('queue-clear', function () { NP.player.clearUpcoming(); });
   ui.action('queue-remove', function (el) { NP.player.removeFromQueue(Number(el.dataset.index)); });
 
-  /* ------------------------------------------------- окно без рамки (Novera.exe) */
+  /* ------------------------------------------------- окно без рамки (Tishora.exe) */
   function windowBusy() { return !(window.pywebview && window.pywebview.api); }
   function setMaximized(on) { document.documentElement.classList.toggle('win-maximized', !!on); }
   ui.syncMaximized = function (on) { setMaximized(on); };
@@ -1196,7 +1196,7 @@
       if (e.target.closest('button, a, input')) return;
       ui.actions['win-maximize'] && ui.actions['win-maximize'].call(ui, bar, e);
     });
-    window.addEventListener('novera:window', (e) => { if (e.detail) setMaximized(!!e.detail.maximized); });
+    window.addEventListener('tishora:window', (e) => { if (e.detail) setMaximized(!!e.detail.maximized); });
   })();
 
   ui.prototypeClose = null;

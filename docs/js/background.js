@@ -1,4 +1,4 @@
-/* Novera animated backgrounds: one canvas, eight visual identities */
+/* Tishora animated backgrounds: one canvas, eight visual identities */
 (function () {
   'use strict';
   const NP = (window.NP = window.NP || {});

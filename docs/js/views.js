@@ -1,4 +1,4 @@
-/* Novera views: home, search, library, liked, local, recent, playlist, album, artist, genre, integrations */
+/* Tishora views: home, search, library, liked, local, recent, playlist, album, artist, genre, integrations */
 (function () {
   'use strict';
   const NP = window.NP;
@@ -52,7 +52,7 @@
     const c1 = (al.colors && al.colors[0]) || '#3ef0c2', c2 = (al.colors && al.colors[1]) || '#8b5cf6';
     return `<a class="card reveal" href="#/album/${encodeURIComponent(al.id)}">
       <div class="card-art">
-        <div class="mosaic single" style="--m-c1:${c1};--m-c2:${c2}"><img src="${esc(NP.coverFor(al))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=2'"></div>
+        <div class="mosaic single" style="--m-c1:${c1};--m-c2:${c2}"><img src="${esc(NP.coverFor(al))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=3'"></div>
         <span class="card-tag">${esc(al.year || 'Альбом')}</span>
         <button class="card-play" data-action="play-album" data-id="${esc(al.id)}" aria-label="Слушать ${esc(al.title)}">${icon('play')}</button>
       </div>
@@ -63,7 +63,7 @@
   function artistCard(a) {
     return `<a class="card artist-card reveal" href="#/artist/${encodeURIComponent(a.name)}">
       <div class="card-art round">
-        <div class="mosaic single round"><img src="${esc(a.cover)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=2'"></div>
+        <div class="mosaic single round"><img src="${esc(a.cover)}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=3'"></div>
         <button class="card-play" data-action="play-artist" data-name="${esc(a.name)}" aria-label="Слушать ${esc(a.name)}">${icon('play')}</button>
       </div>
       <div class="card-title">${esc(a.name)}</div>
@@ -72,7 +72,7 @@
   }
   function tileCard(t, listName) {
     return `<button class="tile reveal" data-action="play-from-list" data-list="${listName}" data-track-id="${esc(t.id)}" title="Играть ${esc(t.title)}">
-      <div class="tile-art"><img src="${esc(NP.coverFor(t))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=2'"><span class="tile-play">${icon('play')}</span></div>
+      <div class="tile-art"><img src="${esc(NP.coverFor(t))}" alt="" loading="lazy" onerror="this.onerror=null;this.src='assets/logo.svg?v=3'"><span class="tile-play">${icon('play')}</span></div>
       <div class="tile-title">${esc(t.title)}</div>
       <div class="tile-sub">${esc(t.artist)}</div>
     </button>`;
@@ -101,7 +101,7 @@
     const all = NP.allTracks();
     const cur = NP.player.current();
     const dateStr = new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
-    const heroCover = cur ? NP.coverFor(cur) : 'assets/logo.svg?v=2';
+    const heroCover = cur ? NP.coverFor(cur) : 'assets/logo.svg?v=3';
     const services = ['yandex', 'vk', 'spotify'];
     const hasContent = recent.length || userPls.length || providerPls.length || albums.length || artists.length;
 
@@ -135,7 +135,7 @@
       <div class="hero-copy">
         <div class="hero-eyebrow"><span class="hero-pulse"></span>${esc(U.greeting())} · ${esc(dateStr)}</div>
         <h1 class="hero-title">Твоя музыка. <em>Ничего лишнего.</em></h1>
-        <p class="hero-sub">Novera играет только вашу музыку: из Яндекс Музыки, VK Музыки и Spotify, а ещё локальные файлы с этого компьютера.</p>
+        <p class="hero-sub">Tishora играет только вашу музыку: из Яндекс Музыки, VK Музыки и Spotify, а ещё локальные файлы с этого компьютера.</p>
         <div class="hero-actions">${heroActions}</div>
         <div class="hero-stats">
           <div><b>${all.length}</b><span>${connected.length ? 'треков в библиотеке' : 'треков'}</span></div>
@@ -146,7 +146,7 @@
       </div>
       <div class="hero-visual" aria-hidden="true">
         <div class="hero-orb orb-1"></div><div class="hero-orb orb-2"></div><div class="hero-orb orb-3"></div>
-        <div class="hero-disc"><div class="hero-disc-ring"></div><img id="hero-disc-cover" src="${esc(heroCover)}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=2'"></div>
+        <div class="hero-disc"><div class="hero-disc-ring"></div><img id="hero-disc-cover" src="${esc(heroCover)}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=3'"></div>
         ${services.map((id) => { const m = NP.PROVIDERS_META[id]; return `<div class="hero-svc hero-svc-${id}" style="--pc:${m.color};--pbg:${m.bg}"><span>${esc(m.icon)}</span></div>`; }).join('')}
       </div>
     </section>
@@ -159,7 +159,7 @@
       <section class="section reveal duo-main">
         <div class="side-panel">
           <h3>${icon('folder')}Локальные файлы</h3>
-          <p>Добавьте MP3, WAV, FLAC, OGG или M4A с этого компьютера — они останутся в Novera и никуда не отправятся.</p>
+          <p>Добавьте MP3, WAV, FLAC, OGG или M4A с этого компьютера — они останутся в Tishora и никуда не отправятся.</p>
           <a class="btn glass" href="#/local">${icon('upload')}Открыть локальные файлы</a>
         </div>
       </section>
@@ -172,7 +172,7 @@
         </div>
         <div class="side-panel reveal">
           <h3>${icon('sparkles')}Что нового</h3>
-          <p>Версия ${esc(NP.APP_VERSION)}: коротко о том, что изменилось в Novera.</p>
+          <p>Версия ${esc(NP.APP_VERSION)}: коротко о том, что изменилось в Tishora.</p>
           <a class="btn ghost block" href="#/versions">${icon('sparkles')}Смотреть изменения</a>
         </div>
       </aside>
@@ -386,7 +386,7 @@
       ${tracks.length
         ? this.trackListHTML(key, tracks, { localRemove: true })
         : `<div class="dropzone reveal" data-action="import-files"><div class="dropzone-ico">${icon('upload')}</div><h3>Перетащите аудиофайлы сюда</h3><p>или нажмите, чтобы выбрать. Файлы сохраняются на этом компьютере и никуда не отправляются.</p><span class="btn glass">${icon('folder')}Выбрать файлы</span></div>`}
-      <p class="fine-print">${icon('info')}Локальные треки доступны только в Novera на этом устройстве: MP3, WAV, OGG, FLAC, M4A, AAC и OPUS.</p>`;
+      <p class="fine-print">${icon('info')}Локальные треки доступны только в Tishora на этом устройстве: MP3, WAV, OGG, FLAC, M4A, AAC и OPUS.</p>`;
   };
 
   /* ------------------------------------------------------------- RECENT */
@@ -446,7 +446,7 @@
     const key = this.reg('album', tracks, { type: 'album', id: al.id, name: al.title });
     const colors = al.colors || ['#3ef0c2', '#8b5cf6'];
     return `<section class="page-hero reveal" style="--h1:${colors[0]};--h2:${colors[1]}">
-        <div class="ph-art"><div class="ph-cover"><img src="${esc(NP.coverFor(al))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=2'"></div></div>
+        <div class="ph-art"><div class="ph-cover"><img src="${esc(NP.coverFor(al))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=3'"></div></div>
         <div class="ph-copy">
           <div class="ph-type">${icon('disc')}Альбом</div>
           <h1>${esc(al.title)}</h1>
@@ -470,7 +470,7 @@
     const albums = NP.getAlbums().filter((a) => a.tracks.some((t) => t.artist === name));
     const colors = first.colors || ['#3ef0c2', '#8b5cf6'];
     return `<section class="page-hero artist-hero reveal" style="--h1:${colors[0]};--h2:${colors[1]}">
-        <div class="ph-art round"><div class="ph-cover round"><img src="${esc(NP.coverFor(first))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=2'"></div></div>
+        <div class="ph-art round"><div class="ph-cover round"><img src="${esc(NP.coverFor(first))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=3'"></div></div>
         <div class="ph-copy">
           <div class="ph-type">${icon('mic')}Исполнитель</div>
           <h1>${esc(name)}</h1>
@@ -528,7 +528,7 @@
           <summary>${icon('key')}<span>Ручной токен и прокси</span></summary>
           <div class="prov-advanced-body">
             <label class="field"><span class="field-label">OAuth-токен (вручную)</span><input type="password" data-provider-field="token" data-provider="yandex" value="${esc(cfg.token || '')}" placeholder="y0_Ag…" autocomplete="off" spellcheck="false"></label>
-            <label class="field"><span class="field-label">CORS-прокси</span><input type="text" data-provider-field="proxy" data-provider="yandex" value="${esc(cfg.proxy || '')}" placeholder="https://novera-proxy.ваш-ник.workers.dev/" autocomplete="off" spellcheck="false"></label>
+            <label class="field"><span class="field-label">CORS-прокси</span><input type="text" data-provider-field="proxy" data-provider="yandex" value="${esc(cfg.proxy || '')}" placeholder="https://tishora-proxy.ваш-ник.workers.dev/" autocomplete="off" spellcheck="false"></label>
             <button class="btn ghost sm" data-action="connect-yandex-token" data-provider="yandex" type="button">${icon('plug')}Подключить по токену</button>
           </div>
         </details>
@@ -536,7 +536,7 @@
     } else if (id === 'vk' && vkNative) {
       formHTML = `<div class="prov-form prov-form-vk">
         <button class="btn primary vk-login-btn" data-action="vk-login" data-provider="vk" type="button">${icon('login')}${connected ? 'Войти другим аккаунтом' : 'Войти через VK'}</button>
-        <div class="prov-hint">${icon('info')}<span>Откроется отдельное окно VK. После входа Novera сама подключит VK Музыку.</span></div>
+        <div class="prov-hint">${icon('info')}<span>Откроется отдельное окно VK. После входа Tishora сама подключит VK Музыку.</span></div>
         <details class="prov-advanced">
           <summary>${icon('key')}<span>Уже есть токен или ссылка</span></summary>
           <div class="prov-advanced-body">
@@ -563,7 +563,8 @@
       const redirect = (location.origin && location.origin !== 'null' && location.protocol !== 'file:') ? NP.providers.redirectUri() : '';
       formHTML = `<div class="prov-form prov-form-spotify">
         <button class="btn primary spotify-login-btn" data-action="spotify-login" data-provider="spotify" type="button">${icon('login')}${connected ? 'Войти другим аккаунтом' : 'Войти через Spotify'}</button>
-        <div class="prov-hint">${icon('info')}<span>Войдите в аккаунт Spotify в отдельном окне — Novera сама получит доступ к вашим любимым трекам и плейлистам.</span></div>
+        <div class="prov-hint">${icon('info')}<span>Войдите в аккаунт Spotify в отдельном окне — Tishora сама получит доступ к вашим любимым трекам и плейлистам.</span></div>
+        <div class="inline-note warn">${icon('alert')}<span>Spotify разрешает API только владельцу приложения с активной подпиской <b>Spotify Premium</b>; другие аккаунты (до 5) добавьте в <b>User Management</b> приложения.</span></div>
         <label class="field"><span class="field-label">Client ID приложения Spotify</span><input type="text" data-provider-field="clientId" data-provider="spotify" value="${esc(cfg.clientId || '')}" placeholder="Например, 5f1a…" autocomplete="off" spellcheck="false"></label>
         ${redirect ? `<div class="field readonly"><span class="field-label">Redirect URI для Spotify</span><div class="copy-row"><code>${esc(redirect)}</code><button class="btn xs ghost" data-action="copy-text" data-copy="${esc(redirect)}" type="button">${icon('link')}Копировать</button></div></div>` : ''}
         <details class="prov-advanced">
@@ -669,7 +670,7 @@
         <button class="btn sm primary" id="upd-banner-btn" data-action="update-open" type="button">${icon('download')}<span id="upd-banner-btn-text">Обновить</span></button>
       </div>
       <div class="release-list-wrap">${list}</div>
-      <p class="fine-print">${icon('info')}Приложение для Windows — версия ${esc(cur)}. Скачать: github.com/qpepmep/Novera/releases.</p>`;
+      <p class="fine-print">${icon('info')}Приложение для Windows — версия ${esc(cur)}. Скачать: github.com/qpepmep/Tishora/releases.</p>`;
   };
 
   /* ------------------------------------------------------------- PLAY ACTIONS */

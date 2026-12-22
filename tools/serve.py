@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""Локальный статический сервер для разработки веб-версии и сайта Novera.
+"""Локальный статический сервер для разработки веб-версии и сайта Tishora.
 
 Использование:
     python tools/serve.py            # docs/ на http://127.0.0.1:4173/
     python tools/serve.py docs 8080
 
 Умеет HTTP Range (перемотка аудио работает как в launcher.py), но не содержит
-встроенного CORS-прокси и /__novera/ping — поэтому сценарии uitest.py с подменой
+встроенного CORS-прокси и /__tishora/ping — поэтому сценарии uitest.py с подменой
 API (oauth, vk) проверяют веб-путь, а не оболочку.
 """
 import os
@@ -146,7 +146,7 @@ def main():
     port = int(sys.argv[2]) if len(sys.argv) > 2 else 4173
     srv = DevServer(('127.0.0.1', port), QuietHandler)
     srv.root = os.path.abspath(root)
-    print('Novera dev server: http://127.0.0.1:%d/ (%s)' % (port, srv.root), flush=True)
+    print('Tishora dev server: http://127.0.0.1:%d/ (%s)' % (port, srv.root), flush=True)
     try:
         srv.serve_forever()
     except KeyboardInterrupt:

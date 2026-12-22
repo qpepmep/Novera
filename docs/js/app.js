@@ -1,4 +1,4 @@
-/* Novera bootstrap */
+/* Tishora bootstrap */
 (function () {
   'use strict';
   const NP = window.NP;

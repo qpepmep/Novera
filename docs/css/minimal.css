@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Novera — Minimal UI layer
+   Tishora — Minimal UI layer
    Loaded last. Flat surfaces, one quiet accent, thin borders, no glow.
    ========================================================================== */
 
@@ -1374,7 +1374,7 @@ html.win-dragging, html.win-dragging * { cursor: default !important; user-select
 .release-ico { flex: 0 0 auto; width: 26px; height: 26px; display: grid; place-items: center; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--border); color: var(--accent); }
 .release-ico svg { width: 14px; height: 14px; }
 
-/* ------------------------------------------------------- автообновление (Novera.exe) */
+/* ------------------------------------------------------- автообновление (Tishora.exe) */
 .update-chip[hidden], .upd-banner[hidden], .set-upd-actions [hidden] { display: none !important; }
 .update-chip {
   display: inline-flex; align-items: center; gap: 6px; align-self: center; height: 26px; margin-right: 8px; padding: 0 10px;

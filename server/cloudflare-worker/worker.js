@@ -1,10 +1,10 @@
 /**
- * Novera CORS proxy — Cloudflare Worker
+ * Tishora CORS proxy — Cloudflare Worker
  * -------------------------------------
- * Нужен только веб-версии Novera (GitHub Pages): API Яндекс Музыки и VK Музыки
+ * Нужен только веб-версии Tishora (GitHub Pages): API Яндекс Музыки и VK Музыки
  * не отдают CORS-заголовки, поэтому браузер не может обращаться к ним напрямую.
  * Spotify из браузера работает напрямую (CORS поддерживается), прокси ему не нужен.
- * В приложении Novera.exe такой прокси уже встроен в launcher.py и не требуется.
+ * В приложении Tishora.exe такой прокси уже встроен в launcher.py и не требуется.
  *
  * Поддерживаемые форматы запроса:
  *   GET https://<worker>/https%3A%2F%2Fapi.music.yandex.net%2Faccount%2Fstatus
@@ -66,7 +66,7 @@ export default {
     }
 
     const headers = new Headers();
-    headers.set('User-Agent', 'Novera/1.0');
+    headers.set('User-Agent', 'Tishora/1.0');
     headers.set('Accept', 'application/json');
     headers.set('Accept-Language', request.headers.get('Accept-Language') || 'ru');
     const auth = request.headers.get('Authorization');

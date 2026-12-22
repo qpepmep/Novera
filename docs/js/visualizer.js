@@ -1,4 +1,4 @@
-/* Novera visualizer: four calm canvas modes driven by the analyser with a lively fallback for remote streams */
+/* Tishora visualizer: four calm canvas modes driven by the analyser with a lively fallback for remote streams */
 (function () {
   'use strict';
   const NP = (window.NP = window.NP || {});
@@ -19,7 +19,7 @@
 
   function seedFrom(text) {
     let h = 2166136261;
-    const s = String(text || 'novera');
+    const s = String(text || 'tishora');
     for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
     return ((h >>> 0) % 1000) / 1000 * TAU;
   }
@@ -44,7 +44,7 @@
     this._palTheme = null;
     this.playing = false;
     this.real = false;
-    this.seed = seedFrom('novera');
+    this.seed = seedFrom('tishora');
     this.resize();
     const self = this;
     window.addEventListener('resize', () => self.resize());
@@ -64,7 +64,7 @@
   };
 
   Visualizer.prototype.setTrack = function (track) {
-    if (!track) { this.seed = seedFrom('novera'); return; }
+    if (!track) { this.seed = seedFrom('tishora'); return; }
     this.seed = seedFrom((track.id || '') + ':' + (track.artist || '') + ':' + (track.title || ''));
   };
 

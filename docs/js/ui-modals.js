@@ -1,4 +1,4 @@
-/* Novera modals, command palette, context menu, provider & playlist actions */
+/* Tishora modals, command palette, context menu, provider & playlist actions */
 (function () {
   'use strict';
   const NP = window.NP;
@@ -58,7 +58,7 @@
     menu.className = 'ctx-menu';
     menu.setAttribute('role', 'menu');
     menu.innerHTML = `<div class="ctx-head">
-        <img src="${esc(NP.coverFor(t))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=2'">
+        <img src="${esc(NP.coverFor(t))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=3'">
         <div class="ctx-head-main"><b>${esc(t.title)}</b><span>${esc(t.artist)}</span></div>
         ${t.duration > 0 ? `<span class="ctx-head-dur">${U.fmtTime(t.duration)}</span>` : ''}
       </div>
@@ -265,7 +265,7 @@
       <section class="set-sec" id="set-update">
         <h3>${icon('refresh')}Обновления</h3>
         <div class="set-row">
-          <div class="set-info"><b>Версия Novera</b><small class="js-upd-status">${esc(NP.updater ? NP.updater.statusText() : ('У вас версия ' + NP.APP_VERSION))}</small></div>
+          <div class="set-info"><b>Версия Tishora</b><small class="js-upd-status">${esc(NP.updater ? NP.updater.statusText() : ('У вас версия ' + NP.APP_VERSION))}</small></div>
           <div class="set-ctrl set-upd-actions">
             <button class="btn sm glass js-upd-check" data-action="update-check" type="button">${icon('refresh')}Проверить обновления</button>
             <button class="btn sm primary js-upd-action" data-action="update-open" type="button" hidden></button>
@@ -273,9 +273,9 @@
         </div>
         <p class="set-text js-upd-note"></p>
       </section>
-      <p class="set-about">Novera ${esc(NP.APP_VERSION)} · Яндекс Музыка, VK Музыка, Spotify и локальные файлы · <a href="https://qpepmep.github.io/Novera/site/" target="_blank" rel="noopener">О Novera на сайте</a></p>
+      <p class="set-about">Tishora ${esc(NP.APP_VERSION)} · Яндекс Музыка, VK Музыка, Spotify и локальные файлы · <a href="https://qpepmep.github.io/Tishora/site/" target="_blank" rel="noopener">О Tishora на сайте</a></p>
     </div>`;
-    const m = NP.modal({ eyebrow: 'Настройки', title: 'Настройки Novera', size: 'md', className: 'settings-modal', body });
+    const m = NP.modal({ eyebrow: 'Настройки', title: 'Настройки Tishora', size: 'md', className: 'settings-modal', body });
     const wrap = m.wrap;
     if (NP.updater && NP.updater.syncSettings) { try { NP.updater.syncSettings(wrap); } catch (e) {} }
     const xf = $('#set-xfade', wrap);
@@ -308,8 +308,8 @@
         reader.onload = () => {
           try {
             const data = JSON.parse(String(reader.result || '{}'));
-            const keys = Object.keys(data).filter((k) => k.indexOf('novera.') === 0 && typeof data[k] === 'string');
-            if (!keys.length) throw new Error('В файле нет данных Novera');
+            const keys = Object.keys(data).filter((k) => k.indexOf('tishora.') === 0 && typeof data[k] === 'string');
+            if (!keys.length) throw new Error('В файле нет данных Tishora');
             keys.forEach((k) => { try { localStorage.setItem(k, data[k]); } catch (err) {} });
             NP.toast('Данные импортированы', { type: 'success', sub: 'Перезапускаем плеер…' });
             setTimeout(() => location.reload(), 800);
@@ -321,10 +321,10 @@
     const rst = $('#set-reset', wrap);
     if (rst) rst.addEventListener('click', () => {
       NP.confirm({
-        title: 'Сбросить Novera?', text: 'Будут удалены все плейлисты, лайки, история, настройки, локальные файлы и подключённые сервисы. Действие необратимо.', confirm: 'Сбросить всё',
+        title: 'Сбросить Tishora?', text: 'Будут удалены все плейлисты, лайки, история, настройки, локальные файлы и подключённые сервисы. Действие необратимо.', confirm: 'Сбросить всё',
         onConfirm: () => {
           NP.store.clear();
-          try { indexedDB.deleteDatabase('novera-files'); } catch (err) {}
+          try { indexedDB.deleteDatabase('tishora-files'); } catch (err) {}
           setTimeout(() => location.reload(), 300);
         },
       });
@@ -332,14 +332,14 @@
   };
   ui.exportData = function () {
     const data = {};
-    try { Object.keys(localStorage).filter((k) => k.indexOf('novera.') === 0).forEach((k) => { data[k] = localStorage.getItem(k); }); } catch (e) {}
+    try { Object.keys(localStorage).filter((k) => k.indexOf('tishora.') === 0).forEach((k) => { data[k] = localStorage.getItem(k); }); } catch (e) {}
     try {
-      const blob = new Blob([JSON.stringify({ app: 'Novera', version: 1, exportedAt: new Date().toISOString(), data }, null, 2)], { type: 'application/json' });
+      const blob = new Blob([JSON.stringify({ app: 'Tishora', version: 1, exportedAt: new Date().toISOString(), data }, null, 2)], { type: 'application/json' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       const d = new Date();
       a.href = url;
-      a.download = 'novera-backup-' + d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + '.json';
+      a.download = 'tishora-backup-' + d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + '.json';
       document.body.appendChild(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 4000);
       NP.toast('Резервная копия сохранена', { type: 'success', sub: a.download });
@@ -411,7 +411,7 @@
     const body = `<div class="profile">
         <div class="prof-top">
           <div class="prof-avatar"><span class="avatar-ring"></span><span>N</span></div>
-          <div class="prof-id"><h3>Слушатель Novera</h3><p>Вместе с Novera с ${esc(fmtDate(hist.length ? hist[hist.length - 1].at || Date.now() : Date.now()))} · ${doneN} из ${ach.length} достижений</p></div>
+          <div class="prof-id"><h3>Слушатель Tishora</h3><p>Вместе с Tishora с ${esc(fmtDate(hist.length ? hist[hist.length - 1].at || Date.now() : Date.now()))} · ${doneN} из ${ach.length} достижений</p></div>
           <div class="prof-ring" style="--p:${Math.round(doneN / ach.length * 360)}deg"><b>${doneN}/${ach.length}</b><span>целей</span></div>
         </div>
         <div class="prof-stats">
@@ -429,7 +429,7 @@
           </div>
           <div class="prof-col">
             <h4>${icon('clock')}Последние прослушивания</h4>
-            ${events.length ? events.map((h) => { const t = NP.getTrack(h.id); return t ? `<button class="prof-event" data-action="profile-play" data-track-id="${esc(t.id)}" type="button"><img src="${esc(NP.coverFor(t))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=2'"><span><b>${esc(t.title)}</b><small>${esc(t.artist)} · ${esc(fmtDate(h.at || Date.now()))}</small></span>${icon('play')}</button>` : ''; }).join('') : '<p class="set-text">История пока пуста.</p>'}
+            ${events.length ? events.map((h) => { const t = NP.getTrack(h.id); return t ? `<button class="prof-event" data-action="profile-play" data-track-id="${esc(t.id)}" type="button"><img src="${esc(NP.coverFor(t))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=3'"><span><b>${esc(t.title)}</b><small>${esc(t.artist)} · ${esc(fmtDate(h.at || Date.now()))}</small></span>${icon('play')}</button>` : ''; }).join('') : '<p class="set-text">История пока пуста.</p>'}
           </div>
         </div>
         <div class="prof-ach">
@@ -437,7 +437,7 @@
           <div class="ach-grid">${ach.map((a) => `<div class="ach ${a.done ? 'done' : ''}"><span class="ach-ico">${icon(a.done ? 'check' : a.icon)}</span><div><b>${esc(a.title)}</b><small>${esc(a.desc)}</small></div></div>`).join('')}</div>
         </div>
       </div>`;
-    NP.modal({ eyebrow: 'Профиль', title: 'Твой Novera', subtitle: 'Статистика прослушиваний, достижения и последние треки.', size: 'lg', className: 'profile-modal', body });
+    NP.modal({ eyebrow: 'Профиль', title: 'Твой Tishora', subtitle: 'Статистика прослушиваний, достижения и последние треки.', size: 'lg', className: 'profile-modal', body });
   };
   ui.action('profile-play', function (el) {
     const t = NP.getTrack(el.dataset.trackId);
@@ -526,7 +526,7 @@
       }).join('');
     };
     const body = `<div class="pick">
-        <div class="pick-track"><img src="${esc(NP.coverFor(t))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=2'"><div><b>${esc(t.title)}</b><span>${esc(t.artist)}</span></div></div>
+        <div class="pick-track"><img src="${esc(NP.coverFor(t))}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=3'"><div><b>${esc(t.title)}</b><span>${esc(t.artist)}</span></div></div>
         <div class="pick-list" id="pick-list">${listHTML()}</div>
         <div class="pick-new"><input id="pick-new-title" type="text" maxlength="60" placeholder="Название нового плейлиста" autocomplete="off"><button class="btn primary sm" id="pick-new-btn" type="button">${icon('plus')}Создать</button></div>
       </div>`;
@@ -590,15 +590,15 @@
     setBtnLoading(btn, true, 'Синхронизация…');
     try {
       await runProviderSync(id);
-      NP.toast(id === 'vk' ? 'VK Музыка подключена' : (meta.name + ' подключён'), { type: 'success', sub: 'Плейлисты и треки импортированы в Novera' });
+      NP.toast(id === 'vk' ? 'VK Музыка подключена' : (meta.name + ' подключён'), { type: 'success', sub: 'Плейлисты и треки импортированы в Tishora' });
     } catch (err) {
       NP.toast('Не удалось синхронизировать ' + meta.name, { type: 'error', sub: String((err && err.message) || err) });
     } finally {
       if (btn && btn.isConnected) setBtnLoading(btn, false);
     }
   }
-  /* Вход через VK: в Novera.exe открывается встроенное окно VK, токен приходит
-     событием novera:vk-login. В браузере кнопка — обычная ссылка на страницу входа. */
+  /* Вход через VK: в Tishora.exe открывается встроенное окно VK, токен приходит
+     событием tishora:vk-login. В браузере кнопка — обычная ссылка на страницу входа. */
   let vkLoginBtn = null, vkLoginBusy = false;
   function vkLoginReset() {
     const btn = vkLoginBtn;
@@ -627,7 +627,7 @@
       NP.toast('Не удалось открыть окно входа VK', { type: 'error', sub: String((err && err.message) || err) });
     }
   });
-  window.addEventListener('novera:vk-login', async function (e) {
+  window.addEventListener('tishora:vk-login', async function (e) {
     const d = (e && e.detail) || {};
     vkLoginReset();
     if (!d.ok) {
@@ -640,8 +640,8 @@
     if (!token) { NP.toast('VK не вернул токен', { type: 'error', sub: 'Попробуйте войти ещё раз' }); return; }
     await doProviderSync('vk', null, { token: token });
   });
-  /* Вход через Spotify (Authorization Code + PKCE): в Novera.exe открывается встроенное окно
-     входа, код возвращается событием novera:spotify-login; в браузере — всплывающее окно,
+  /* Вход через Spotify (Authorization Code + PKCE): в Tishora.exe открывается встроенное окно
+     входа, код возвращается событием tishora:spotify-login; в браузере — всплывающее окно,
      а если оно заблокировано, вход продолжится перенаправлением на этой же вкладке. */
   let spotifyLoginBtn = null, spotifyLoginBusy = false;
   function spotifyLoginReset() {
@@ -670,7 +670,7 @@
       NP.toast('Не удалось войти в Spotify', { type: 'error', sub: String((err && err.message) || err) });
     }
   });
-  window.addEventListener('novera:spotify-login', async function (e) {
+  window.addEventListener('tishora:spotify-login', async function (e) {
     const d = (e && e.detail) || {};
     spotifyLoginReset();
     const P = NP.providers;
@@ -726,7 +726,7 @@
           <ol class="device-steps">
             <li class="active" data-step="open"><span>1</span><div><b>Откройте «ya.ru/device»</b><small>Страница откроется в браузере — или нажмите кнопку ниже.</small></div></li>
             <li class="active" data-step="code"><span>2</span><div><b>Введите код</b><small>Код действует ${Math.round(device.expiresIn / 60)} мин и виден только на этом экране.</small></div></li>
-            <li data-step="wait"><span>3</span><div><b>Подтвердите вход</b><small>Novera сама завершит вход и синхронизирует музыку.</small></div></li>
+            <li data-step="wait"><span>3</span><div><b>Подтвердите вход</b><small>Tishora сама завершит вход и синхронизирует музыку.</small></div></li>
           </ol>
           <div class="device-code-box">
             <div class="device-code-label">Код для входа</div>
@@ -866,7 +866,7 @@
   ui.action('disconnect-provider', function (el) {
     const id = el.dataset.provider, meta = NP.PROVIDERS_META[id] || {};
     NP.confirm({
-      title: 'Отключить ' + (meta.name || id) + '?', text: 'Импортированные треки и плейлисты этого сервиса исчезнут из Novera. Токены будут удалены с устройства.', confirm: 'Отключить',
+      title: 'Отключить ' + (meta.name || id) + '?', text: 'Импортированные треки и плейлисты этого сервиса исчезнут из Tishora. Токены будут удалены с устройства.', confirm: 'Отключить',
       onConfirm: () => NP.providers.disconnect(id),
     });
   });
@@ -924,7 +924,7 @@
     root.innerHTML = `<div class="palette-scrim"><div class="palette" role="dialog" aria-modal="true" aria-label="Командная палитра">
         <div class="palette-top"><span class="palette-ico">${icon('search')}</span><input id="palette-input" type="text" placeholder="Команда, раздел, трек или тема…" autocomplete="off" spellcheck="false" aria-label="Поиск команд"><kbd>Esc</kbd></div>
         <div class="palette-list" id="palette-list" role="listbox"></div>
-        <div class="palette-foot"><span><kbd>↑</kbd><kbd>↓</kbd> навигация</span><span><kbd>Enter</kbd> выбрать</span><span>Novera Command Palette</span></div>
+        <div class="palette-foot"><span><kbd>↑</kbd><kbd>↓</kbd> навигация</span><span><kbd>Enter</kbd> выбрать</span><span>Tishora Command Palette</span></div>
       </div></div>`;
     this._paletteOpen = true;
     this._palSel = 0;

@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
-"""UI smoke tests for the Novera web app (Playwright + Chrome).
+"""UI smoke tests for the Tishora web app (Playwright + Chrome).
 
 Run against the dev server:  python -X utf8 tools/serve.py docs 4173
-then:  $env:NOVERA_URL='http://127.0.0.1:4173/'; python -X utf8 tools/uitest.py
+then:  $env:TISHORA_URL='http://127.0.0.1:4173/'; python -X utf8 tools/uitest.py
 
 Scenarios: gate (no service connected, player is closed), vk (mocked VK Music:
 connect, playback, search, disconnect -> gate returns), misc (palette, themes,
@@ -19,8 +19,8 @@ import urllib.parse
 
 from playwright.sync_api import sync_playwright
 
-URL = os.environ.get('NOVERA_URL', 'http://127.0.0.1:4173/')
-SHOTS = os.path.join(os.environ.get('TEMP', '.'), 'opencode', 'novera-shots')
+URL = os.environ.get('TISHORA_URL', 'http://127.0.0.1:4173/')
+SHOTS = os.path.join(os.environ.get('TEMP', '.'), 'opencode', 'tishora-shots')
 os.makedirs(SHOTS, exist_ok=True)
 
 
@@ -66,7 +66,7 @@ class Session:
         self.pg.evaluate("""() => new Promise((resolve) => {
             try { localStorage.clear(); } catch (e) {}
             try {
-              const req = indexedDB.open('novera-files', 1);
+              const req = indexedDB.open('tishora-files', 1);
               req.onupgradeneeded = () => { try { req.result.createObjectStore('files', { keyPath: 'id' }); } catch (e) {} };
               req.onsuccess = () => { try { const db = req.result; const tx = db.transaction('files', 'readwrite'); tx.objectStore('files').clear(); tx.oncomplete = () => { try { db.close(); } catch (e) {} resolve(1); }; tx.onerror = () => resolve(1); } catch (e) { resolve(1); } };
               req.onerror = () => resolve(1);
@@ -176,17 +176,17 @@ def scenario_gate(s):
         current: ((document.querySelector('#view .release.current .release-ver b') || {}).innerText || '').trim(), changes: document.querySelectorAll('#view .release.current .release-list li').length,
         dl: [...document.querySelectorAll('#view a')].filter(a => /Скачать приложение/.test(a.innerText)).map(a => a.href), dlVisible: [...document.querySelectorAll('#view a')].some(a => /Скачать приложение/.test(a.innerText) && a.offsetParent) })""")
     print('  versions:', json.dumps(ver, ensure_ascii=False))
-    check(ver['title'] == 'Что нового' and '1.3.0' in ver['releases'] and '1.2.0' in ver['releases'] and '1.1.2' in ver['releases'] and '1.1.1' in ver['releases'] and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'] and ver['current'] == '1.3.0', 'versions page must list 1.3.0 (current), 1.2.0, 1.1.2, 1.1.1, 1.1.0 and 1.0.0')
-    check(ver['changes'] >= 3 and ver['dlVisible'] and ver['dl'] and ver['dl'][0].endswith('/releases/latest/download/Novera.exe'), 'web versions page must offer the exe download')
+    check(ver['title'] == 'Что нового' and '2.0.0' in ver['releases'] and '1.3.0' in ver['releases'] and '1.2.0' in ver['releases'] and '1.1.2' in ver['releases'] and '1.1.1' in ver['releases'] and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'] and ver['current'] == '2.0.0', 'versions page must list 2.0.0 (current), 1.3.0, 1.2.0, 1.1.2, 1.1.1, 1.1.0 and 1.0.0')
+    check(ver['changes'] >= 3 and ver['dlVisible'] and ver['dl'] and ver['dl'][0].endswith('/releases/latest/download/Tishora.exe'), 'web versions page must offer the exe download')
     s.shot('gate-versions')
 
     # Top bar download button with version (web only) + no native titlebar in browser.
     top = s.ev("() => { const a = document.querySelector('#topbar-download'); return { visible: !!(a && a.offsetParent), href: a && a.href, text: a ? a.innerText.replace(/\\n/g, ' ') : '', titlebar: !!document.querySelector('#titlebar').offsetParent, shellLocal: !!NP.providers.localShell }; }")
     print('  topbar:', json.dumps(top, ensure_ascii=False))
-    check(top['visible'] and top['href'].endswith('/releases/latest/download/Novera.exe') and 'Скачать приложение' in top['text'] and '1.3.0' in top['text'], 'web top bar must show «Скачать приложение» with version')
+    check(top['visible'] and top['href'].endswith('/releases/latest/download/Tishora.exe') and 'Скачать приложение' in top['text'] and '2.0.0' in top['text'], 'web top bar must show «Скачать приложение» with version')
     check(not top['titlebar'] and not top['shellLocal'], 'native titlebar must be hidden in the web version')
 
-    # Integrations: exactly 4 compact cards + «Как подключить» modal.
+    # Integrations: exactly 3 compact cards + «Как подключить» modal.
     s.go('#/integrations', 650)
     integ = s.ev("""() => ({ cards: [...document.querySelectorAll('#view .prov-card')].map(c => c.id), features: document.querySelectorAll('#view .prov-features').length, inlineSteps: document.querySelectorAll('#view .prov-steps').length,
         stepsBtns: [...document.querySelectorAll('#view [data-action="provider-steps"]')].map(b => b.dataset.provider), fine: document.querySelectorAll('#view .fine-print').length,
@@ -394,12 +394,12 @@ def scenario_vk(s):
     check(not after['playing'] and after['queue'] == 0 and after['tracks'] == 0, 'gate must stop playback and clear queue')
     check(not after['vkConnected'] and after['cards'] == 3, 'provider card must be reset after disconnect')
 
-    # Result of the built-in login window (exe) arrives as a novera:vk-login event.
-    s.ev("() => { window.dispatchEvent(new CustomEvent('novera:vk-login', { detail: { ok: false, error: 'cancelled' } })); return 1; }")
+    # Result of the built-in login window (exe) arrives as a tishora:vk-login event.
+    s.ev("() => { window.dispatchEvent(new CustomEvent('tishora:vk-login', { detail: { ok: false, error: 'cancelled' } })); return 1; }")
     pg.wait_for_timeout(350)
     check(any('Вход через VK отменён' in t for t in s.toasts()) and s.ev("() => NP.providers.connectedIds().length") == 0, 'cancelled VK login must show an info toast and stay disconnected')
     s.clear_toasts()
-    s.ev("() => { window.dispatchEvent(new CustomEvent('novera:vk-login', { detail: { ok: true, token: 'vk1.a.mock-token-2', userId: '777' } })); return 1; }")
+    s.ev("() => { window.dispatchEvent(new CustomEvent('tishora:vk-login', { detail: { ok: true, token: 'vk1.a.mock-token-2', userId: '777' } })); return 1; }")
     pg.wait_for_function("() => { const p = NP.providers; return !!(p.state.vk && p.state.vk.live) && (p.cfg.vk || {}).token === 'vk1.a.mock-token-2'; }", timeout=12000)
     pg.wait_for_timeout(550)
     evt = s.ev("""() => { const p = NP.providers; return { connected: p.connectedIds(), token: (p.cfg.vk || {}).token, gateHidden: document.querySelector('#gate').hidden, gated: !!NP.ui.gated,
@@ -463,6 +463,9 @@ def scenario_spotify(s):
         if auth not in VALID:
             route_json(route, {'error': {'status': 401, 'message': 'Invalid access token'}}, status=401)
             return
+        if path == '/me' and mock.get('me_403'):
+            route_json(route, {'error': {'status': 403, 'message': mock['me_403']}}, status=403)
+            return
         if path == '/me':
             route_json(route, {'id': 'spotify-tester', 'display_name': 'Тестовый слушатель Spotify', 'product': 'premium', 'images': []})
         elif path == '/me/tracks':
@@ -511,6 +514,7 @@ def scenario_spotify(s):
         check(card and 'Войти через Spotify' in card['btn'] and card['client'] and card['redirect'] == URL and card['copy'] and card['token'] and not card['oldConnect'],
               'Spotify card must offer one login button, Client ID field and Redirect URI copy row: %r' % (card,))
         check('превью' in card['text'].lower(), 'Spotify card must honestly describe preview playback')
+        check('Spotify Premium' in card['text'] and 'User Management' in card['text'], 'Spotify card must explain the Premium requirement and User Management for extra accounts')
         check('SoundCloud' not in card['text'], 'Spotify card must not mention SoundCloud')
         # No Client ID yet: friendly toast, no popup, no token call.
         s.clear_toasts()
@@ -590,33 +594,49 @@ def scenario_spotify(s):
         check(opened['url'] and opened['url'] == opened['ext'] and opened['url'].startswith('https://open.spotify.com/track/'), '«Открыть в Spotify» must open the track external URL: %r' % (opened,))
         s.shot('spotify-no-preview')
 
-        # The exe event path (built-in login window -> novera:spotify-login): cancelled, then code/state.
+        # The exe event path (built-in login window -> tishora:spotify-login): cancelled, then code/state.
         s.ev("() => { NP.providers.disconnect('spotify'); return 1; }")
         pg.wait_for_timeout(500)
         check(s.ev("() => !document.querySelector('#gate').hidden && !NP.providers.connectedIds().length"), 'disconnect must bring the gate back')
-        check(s.ev("() => !NP.providers.cfg.soundcloud && !localStorage.getItem('novera.provider.soundcloud')"), 'SoundCloud leftovers must not exist')
+        check(s.ev("() => !NP.providers.cfg.soundcloud && !localStorage.getItem('tishora.provider.soundcloud')"), 'SoundCloud leftovers must not exist')
         s.clear_toasts()
-        s.ev("() => { window.dispatchEvent(new CustomEvent('novera:spotify-login', { detail: { ok: false, error: 'cancelled' } })); return 1; }")
+        s.ev("() => { window.dispatchEvent(new CustomEvent('tishora:spotify-login', { detail: { ok: false, error: 'cancelled' } })); return 1; }")
         pg.wait_for_timeout(350)
         check(any('Вход через Spotify отменён' in t for t in s.toasts()) and s.ev("() => NP.providers.connectedIds().length") == 0, 'cancelled Spotify login must show an info toast and stay disconnected')
         s.clear_toasts()
         before_tokens = len(mock['token'])
         s.ev("""() => { NP.store.set('spotify.pkce', { verifier: 'v'.repeat(64), state: 'st-evt-1', ts: Date.now(), clientId: 'test-client-id', redirectUri: URL });
-            window.dispatchEvent(new CustomEvent('novera:spotify-login', { detail: { ok: true, code: 'test-code', state: 'st-evt-1' } })); return 1; }""".replace('URL', json.dumps(URL)))
+            window.dispatchEvent(new CustomEvent('tishora:spotify-login', { detail: { ok: true, code: 'test-code', state: 'st-evt-1' } })); return 1; }""".replace('URL', json.dumps(URL)))
         pg.wait_for_function("() => { const p = NP.providers; return !!(p.state.spotify && p.state.spotify.live && p.state.spotify.connected); }", timeout=15000)
         pg.wait_for_timeout(600)
         evt = s.ev("""() => { const p = NP.providers, cfg = p.cfg.spotify || {}; return { connected: p.connectedIds(), token: cfg.accessToken, gateHidden: document.querySelector('#gate').hidden, tracks: ((p.state.spotify.imported || {}).tracks || []).length,
             toasts: [...document.querySelectorAll('#toasts .toast')].map(t => t.innerText.replace(/\\n/g, ' | ')), pkce: !!NP.store.get('spotify.pkce', null) }; }""")
         print('  spotify exe event:', json.dumps(evt, ensure_ascii=False))
         check(evt['connected'] == ['spotify'] and evt['token'] == 'sp-access-1' and evt['gateHidden'] and evt['tracks'] == 227 and not evt['pkce']
-              and any('Spotify подключён' in t for t in evt['toasts']), 'novera:spotify-login event must exchange the code, sync and open the gate: %r' % (evt,))
+              and any('Spotify подключён' in t for t in evt['toasts']), 'tishora:spotify-login event must exchange the code, sync and open the gate: %r' % (evt,))
         check(len(mock['token']) == before_tokens + 1 and mock['token'][-1]['grant'] == 'authorization_code', 'exe login event must exchange the code through the token endpoint')
+
+        # HTTP 403 from Spotify Web API with a JSON explanation: show the real reason, not a generic Client ID hint.
+        mock['me_403'] = 'Active premium subscription required for the owner of the app. When the subscription status changes, it can take a few hours before requests are allowed again.'
+        prem = s.ev("""async () => { const p = NP.providers; try { await p.syncSpotify(); return { threw: false }; }
+            catch (e) { const cfg = p.cfg.spotify || {}; return { threw: true, error: e.message, stateError: p.state.spotify.error, connected: p.state.spotify.connected, token: cfg.accessToken || '', refresh: cfg.refreshToken || '' }; } }""")
+        print('  spotify premium 403:', json.dumps(prem, ensure_ascii=False))
+        check(prem['threw'] and 'Spotify Premium' in prem['error'] and 'аккаунте, где создано приложение' in prem['error'] and prem['stateError'] == prem['error']
+              and prem['connected'] and prem['token'] == 'sp-access-1' and prem['refresh'] == 'sp-refresh-1', 'Spotify 403 about Premium must explain the owner Premium requirement and keep tokens: %r' % (prem,))
+        mock['me_403'] = 'User not registered in the Developer Dashboard'
+        reg = s.ev("""async () => { const p = NP.providers; try { await p.syncSpotify(); return { threw: false }; }
+            catch (e) { return { threw: true, error: e.message, stateError: p.state.spotify.error, connected: p.state.spotify.connected }; } }""")
+        print('  spotify not registered 403:', json.dumps(reg, ensure_ascii=False))
+        check(reg['threw'] and 'User Management' in reg['error'] and 'до 5 пользователей' in reg['error'] and reg['stateError'] == reg['error'] and reg['connected'],
+              'Spotify 403 about an unregistered account must point to User Management: %r' % (reg,))
+        mock.pop('me_403', None)
+        s.ev("() => { NP.providers.state.spotify.error = null; NP.bus.emit('providers'); return 1; }")
 
         # Bad state in the event: stale-session error toast, stays disconnected.
         s.ev("() => { NP.providers.disconnect('spotify'); return 1; }")
         pg.wait_for_timeout(400)
         s.clear_toasts()
-        s.ev("() => { window.dispatchEvent(new CustomEvent('novera:spotify-login', { detail: { ok: true, code: 'test-code', state: 'wrong-state' } })); return 1; }")
+        s.ev("() => { window.dispatchEvent(new CustomEvent('tishora:spotify-login', { detail: { ok: true, code: 'test-code', state: 'wrong-state' } })); return 1; }")
         pg.wait_for_timeout(350)
         check(any('Сессия входа устарела' in t for t in s.toasts()) and s.ev("() => NP.providers.connectedIds().length") == 0, 'Spotify login with wrong state must be rejected: %r' % (s.toasts(),))
         s.clear_toasts()

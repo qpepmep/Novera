@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Юнит-тесты логики автообновления Novera без запуска exe.
+"""Юнит-тесты логики автообновления Tishora без запуска exe.
 
     python -X utf8 tools/test_updater.py
 
@@ -34,7 +34,7 @@ def check(cond, msg):
 
 
 class MockGitHub:
-    """Мини-сервер: /releases/latest отдаёт JSON, /download/Novera.exe — байты файла."""
+    """Мини-сервер: /releases/latest отдаёт JSON, /download/Tishora.exe — байты файла."""
 
     def __init__(self):
         self.payload = b''
@@ -64,7 +64,7 @@ class MockGitHub:
                     self.end_headers()
                     self.wfile.write(body)
                     return
-                if self.path.startswith('/download/Novera.exe'):
+                if self.path.startswith('/download/Tishora.exe'):
                     body = outer.payload
                     self.send_response(200)
                     self.send_header('Content-Type', 'application/octet-stream')
@@ -100,17 +100,17 @@ class MockGitHub:
             digest = 'sha256:' + hashlib.sha256(data).hexdigest()
         self.release = {
             'tag_name': 'v' + version,
-            'name': 'Novera ' + version,
+            'name': 'Tishora ' + version,
             'body': '## Что нового\n\n- Обновление в один клик\n- Кнопка «Обновить до %s»' % version,
             'published_at': '2026-12-22T10:00:00Z',
-            'html_url': 'https://github.com/qpepmep/Novera/releases/tag/v' + version,
+            'html_url': 'https://github.com/qpepmep/Tishora/releases/tag/v' + version,
             'draft': False,
             'prerelease': False,
             'assets': [{
-                'name': 'Novera.exe',
+                'name': 'Tishora.exe',
                 'size': len(data) if size is None else size,
                 'digest': digest,
-                'browser_download_url': '%s/download/Novera.exe' % self.api.rsplit('/releases/', 1)[0],
+                'browser_download_url': '%s/download/Tishora.exe' % self.api.rsplit('/releases/', 1)[0],
             }],
         }
 
@@ -137,38 +137,38 @@ def main():
     check(launcher.version_tuple('1.10.2') == (1, 10, 2, 0), 'version_tuple 1.10.2')
     check(launcher.version_tuple('v1.2') == (1, 2, 0, 0), 'version_tuple v1.2')
     check(launcher.version_newer('1.10.0', '1.9.9'), '1.10.0 новее 1.9.9')
-    check(not launcher.version_newer('1.3.0', '1.3.0'), 'равные версии не новее')
-    check(not launcher.version_newer('1.1.2', '1.3.0'), 'старая версия не новее')
-    check(launcher.APP_VERSION == '1.3.0', 'APP_VERSION читается из data.js: %r' % (launcher.APP_VERSION,))
+    check(not launcher.version_newer('2.0.0', '2.0.0'), 'равные версии не новее')
+    check(not launcher.version_newer('1.1.2', '2.0.0'), 'старая версия не новее')
+    check(launcher.APP_VERSION == '2.0.0', 'APP_VERSION читается из data.js: %r' % (launcher.APP_VERSION,))
 
     api = 'http://127.0.0.1:5555/releases/latest'
     good = {
-        'tag_name': 'v9.9.9', 'name': 'Novera 9.9.9', 'body': '- пункт', 'html_url': 'https://github.com/qpepmep/Novera/releases/tag/v9.9.9',
-        'assets': [{'name': 'Novera.exe', 'size': 123, 'digest': 'sha256:' + 'a' * 64, 'browser_download_url': 'http://127.0.0.1:5555/download/Novera.exe'}],
+        'tag_name': 'v9.9.9', 'name': 'Tishora 9.9.9', 'body': '- пункт', 'html_url': 'https://github.com/qpepmep/Tishora/releases/tag/v9.9.9',
+        'assets': [{'name': 'Tishora.exe', 'size': 123, 'digest': 'sha256:' + 'a' * 64, 'browser_download_url': 'http://127.0.0.1:5555/download/Tishora.exe'}],
     }
-    rel = launcher.parse_release(good, '1.3.0', api)
+    rel = launcher.parse_release(good, '2.0.0', api)
     check(rel and rel['latest'] == '9.9.9' and rel['size'] == 123 and rel['sha256'] == 'a' * 64, 'parse_release: новая версия и ассет разобраны')
     check(not launcher.parse_release(good, '9.9.9', api), 'parse_release: та же версия — обновления нет')
-    check(not launcher.parse_release(dict(good, draft=True), '1.3.0', api), 'parse_release: черновик игнорируется')
-    check(not launcher.parse_release(dict(good, prerelease=True), '1.3.0', api), 'parse_release: пререлиз игнорируется')
-    check(not launcher.parse_release(dict(good, assets=[]), '1.3.0', api), 'parse_release: без ассета обновления нет')
-    check(not launcher.parse_release(good, '1.3.0', 'https://api.github.com/repos/qpepmep/Novera/releases/latest'), 'parse_release: чужой http-адрес ассета отклонён')
-    evil = dict(good, assets=[dict(good['assets'][0], browser_download_url='https://evil.example.com/Novera.exe')])
-    check(not launcher.parse_release(evil, '1.3.0', api), 'parse_release: сторонний домен отклонён')
-    check(launcher.parse_release(evil, '1.3.0', 'https://evil.example.com/releases/latest') is not None, 'parse_release: адрес с того же origin, что API, разрешён')
+    check(not launcher.parse_release(dict(good, draft=True), '2.0.0', api), 'parse_release: черновик игнорируется')
+    check(not launcher.parse_release(dict(good, prerelease=True), '2.0.0', api), 'parse_release: пререлиз игнорируется')
+    check(not launcher.parse_release(dict(good, assets=[]), '2.0.0', api), 'parse_release: без ассета обновления нет')
+    check(not launcher.parse_release(good, '2.0.0', 'https://api.github.com/repos/qpepmep/Tishora/releases/latest'), 'parse_release: чужой http-адрес ассета отклонён')
+    evil = dict(good, assets=[dict(good['assets'][0], browser_download_url='https://evil.example.com/Tishora.exe')])
+    check(not launcher.parse_release(evil, '2.0.0', api), 'parse_release: сторонний домен отклонён')
+    check(launcher.parse_release(evil, '2.0.0', 'https://evil.example.com/releases/latest') is not None, 'parse_release: адрес с того же origin, что API, разрешён')
     bad_digest = dict(good, assets=[dict(good['assets'][0], digest='md5:abc')])
-    check(launcher.parse_release(bad_digest, '1.3.0', api)['sha256'] == '', 'parse_release: нераспознанный digest не ломает разбор')
-    check(launcher.update_url_allowed('https://github.com/qpepmep/Novera/releases/download/v9.9.9/Novera.exe'), 'URL github.com разрешён')
+    check(launcher.parse_release(bad_digest, '2.0.0', api)['sha256'] == '', 'parse_release: нераспознанный digest не ломает разбор')
+    check(launcher.update_url_allowed('https://github.com/qpepmep/Tishora/releases/download/v9.9.9/Tishora.exe'), 'URL github.com разрешён')
     check(launcher.update_url_allowed('https://objects.githubusercontent.com/abc'), 'URL objects.githubusercontent.com разрешён')
-    check(not launcher.update_url_allowed('http://github.com/qpepmep/Novera/releases/download/v9.9.9/Novera.exe'), 'http:// на github.com запрещён')
+    check(not launcher.update_url_allowed('http://github.com/qpepmep/Tishora/releases/download/v9.9.9/Tishora.exe'), 'http:// на github.com запрещён')
     check(not launcher.update_url_allowed('https://github.com.evil.com/x.exe'), 'похожий домен запрещён')
 
     mock = MockGitHub()
-    tmp = tempfile.mkdtemp(prefix='novera-upd-test-')
+    tmp = tempfile.mkdtemp(prefix='tishora-upd-test-')
     try:
         print('== проверка, загрузка и установка ==')
         mock.set_release('9.9.9')
-        mgr = launcher.UpdateManager(current='1.3.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
+        mgr = launcher.UpdateManager(current='2.0.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
         snap = mgr.check(force=True)
         check(snap['ok'] and snap['phase'] == 'available' and snap['latest'] == '9.9.9' and snap['canInstall'] is False, 'check: доступна версия 9.9.9')
         check('Обновление в один клик' in snap['notes'] and snap['pageUrl'].endswith('/v9.9.9'), 'check: описание и ссылка на выпуск')
@@ -178,11 +178,11 @@ def main():
         check(snap['phase'] in ('downloading', 'ready'), 'download: загрузка началась')
         snap = wait_phase(mgr, ('ready', 'error'))
         check(snap['phase'] == 'ready' and snap['progress'] == 1.0 and snap['canInstall'] is True, 'download: файл скачан и проверен (%s %r)' % (snap['phase'], snap.get('error')))
-        saved = os.path.join(tmp, 'Novera-9.9.9.exe')
+        saved = os.path.join(tmp, 'Tishora-9.9.9.exe')
         check(os.path.isfile(saved) and open(saved, 'rb').read() == mock.payload, 'download: файл лежит в папке обновлений')
 
         # install в нефrozen-режиме не подменяет exe (запуск из исходников)
-        mgr_src = launcher.UpdateManager(current='1.3.0', api_url=mock.api, update_dir=tmp, frozen=False, port=47399)
+        mgr_src = launcher.UpdateManager(current='2.0.0', api_url=mock.api, update_dir=tmp, frozen=False, port=47399)
         snap = mgr_src.install()
         check(snap['phase'] == 'idle' and snap['frozen'] is False, 'install: из исходников установка недоступна (%r)' % (snap['phase'],))
         snap = mgr_src.check(force=True)
@@ -191,22 +191,22 @@ def main():
         check(snap['phase'] == 'ready' and snap['canInstall'] is False, 'install: из исходников установка не запускается')
 
         # уже скачанный файл переиспользуется после повторной проверки
-        mgr2 = launcher.UpdateManager(current='1.3.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
+        mgr2 = launcher.UpdateManager(current='2.0.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
         snap = mgr2.check(force=True)
         check(snap['phase'] == 'ready' and snap['canInstall'] is True, 'check: ранее скачанный и проверенный файл сразу готов к установке')
 
         # неверная sha256
         mock.set_release('9.9.10', digest='sha256:' + '0' * 64)
-        mgr3 = launcher.UpdateManager(current='1.3.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
+        mgr3 = launcher.UpdateManager(current='2.0.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
         mgr3.check(force=True)
         mgr3.start_download()
         snap = wait_phase(mgr3, ('ready', 'error'))
         check(snap['phase'] == 'error' and 'Контрольная сумма' in snap['error'], 'download: неверная sha256 отклоняется (%r)' % (snap.get('error'),))
-        check(not os.path.isfile(os.path.join(tmp, 'Novera-9.9.10.exe')), 'download: битый файл не сохраняется')
+        check(not os.path.isfile(os.path.join(tmp, 'Tishora-9.9.10.exe')), 'download: битый файл не сохраняется')
 
         # не тот размер
         mock.set_release('9.9.11', size=len(mock.payload) + 10, digest='sha256:' + hashlib.sha256(mock.payload).hexdigest())
-        mgr4 = launcher.UpdateManager(current='1.3.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
+        mgr4 = launcher.UpdateManager(current='2.0.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
         mgr4.check(force=True)
         mgr4.start_download()
         snap = wait_phase(mgr4, ('ready', 'error'))
@@ -214,29 +214,29 @@ def main():
 
         # не exe (нет MZ)
         mock.set_release('9.9.12', data=b'not a windows binary at all' * 100)
-        mgr5 = launcher.UpdateManager(current='1.3.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
+        mgr5 = launcher.UpdateManager(current='2.0.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
         mgr5.check(force=True)
         mgr5.start_download()
         snap = wait_phase(mgr5, ('ready', 'error'))
         check(snap['phase'] == 'error' and 'Windows' in snap['error'], 'download: файл без MZ отклоняется (%r)' % (snap.get('error'),))
 
         # обновления нет
-        mock.set_release('1.3.0')
-        mgr6 = launcher.UpdateManager(current='1.3.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
+        mock.set_release('2.0.0')
+        mgr6 = launcher.UpdateManager(current='2.0.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
         snap = mgr6.check(force=True)
         check(snap['phase'] == 'uptodate' and snap['latest'] == '', 'check: когда версия совпадает — uptodate без кнопки')
 
         # API недоступен
         mock.status = 500
-        mgr7 = launcher.UpdateManager(current='1.3.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
+        mgr7 = launcher.UpdateManager(current='2.0.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
         snap = mgr7.check(force=True)
         check(snap['phase'] == 'error' and snap['error'], 'check: ошибка сервера показывается понятным текстом (%r)' % (snap.get('error'),))
         mock.status = 200
 
         print('== подмена exe ==')
-        work = tempfile.mkdtemp(prefix='novera-swap-test-')
+        work = tempfile.mkdtemp(prefix='tishora-swap-test-')
         try:
-            target = os.path.join(work, 'Novera.exe')
+            target = os.path.join(work, 'Tishora.exe')
             src = os.path.join(work, 'new.exe')
             with open(target, 'wb') as f:
                 f.write(b'MZOLD-EXE' + b'1' * 3000)

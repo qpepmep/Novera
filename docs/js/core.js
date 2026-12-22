@@ -1,4 +1,4 @@
-/* Novera core: helpers, icons, storage, toasts, modals */
+/* Tishora core: helpers, icons, storage, toasts, modals */
 (function () {
   'use strict';
   const NP = (window.NP = window.NP || {});
@@ -180,7 +180,23 @@
   };
 
   /* ------------------------------------------------------------------ store */
-  const PREFIX = 'novera.';
+  const PREFIX = 'tishora.';
+  const LEGACY_PREFIX = 'novera.';
+  /* До 2.0.0 настройки и входы хранились под старым именем: один раз переносим их. */
+  try {
+    const legacyKeys = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.indexOf(LEGACY_PREFIX) === 0) legacyKeys.push(k);
+    }
+    legacyKeys.forEach((k) => {
+      const next = PREFIX + k.slice(LEGACY_PREFIX.length);
+      try {
+        if (localStorage.getItem(next) == null) localStorage.setItem(next, localStorage.getItem(k));
+        localStorage.removeItem(k);
+      } catch (e) { /* quota */ }
+    });
+  } catch (e) { /* storage disabled */ }
   NP.store = {
     get(key, fallback = null) {
       try { const raw = localStorage.getItem(PREFIX + key); return raw == null ? fallback : JSON.parse(raw); }
@@ -189,8 +205,8 @@
     set(key, val) {
       try { localStorage.setItem(PREFIX + key, JSON.stringify(val)); } catch (e) { /* quota */ }
     },
-    del(key) { try { localStorage.removeItem(PREFIX + key); } catch (e) {} },
-    clear() { try { Object.keys(localStorage).filter((k) => k.startsWith(PREFIX)).forEach((k) => localStorage.removeItem(k)); } catch (e) {} },
+    del(key) { try { localStorage.removeItem(PREFIX + key); localStorage.removeItem(LEGACY_PREFIX + key); } catch (e) {} },
+    clear() { try { Object.keys(localStorage).filter((k) => k.startsWith(PREFIX) || k.startsWith(LEGACY_PREFIX)).forEach((k) => localStorage.removeItem(k)); } catch (e) {} },
   };
 
   /* ------------------------------------------------------------------ bus */

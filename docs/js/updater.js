@@ -1,4 +1,4 @@
-/* Novera updater: проверка обновлений на GitHub, загрузка и установка в Novera.exe.
+/* Tishora updater: проверка обновлений на GitHub, загрузка и установка в Tishora.exe.
    В браузере (веб-версия) обновление не требуется — страница всегда получает свежий код с сайта. */
 (function () {
   'use strict';
@@ -76,7 +76,7 @@
       this.syncAll();
     },
 
-    /* Запускаем фоновую проверку, только когда мы внутри Novera.exe и доступен мост pywebview. */
+    /* Запускаем фоновую проверку, только когда мы внутри Tishora.exe и доступен мост pywebview. */
     ensureStart() {
       if (this.started) return;
       if (!NP.providers || !NP.providers.localShell) { this.syncAll(); return; }
@@ -108,7 +108,7 @@
         this.toastVersion = snap.latest;
         NP.toast('Вышла версия ' + snap.latest, {
           type: 'spark',
-          sub: 'Novera обновится сама — или нажмите «Обновить»',
+          sub: 'Tishora обновится сама — или нажмите «Обновить»',
           duration: 9000,
           action: { label: 'Обновить', onClick: () => this.openModal() },
         });
@@ -149,7 +149,7 @@
       }
       if (manual) {
         const ph = this.phase();
-        if (ph === 'uptodate') NP.toast('У вас последняя версия', { type: 'success', sub: 'Novera ' + (NP.APP_VERSION || ''), duration: 2600 });
+        if (ph === 'uptodate') NP.toast('У вас последняя версия', { type: 'success', sub: 'Tishora ' + (NP.APP_VERSION || ''), duration: 2600 });
         else if (ph === 'available' || ph === 'ready') this.openModal();
         else if (ph === 'error') NP.toast('Не удалось проверить обновления', { type: 'error', sub: (this.snapshot && this.snapshot.error) || 'Попробуйте позже' });
       }
@@ -219,7 +219,7 @@
       const latest = s.latest || '';
       const m = NP.modal({
         eyebrow: 'Обновление',
-        title: latest ? ('Вышла версия ' + esc(latest)) : 'Обновление Novera',
+        title: latest ? ('Вышла версия ' + esc(latest)) : 'Обновление Tishora',
         size: 'sm',
         className: 'update-modal',
         body: this.modalBodyHTML(),
@@ -256,7 +256,7 @@
       } else if (ph === 'installing' || ph === 'ready') {
         status = `<div class="upd-progress ready">
             <div class="upd-bar"><i data-upd-bar style="width:100%"></i></div>
-            <div class="upd-progress-row"><span data-upd-progress-text>${ph === 'installing' ? 'Перезапускаем Novera…' : 'Обновление загружено и готово к установке'}</span><span>${ph === 'installing' ? '' : esc(sizeTxt)}</span></div>
+            <div class="upd-progress-row"><span data-upd-progress-text>${ph === 'installing' ? 'Перезапускаем Tishora…' : 'Обновление загружено и готово к установке'}</span><span>${ph === 'installing' ? '' : esc(sizeTxt)}</span></div>
           </div>`;
       } else if (ph === 'checking') {
         status = `<div class="upd-progress ready"><div class="upd-progress-row"><span data-upd-progress-text>Проверяем обновления…</span><span></span></div></div>`;
@@ -352,10 +352,10 @@
       const pct = Math.round((s.progress || 0) * 100);
       const title = $('#upd-banner-title'), sub = $('#upd-banner-sub'), btnText = $('#upd-banner-btn-text'), btn = $('#upd-banner-btn');
       if (title) title.textContent = 'Доступна версия ' + s.latest;
-      if (sub) sub.textContent = ph === 'available' ? 'Novera обновится сама — или нажмите кнопку, чтобы загрузить обновление и перезапуститься.'
+      if (sub) sub.textContent = ph === 'available' ? 'Tishora обновится сама — или нажмите кнопку, чтобы загрузить обновление и перезапуститься.'
         : ph === 'downloading' ? ('Загружаем обновление… ' + pct + '%')
           : ph === 'ready' ? 'Обновление загружено и готово к установке.'
-            : 'Перезапускаем Novera…';
+            : 'Перезапускаем Tishora…';
       if (btnText) btnText.textContent = ph === 'downloading' ? ('Загрузка… ' + pct + '%') : ph === 'installing' ? 'Перезапускаем…' : 'Обновить до ' + s.latest;
       if (btn) {
         btn.disabled = (ph === 'downloading' || ph === 'installing');
@@ -371,7 +371,7 @@
       const ph = s.phase || 'idle';
       if (ph === 'available' || ph === 'ready') return 'Доступна версия ' + s.latest + ' — сейчас у вас ' + cur;
       if (ph === 'downloading') return 'Загружаем обновление ' + s.latest + '… ' + Math.round((s.progress || 0) * 100) + '%';
-      if (ph === 'installing') return 'Перезапускаем Novera…';
+      if (ph === 'installing') return 'Перезапускаем Tishora…';
       if (ph === 'checking') return 'Проверяем обновления…';
       if (ph === 'error') return s.error || 'Не удалось проверить обновления';
       if (ph === 'uptodate') return 'У вас последняя версия — ' + cur;
@@ -387,8 +387,8 @@
       if (st) st.textContent = this.statusText();
       const note = box.querySelector('.js-upd-note');
       if (note) note.textContent = this.supported
-        ? 'Novera сама проверяет выпуски на GitHub и показывает кнопку «Обновить до …», когда выходит новая версия. Обновление скачивается с GitHub и заменяет Novera.exe.'
-        : 'Веб-версия обновляется сама: когда выйдет новая версия, просто перезагрузите страницу. Приложение для Windows обновляется прямо из окна Novera.';
+        ? 'Tishora сама проверяет выпуски на GitHub и показывает кнопку «Обновить до …», когда выходит новая версия. Обновление скачивается с GitHub и заменяет Tishora.exe.'
+        : 'Веб-версия обновляется сама: когда выйдет новая версия, просто перезагрузите страницу. Приложение для Windows обновляется прямо из окна Tishora.';
       const ph = this.phase();
       const checkBtn = box.querySelector('.js-upd-check');
       if (checkBtn) {

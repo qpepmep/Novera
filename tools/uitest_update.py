@@ -1,10 +1,10 @@
 # -*- coding: utf-8 -*-
-"""E2E-тест автообновления настоящей копии dist\\Novera.exe.
+"""E2E-тест автообновления настоящей копии dist\\Tishora.exe.
 
     python -X utf8 tools/uitest_update.py
 
 Что делает:
-1. Копирует dist\\Novera.exe во временную папку и запускает копию на отдельном
+1. Копирует dist\\Tishora.exe во временную папку и запускает копию на отдельном
    порту (47355) с изолированными APPDATA/LOCALAPPDATA, папкой обновлений и
    отладочным CDP-портом 9333.
 2. Поднимает локальный mock GitHub API, который отдаёт «новый» выпуск 9.9.9
@@ -15,13 +15,13 @@
    в настройках, окно обновления со списком изменений, кнопку «Позже», прогресс
    загрузки.
 4. Нажимает «Обновить до 9.9.9» и ждёт: старый процесс завершился, файл
-   Novera.exe заменён (новый file id), новый процесс слушает тот же порт и
-   отвечает на /__novera/ping, Novera.exe.old и скачанный файл удалены.
-5. Переключает mock на текущую версию 1.3.0: новый процесс сам проверяет
+   Tishora.exe заменён (новый file id), новый процесс слушает тот же порт и
+   отвечает на /__tishora/ping, Tishora.exe.old и скачанный файл удалены.
+5. Переключает mock на текущую версию 2.0.0: новый процесс сам проверяет
    обновления, кнопка не появляется, в настройках — «У вас последняя версия»,
    ручная проверка показывает тост и не находит обновлений.
 
-Скриншоты складываются в %TEMP%\\opencode\\novera-shots (uitest-upd-*.png).
+Скриншоты складываются в %TEMP%\\opencode\\tishora-shots (uitest-upd-*.png).
 """
 import hashlib
 import http.server
@@ -39,12 +39,12 @@ import psutil
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXE_SRC = os.path.join(ROOT, 'dist', 'Novera.exe')
+EXE_SRC = os.path.join(ROOT, 'dist', 'Tishora.exe')
 TMP_BASE = os.path.join(os.environ.get('TEMP', '.'), 'opencode')
-SHOTS = os.path.join(TMP_BASE, 'novera-shots')
+SHOTS = os.path.join(TMP_BASE, 'tishora-shots')
 os.makedirs(SHOTS, exist_ok=True)
 PORT = 47355
-CDP_PORT = int(os.environ.get('NOVERA_CDP', '9333'))
+CDP_PORT = int(os.environ.get('TISHORA_CDP', '9333'))
 CDP = 'http://127.0.0.1:%d' % CDP_PORT
 TARGET_URL = 'http://127.0.0.1:%d/' % PORT
 FAKE_VER = '9.9.9'
@@ -88,25 +88,25 @@ class MockGitHub:
                     with outer.lock:
                         outer.api_requests += 1
                         mode = outer.mode
-                    ver = FAKE_VER if mode == 'new' else '1.3.0'
+                    ver = FAKE_VER if mode == 'new' else '2.0.0'
                     base = 'http://127.0.0.1:%d' % outer.port
                     rel = {
                         'tag_name': 'v' + ver,
-                        'name': 'Novera ' + ver,
+                        'name': 'Tishora ' + ver,
                         'body': ('## Что нового в %s\n\n'
                                  '- Кнопка «Обновить до %s» прямо в заголовке окна\n'
                                  '- Автоматическая загрузка, проверка sha256 и перезапуск\n'
                                  '- Раздел «Обновления» в настройках\n\n'
                                  'Веб-версия обновляется при перезагрузке страницы.' % (ver, ver)),
                         'published_at': '2026-12-22T10:00:00Z',
-                        'html_url': 'https://github.com/qpepmep/Novera/releases/tag/v' + ver,
+                        'html_url': 'https://github.com/qpepmep/Tishora/releases/tag/v' + ver,
                         'draft': False,
                         'prerelease': False,
                         'assets': [{
-                            'name': 'Novera.exe',
+                            'name': 'Tishora.exe',
                             'size': len(outer.payload),
                             'digest': 'sha256:' + outer.sha,
-                            'browser_download_url': base + '/download/Novera.exe',
+                            'browser_download_url': base + '/download/Tishora.exe',
                         }],
                     }
                     body = json.dumps(rel, ensure_ascii=False).encode('utf-8')
@@ -117,7 +117,7 @@ class MockGitHub:
                     self.end_headers()
                     self.wfile.write(body)
                     return
-                if self.path.startswith('/download/Novera.exe'):
+                if self.path.startswith('/download/Tishora.exe'):
                     with outer.lock:
                         outer.download_requests += 1
                         outer.downloaded = 0
@@ -170,7 +170,7 @@ def cdp_pages():
 
 
 def wait_cdp_page(timeout=45.0, pg_ready=True):
-    """Дождаться в CDP страницы Novera на нашем порту и подключиться к ней."""
+    """Дождаться в CDP страницы Tishora на нашем порту и подключиться к ней."""
     end = time.monotonic() + timeout
     last = None
     while time.monotonic() < end:
@@ -245,7 +245,7 @@ def wait_new_process(path, old_pids, timeout=30.0):
 
 def ping():
     try:
-        with urllib.request.urlopen(TARGET_URL + '__novera/ping', timeout=3.0) as r:
+        with urllib.request.urlopen(TARGET_URL + '__tishora/ping', timeout=3.0) as r:
             return json.loads(r.read().decode('utf-8', 'replace'))
     except Exception:
         return None
@@ -281,10 +281,10 @@ def wait_for(pg, fn, timeout=20.0, interval=200):
 def main():
     global PS
     if not os.path.isfile(EXE_SRC):
-        print('нет %s — сначала соберите exe (PyInstaller Novera.spec)' % EXE_SRC)
+        print('нет %s — сначала соберите exe (PyInstaller Tishora.spec)' % EXE_SRC)
         return 2
-    work = tempfile.mkdtemp(prefix='novera-upd-e2e-', dir=TMP_BASE if os.path.isdir(TMP_BASE) else None)
-    exe = os.path.join(work, 'Novera.exe')
+    work = tempfile.mkdtemp(prefix='tishora-upd-e2e-', dir=TMP_BASE if os.path.isdir(TMP_BASE) else None)
+    exe = os.path.join(work, 'Tishora.exe')
     appdata = os.path.join(work, 'appdata')
     localappdata = os.path.join(work, 'localappdata')
     upd_dir = os.path.join(work, 'updates')
@@ -300,13 +300,13 @@ def main():
     mock = MockGitHub(payload, sha)
     log('mock api:', mock.api)
     env = os.environ.copy()
-    for k in ('NOVERA_UPDATE_API', 'NOVERA_UPDATE_DIR', 'NOVERA_REMOTE_DEBUG', 'NOVERA_CDP', 'NOVERA_VK_AUTH_URL', 'NOVERA_HTTP_LOG'):
+    for k in ('TISHORA_UPDATE_API', 'TISHORA_UPDATE_DIR', 'TISHORA_REMOTE_DEBUG', 'TISHORA_CDP', 'TISHORA_VK_AUTH_URL', 'TISHORA_HTTP_LOG'):
         env.pop(k, None)
     env['APPDATA'] = appdata
     env['LOCALAPPDATA'] = localappdata
-    env['NOVERA_UPDATE_API'] = mock.api
-    env['NOVERA_UPDATE_DIR'] = upd_dir
-    env['NOVERA_REMOTE_DEBUG'] = str(CDP_PORT)
+    env['TISHORA_UPDATE_API'] = mock.api
+    env['TISHORA_UPDATE_DIR'] = upd_dir
+    env['TISHORA_REMOTE_DEBUG'] = str(CDP_PORT)
 
     proc = None
     new_pid = None
@@ -361,7 +361,7 @@ def main():
                          checkVisible: !!(c && c.offsetParent), checkText: c ? c.innerText.trim() : '', actionHidden: !!(a && (a.hidden || !a.offsetParent)), actionText: a ? a.innerText.trim() : '',
                          action: a ? a.dataset.action : '' }; }""")
             log('settings update section:', st)
-            check(st and ('Доступна версия ' + FAKE_VER) in st['status'] and '1.3.0' in st['status'], 'в настройках видно: доступна версия %s, сейчас 1.3.0' % FAKE_VER)
+            check(st and ('Доступна версия ' + FAKE_VER) in st['status'] and '2.0.0' in st['status'], 'в настройках видно: доступна версия %s, сейчас 2.0.0' % FAKE_VER)
             check(st and st['checkVisible'] and 'Проверить обновления' in st['checkText'], 'в настройках есть кнопка «Проверить обновления»')
             check(st and not st['actionHidden'] and ('Обновить до ' + FAKE_VER) in st['actionText'] and st['action'] == 'update-open', 'в настройках есть кнопка «Обновить до %s»' % FAKE_VER)
             check(st and len(st['note']) > 30 and 'GitHub' in st['note'], 'в настройках есть пояснение про обновления')
@@ -383,7 +383,7 @@ def main():
                          links: [...m.querySelectorAll('.upd-links a')].map((a) => a.innerText.trim()) }; }""")
             log('modal:', json.dumps(modal, ensure_ascii=False))
             check(modal and modal['visible'] and ('Вышла версия ' + FAKE_VER) in modal['title'], 'открылось окно «Вышла версия %s»' % FAKE_VER)
-            check(modal and '1.3.0' in modal['vers'] and FAKE_VER in modal['vers'], 'в окне показаны текущая 1.3.0 и новая версия %s' % FAKE_VER)
+            check(modal and '2.0.0' in modal['vers'] and FAKE_VER in modal['vers'], 'в окне показаны текущая 2.0.0 и новая версия %s' % FAKE_VER)
             check(modal and len(modal['items']) >= 2 and 'Кнопка «Обновить до' in modal['notes'], 'в окне показан список изменений выпуска')
             check(modal and 'МБ' in modal['meta'], 'в окне показан размер файла обновления (%r)' % (modal and modal['meta'],))
             check(modal and modal['primaryVisible'] and ('Обновить до ' + FAKE_VER) in modal['primary'] and modal['later'], 'в окне есть кнопки «Позже» и «Обновить до %s»' % FAKE_VER)
@@ -451,33 +451,33 @@ def main():
                 except Exception:
                     time.sleep(0.15)
             log('old process exit code:', proc.poll() if exited else None, 'old app alive:', bool(old_app_pid) and psutil.pid_exists(old_app_pid))
-            check(exited and proc.returncode == 0, 'старый процесс Novera.exe завершился после установки (код %r)' % (proc.returncode if exited else None,))
+            check(exited and proc.returncode == 0, 'старый процесс Tishora.exe завершился после установки (код %r)' % (proc.returncode if exited else None,))
 
             # mock теперь отдаёт текущую версию — новый процесс не должен предлагать обновление
             mock.mode = 'current'
             new_pid = wait_new_process(exe, old_pids, timeout=30)
             log('new pid:', new_pid, 'old pids:', sorted(x for x in old_pids if x))
-            check(bool(new_pid) and new_pid not in old_pids, 'запустился новый процесс Novera.exe (pid %r)' % (new_pid,))
+            check(bool(new_pid) and new_pid not in old_pids, 'запустился новый процесс Tishora.exe (pid %r)' % (new_pid,))
             pinfo = None
             end = time.monotonic() + 25
             while time.monotonic() < end:
                 pinfo = ping()
-                if pinfo and pinfo.get('app') == 'Novera':
+                if pinfo and pinfo.get('app') == 'Tishora':
                     break
                 time.sleep(0.2)
             log('new ping:', pinfo)
-            check(pinfo and pinfo.get('app') == 'Novera' and pinfo.get('appVersion') == '1.3.0' and pinfo.get('update') is True, 'новый процесс поднял сервер на том же порту %d' % PORT)
+            check(pinfo and pinfo.get('app') == 'Tishora' and pinfo.get('appVersion') == '2.0.0' and pinfo.get('update') is True, 'новый процесс поднял сервер на том же порту %d' % PORT)
 
             # ---- 6. файл на диске заменён, .old и скачанный файл убраны
             st_new = os.stat(exe)
             replaced = (getattr(st_new, 'st_ino', 0) != getattr(st_old, 'st_ino', 0)) or (st_new.st_ctime_ns != st_old.st_ctime_ns)
             log('exe stat old ino=%r ctime=%r -> new ino=%r ctime=%r' % (getattr(st_old, 'st_ino', '?'), st_old.st_ctime_ns, getattr(st_new, 'st_ino', '?'), st_new.st_ctime_ns))
-            check(st_new.st_size == len(payload) and replaced, 'Novera.exe заменён новым файлом (размер и file id изменились)')
+            check(st_new.st_size == len(payload) and replaced, 'Tishora.exe заменён новым файлом (размер и file id изменились)')
             old_file = exe + '.old'
             end = time.monotonic() + 12
             while time.monotonic() < end and os.path.exists(old_file):
                 time.sleep(0.25)
-            check(not os.path.exists(old_file), 'старый файл Novera.exe.old удалён после перезапуска')
+            check(not os.path.exists(old_file), 'старый файл Tishora.exe.old удалён после перезапуска')
             left = []
             end = time.monotonic() + 8
             while time.monotonic() < end:
@@ -498,8 +498,8 @@ def main():
             pg = pg2  # дальше скриншоты и проверки — на новой странице
             got = wait_for(pg2, lambda: ev(pg2, """() => { const s = NP.updater.snapshot; return (s && (s.phase === 'uptodate' || s.phase === 'available') && NP.updater.supported) ? { phase: s.phase, latest: s.latest, chipHidden: document.querySelector('#update-chip').hidden, ver: NP.APP_VERSION, api: Object.keys(window.pywebview.api).filter((k) => k.indexOf('update') === 0).sort() } : null; }"""), timeout=20)
             log('new process state:', got)
-            check(isinstance(got, dict) and got['phase'] == 'uptodate' and got['latest'] == '' and got['chipHidden'], 'новый процесс проверил обновления и не показывает кнопку (версия 1.3.0 последняя)')
-            check(isinstance(got, dict) and got['ver'] == '1.3.0' and set(got['api']) >= {'update_check', 'update_status', 'update_download', 'update_install'}, 'новый процесс отдаёт API обновления и версию 1.3.0')
+            check(isinstance(got, dict) and got['phase'] == 'uptodate' and got['latest'] == '' and got['chipHidden'], 'новый процесс проверил обновления и не показывает кнопку (версия 2.0.0 последняя)')
+            check(isinstance(got, dict) and got['ver'] == '2.0.0' and set(got['api']) >= {'update_check', 'update_status', 'update_download', 'update_install'}, 'новый процесс отдаёт API обновления и версию 2.0.0')
             check(ev(pg2, "() => document.querySelector('#update-chip').hidden && document.querySelector('#upd-banner') === null"), 'на странице нет видимой кнопки/баннера обновления')
             ev(pg2, "() => { location.hash = '#/versions'; return 1; }")
             pg2.wait_for_timeout(600)
@@ -510,7 +510,7 @@ def main():
             st2 = ev(pg2, """() => { const b = document.querySelector('#set-update'); if (!b) return null; const a = b.querySelector('.js-upd-action'); const c = b.querySelector('.js-upd-check');
                 return { status: (b.querySelector('.js-upd-status') || {}).innerText || '', note: (b.querySelector('.js-upd-note') || {}).innerText || '', checkVisible: !!(c && c.offsetParent), actionHidden: !!(a && (a.hidden || !a.offsetParent)) }; }""")
             log('new settings:', st2)
-            check(st2 and 'последняя версия' in st2['status'] and '1.3.0' in st2['status'] and st2['checkVisible'] and st2['actionHidden'], 'в настройках: «У вас последняя версия — 1.3.0», кнопки обновления нет')
+            check(st2 and 'последняя версия' in st2['status'] and '2.0.0' in st2['status'] and st2['checkVisible'] and st2['actionHidden'], 'в настройках: «У вас последняя версия — 2.0.0», кнопки обновления нет')
             shot(pg2, 'uitest-upd-uptodate')
             # ручная проверка обновлений
             ev(pg2, "() => document.querySelector('#set-update .js-upd-check').click()")
@@ -543,7 +543,7 @@ def main():
             except Exception:
                 pass
         mock.close()
-        if ok and not os.environ.get('NOVERA_KEEP'):
+        if ok and not os.environ.get('TISHORA_KEEP'):
             time.sleep(0.5)
             shutil.rmtree(work, ignore_errors=True)
         else:
