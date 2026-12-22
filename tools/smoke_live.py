@@ -127,7 +127,7 @@ def main():
             services: [...document.querySelectorAll('#services .svc-card')].map(c => ((c.querySelector('.svc-name b') || {}).innerText || '').trim()),
             imgs: [...document.querySelectorAll('img')].map(i => ({ src: i.getAttribute('src'), ok: i.complete && i.naturalWidth > 0 })),
             exeLinks: [...document.querySelectorAll('a')].filter(a => /releases\\/latest\\/download\\/Tishora\\.exe/.test(a.href)).length,
-            hasFaq: /Куда делся демо-каталог/.test(document.body.innerText), hasNew: /1\\.3\\.1/.test(document.body.innerText), hasVk: /Войти через VK/.test(document.body.innerText),
+            hasFaq: /Куда делся демо-каталог/.test(document.body.innerText), hasNew: /2\\.0\\.0/.test(document.body.innerText), hasVk: /Войти через VK/.test(document.body.innerText),
             hasSoundcloudFaq: /Куда делся SoundCloud/.test(document.body.innerText), hasSpotifyPremiumFaq: /Почему Spotify требует Premium/.test(document.body.innerText), text: document.body.innerText.replace(/\\s+/g, ' '),
         })""")
         bad_imgs = [i for i in site['imgs'] if not i['ok']]
