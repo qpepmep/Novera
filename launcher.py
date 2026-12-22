@@ -4,8 +4,8 @@ Novera launcher
 ---------------
 Serves the bundled web app (docs/) on a stable local port with HTTP Range support
 (needed for audio seeking), a small same-origin CORS proxy for music APIs
-(/__novera/proxy?url=... — only api.music.yandex.net, api-v2.soundcloud.com,
-api.spotify.com, api.vk.ru/api.vk.com and *.yandex.net for Yandex track download-info)
+(/__novera/proxy?url=... — only api.music.yandex.net, api.vk.ru/api.vk.com and *.yandex.net
+for Yandex track download-info; Spotify works directly because its API supports CORS)
 and opens it in a frameless native window via pywebview + Edge WebView2 with its own
 titlebar controls. Falls back to the default browser if the native shell is unavailable.
 
@@ -33,7 +33,7 @@ import webbrowser
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 APP_NAME = 'Novera'
-APP_BUILD = '2026.12.22.7'  # сборка оболочки: старая запущенная версия не переиспользуется новой и не мешает автообновлению
+APP_BUILD = '2026.12.22.8'  # сборка оболочки: старая запущенная версия не переиспользуется новой и не мешает автообновлению
 DEFAULT_PORT = 47317
 # Автообновление: последний выпуск на GitHub → ассет Novera.exe (размер и sha256 из ответа API).
 UPDATE_API_URL = 'https://api.github.com/repos/qpepmep/Novera/releases/latest'
@@ -51,8 +51,16 @@ VK_AUTH_URL = ('https://oauth.vk.com/authorize?client_id=6767438&scope=audio%2Co
                '&redirect_uri=https%3A%2F%2Foauth.vk.com%2Fblank.html&display=page&response_type=token&revoke=1')
 VK_AUTH_HOSTS = {'oauth.vk.ru', 'oauth.vk.com', 'vk.com', 'm.vk.com', 'vk.ru', 'm.vk.ru'}
 VK_TEST_TOKEN = 'vk1.a.mock-token'
+# Вход в Spotify (Authorization Code + PKCE): после согласия Spotify перенаправляет на
+# loopback-адрес локального сервера /__novera/spotify/callback?code=…&state=… — его и ловит
+# встроенное окно. Порт Spotify разрешает любой, путь должен совпадать с Redirect URI в карточке.
+SPOTIFY_AUTH_HOST = 'accounts.spotify.com'
+SPOTIFY_CALLBACK_PATH = '/__novera/spotify/callback'
+SPOTIFY_TEST_PREFIX = '/__novera/spotify-test'
+SPOTIFY_TEST_TOKEN = 'sp-test-access'
+SPOTIFY_TEST_REFRESH = 'sp-test-refresh'
 PORT_TRIES = 40
-PROXY_HOSTS = {'api.music.yandex.net', 'api-v2.soundcloud.com', 'api.spotify.com', 'api.vk.ru', 'api.vk.com'}
+PROXY_HOSTS = {'api.music.yandex.net', 'api.vk.ru', 'api.vk.com'}
 PROXY_SUFFIXES = ('.yandex.net',)  # storage.mds.yandex.net и др. — download-info для потоков
 PROXY_MAX_BYTES = 8 * 1024 * 1024
 
@@ -79,6 +87,31 @@ MIME = {
     '.txt': 'text/plain; charset=utf-8',
     '.map': 'application/json; charset=utf-8',
 }
+
+
+_SP_TEST_WAV = [None]
+
+
+def _sp_test_wav():
+    """Короткий моно-WAV (440 Гц) для тестового превью Spotify в заглушке launcher.py."""
+    if _SP_TEST_WAV[0] is None:
+        import io
+        import math
+        import struct
+        import wave
+        sr, seconds, freq = 22050, 1.5, 440.0
+        frames = bytearray()
+        for i in range(int(sr * seconds)):
+            v = int(9000 * math.sin(2 * math.pi * freq * i / sr))
+            frames += struct.pack('<h', v)
+        buf = io.BytesIO()
+        with wave.open(buf, 'wb') as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(sr)
+            w.writeframes(bytes(frames))
+        _SP_TEST_WAV[0] = buf.getvalue()
+    return _SP_TEST_WAV[0]
 
 
 def resource_dir():
@@ -778,7 +811,153 @@ class NoveraHandler(BaseHTTPRequestHandler):
             return
         self._send(status, data, ctype, {'Cache-Control': 'no-store'}, head_only=head_only)
 
-    # ------------------------------------------------------------------ verbs
+    # ------------------------------------------------------------------ Spotify test stub
+    def _spotify_test(self, raw_path, parsed, head_only=False):
+        """Ответы локальной заглушки Spotify для E2E-тестов входа и синхронизации."""
+        query = urllib.parse.parse_qs(parsed.query)
+        nf = {'Cache-Control': 'no-store'}
+        if raw_path == SPOTIFY_TEST_PREFIX + '/authorize':
+            state = (query.get('state') or [''])[0]
+            redirect = (query.get('redirect_uri') or [''])[0]
+            ok_redirect = False
+            try:
+                ru = urllib.parse.urlsplit(redirect)
+                ok_redirect = (ru.scheme == 'http' and ru.hostname in ('127.0.0.1', 'localhost')
+                               and ru.path == SPOTIFY_CALLBACK_PATH)
+            except Exception:
+                ok_redirect = False
+            if not ok_redirect or not state:
+                self._send(400, b'Bad authorize request', 'text/plain; charset=utf-8', nf, head_only=head_only)
+                return True
+            sep = '&' if '?' in redirect else '?'
+            target = redirect + sep + urllib.parse.urlencode({'code': 'test-code', 'state': state})
+            html = ('<!doctype html><html lang="ru"><meta charset="utf-8"><title>Вход в Spotify — тест Novera</title>'
+                    '<body style="font-family:Segoe UI,sans-serif;padding:40px;background:#121212;color:#f0f0f0">'
+                    '<h2>Тест входа Spotify</h2><p>Перенаправление…</p><script>setTimeout(function(){'
+                    'location.replace(' + json.dumps(target) + ');}, 900);</script></body></html>')
+            self._send(200, html.encode('utf-8'), 'text/html; charset=utf-8', nf)
+            return True
+        if raw_path == SPOTIFY_TEST_PREFIX + '/api/token':
+            try:
+                n = int(self.headers.get('Content-Length') or 0)
+                body = self.rfile.read(min(n, 8192)).decode('utf-8', 'replace') if n > 0 else ''
+            except Exception:
+                body = ''
+            form = urllib.parse.parse_qs(body)
+            grant = (form.get('grant_type') or [''])[0]
+            if grant == 'authorization_code':
+                code = (form.get('code') or [''])[0]
+                verifier = (form.get('code_verifier') or [''])[0]
+                client = (form.get('client_id') or [''])[0]
+                ru = (form.get('redirect_uri') or [''])[0]
+                if code != 'test-code' or not verifier or not client or SPOTIFY_CALLBACK_PATH not in ru:
+                    self._send_json({'error': 'invalid_grant', 'error_description': 'test stub: bad code or verifier'}, code=400)
+                    return True
+                self._send_json({'access_token': SPOTIFY_TEST_TOKEN, 'token_type': 'Bearer', 'expires_in': 3600,
+                                 'refresh_token': SPOTIFY_TEST_REFRESH, 'scope': 'user-read-private playlist-read-private user-library-read'})
+                return True
+            if grant == 'refresh_token':
+                if (form.get('refresh_token') or [''])[0] != SPOTIFY_TEST_REFRESH or not (form.get('client_id') or [''])[0]:
+                    self._send_json({'error': 'invalid_grant', 'error_description': 'test stub: bad refresh token'}, code=400)
+                    return True
+                self._send_json({'access_token': SPOTIFY_TEST_TOKEN, 'token_type': 'Bearer', 'expires_in': 3600,
+                                 'refresh_token': SPOTIFY_TEST_REFRESH, 'scope': 'user-read-private playlist-read-private user-library-read'})
+                return True
+            self._send_json({'error': 'unsupported_grant_type'}, code=400)
+            return True
+        if raw_path.startswith(SPOTIFY_TEST_PREFIX + '/preview/'):
+            try:
+                self._send(200, _sp_test_wav(), 'audio/wav', {'Cache-Control': 'public, max-age=3600', 'Accept-Ranges': 'bytes'}, head_only=head_only)
+            except Exception:
+                self._send(500, b'preview error')
+            return True
+        if raw_path.startswith(SPOTIFY_TEST_PREFIX + '/v1/'):
+            auth = (self.headers.get('Authorization') or '').strip()
+            if auth != 'Bearer ' + SPOTIFY_TEST_TOKEN:
+                self._send_json({'error': {'status': 401, 'message': 'Invalid access token (test stub)'}}, code=401)
+                return True
+            self._spotify_test_api(raw_path[len(SPOTIFY_TEST_PREFIX) + 4:], query, parsed)
+            return True
+        self._send(404, b'Not found')
+        return True
+
+    def _spotify_test_api(self, path, query, parsed):
+        """Мини-копия Web API Spotify для тестов: /me, лайки (3 страницы), плейлисты, поиск."""
+        base = _app_url[0] + SPOTIFY_TEST_PREFIX.lstrip('/') + '/v1'
+        preview = _app_url[0] + SPOTIFY_TEST_PREFIX.lstrip('/') + '/preview/'
+
+        def track(i, kind, with_preview=None):
+            tid = '%s-%d' % (kind, i)
+            if with_preview is None:
+                with_preview = (i % 3 == 0)
+            return {
+                'id': tid, 'name': 'Тестовый трек %s %d' % (kind, i),
+                'artists': [{'name': 'Novera Test'}],
+                'album': {'name': 'Проверка синхронизации', 'images': [], 'release_date': '2026-01-01'},
+                'duration_ms': 180000,
+                'preview_url': (preview + tid + '.wav') if with_preview else None,
+                'external_urls': {'spotify': 'https://open.spotify.com/track/' + tid},
+                'is_local': False,
+            }
+
+        def num(name, default):
+            try:
+                return max(0, int((query.get(name) or [default])[0]))
+            except Exception:
+                return default
+
+        if path == 'me':
+            self._send_json({'id': 'novera-tester', 'display_name': 'Тестовый слушатель', 'product': 'premium', 'images': []})
+            return
+        if path == 'me/tracks':
+            offset, limit = num('offset', 0), min(50, max(1, num('limit', 50)))
+            total = 120
+            items = [{'added_at': '2026-12-01T10:00:00Z', 'track': track(i, 'liked')} for i in range(offset, min(total, offset + limit))]
+            nxt = (base + '/me/tracks?offset=%d&limit=%d' % (offset + limit, limit)) if offset + limit < total else None
+            self._send_json({'items': items, 'total': total, 'limit': limit, 'offset': offset, 'next': nxt})
+            return
+        if path == 'me/playlists':
+            offset, limit = num('offset', 0), min(50, max(1, num('limit', 50)))
+            pls = [
+                {'id': 'pl-1', 'name': 'Дорожная подборка', 'description': 'Тестовый плейлист на две страницы', 'images': [],
+                 'external_urls': {'spotify': 'https://open.spotify.com/playlist/pl-1'}, 'tracks': {'total': 105}},
+                {'id': 'pl-2', 'name': 'Фокус', 'description': '', 'images': [],
+                 'external_urls': {'spotify': 'https://open.spotify.com/playlist/pl-2'}, 'tracks': {'total': 2}},
+            ]
+            self._send_json({'items': pls[offset:offset + limit], 'total': len(pls), 'limit': limit, 'offset': offset,
+                             'next': (base + '/me/playlists?offset=%d&limit=%d' % (offset + limit, limit)) if offset + limit < len(pls) else None})
+            return
+        m = re.match(r'^playlists/([^/]+)/tracks$', path)
+        if m:
+            pl = m.group(1)
+            offset, limit = num('offset', 0), min(100, max(1, num('limit', 100)))
+            total = 105 if pl == 'pl-1' else (2 if pl == 'pl-2' else 0)
+            items = [{'track': track(i, pl)} for i in range(offset, min(total, offset + limit))]
+            nxt = (base + '/playlists/' + pl + '/tracks?offset=%d&limit=%d' % (offset + limit, limit)) if offset + limit < total else None
+            self._send_json({'items': items, 'total': total, 'limit': limit, 'offset': offset, 'next': nxt})
+            return
+        if path == 'search':
+            q = (query.get('q') or [''])[0]
+            t1 = track(1, 'search', with_preview=True)
+            t1['name'] = 'Тестовый поиск Spotify: ' + (q or 'запрос')
+            t2 = track(2, 'search', with_preview=False)
+            t2['name'] = 'Трек без превью'
+            self._send_json({'tracks': {'items': [t1, t2], 'total': 2, 'limit': 24, 'offset': 0}})
+            return
+        self._send_json({'error': {'status': 404, 'message': 'Not found (test stub): ' + path}}, code=404)
+
+    def do_POST(self):
+        try:
+            parsed = urllib.parse.urlsplit(self.path)
+        except Exception:
+            self._send(400, b'Bad request')
+            return
+        if (parsed.path == SPOTIFY_TEST_PREFIX + '/api/token'
+                and os.environ.get('NOVERA_SPOTIFY_AUTH_URL', '').strip() == 'test'):
+            self._spotify_test(parsed.path, parsed)
+            return
+        self._send(404, b'Not found')
+
     def do_OPTIONS(self):
         self._send(204, b'', 'text/plain', {
             'Access-Control-Allow-Origin': '*',
@@ -802,7 +981,31 @@ class NoveraHandler(BaseHTTPRequestHandler):
         raw_path = urllib.parse.unquote(parsed.path or '/')
 
         if raw_path == '/__novera/ping':
-            self._send_json({'app': APP_NAME, 'version': 2, 'build': APP_BUILD, 'appVersion': APP_VERSION, 'root': '', 'shell': 'frameless', 'vkLogin': True, 'update': True, 'proxy': list(sorted(PROXY_HOSTS)), 'proxySuffixes': list(PROXY_SUFFIXES)})
+            self._send_json({'app': APP_NAME, 'version': 2, 'build': APP_BUILD, 'appVersion': APP_VERSION, 'root': '', 'shell': 'frameless', 'vkLogin': True, 'spotifyLogin': True, 'spotifyTest': bool(os.environ.get('NOVERA_SPOTIFY_AUTH_URL', '').strip() == 'test'), 'update': True, 'proxy': list(sorted(PROXY_HOSTS)), 'proxySuffixes': list(PROXY_SUFFIXES)})
+            return
+
+        # Локальные заглушки Spotify для автотестов (только при NOVERA_SPOTIFY_AUTH_URL=test):
+        # страница входа с редиректом на callback, token endpoint, Web API и превью-треки.
+        if raw_path.startswith(SPOTIFY_TEST_PREFIX):
+            if os.environ.get('NOVERA_SPOTIFY_AUTH_URL', '').strip() == 'test':
+                if self._spotify_test(raw_path, parsed, head_only=head_only):
+                    return
+            self._send(404, b'Not found')
+            return
+
+        # Колбэк входа Spotify в Novera.exe: встроенное окно входа приходит сюда с ?code=…&state=…,
+        # оболочка читает адрес окна и сразу его закрывает. Страница нарочно без скриптов,
+        # чтобы код не забрал кто-то, кроме основного окна Novera.
+        if raw_path == SPOTIFY_CALLBACK_PATH:
+            import html as _html
+            q = urllib.parse.parse_qs(parsed.query)
+            err = (q.get('error') or [''])[0]
+            msg = ('Не удалось войти в Spotify. Закройте это окно и попробуйте ещё раз.' if err
+                   else 'Вход выполнен. Это окно сейчас закроется.')
+            page = ('<!doctype html><html lang="ru"><meta charset="utf-8"><title>Вход в Spotify — Novera</title>'
+                    '<body style="font-family:Segoe UI,sans-serif;padding:40px;background:#121212;color:#f0f0f0">'
+                    '<h2>' + _html.escape(msg) + '</h2></body></html>')
+            self._send(200, page.encode('utf-8'), 'text/html; charset=utf-8', {'Cache-Control': 'no-store'}, head_only=head_only)
             return
 
         # Локальная заглушка страницы входа VK для автотестов (только при NOVERA_VK_AUTH_URL=test).
@@ -1177,12 +1380,152 @@ def vk_open_login(main_win):
     return child
 
 
+# ---------------------------------------------------------------- Вход в Spotify (встроенное окно)
+_sp_lock = threading.Lock()
+_sp_win = [None]
+
+
+def _sp_close_active():
+    with _sp_lock:
+        child = _sp_win[0]
+    if child is not None:
+        try:
+            child.destroy()
+        except Exception:
+            pass
+
+
+def _sp_parse_callback(url):
+    """Return {'ok': True, code, state} / {'ok': False, error, errorDescription} for the Spotify redirect."""
+    try:
+        u = urllib.parse.urlsplit(url or '')
+        host = (u.hostname or '').lower()
+        if host not in ('127.0.0.1', 'localhost') or u.path != SPOTIFY_CALLBACK_PATH:
+            return None
+        params = urllib.parse.parse_qs(u.query)
+        code = (params.get('code') or [''])[0].strip()
+        state = (params.get('state') or [''])[0].strip()
+        if code:
+            return {'ok': True, 'code': code, 'state': state}
+        err = (params.get('error') or [''])[0].strip()
+        if err:
+            return {'ok': False, 'error': err, 'errorDescription': (params.get('error_description') or [''])[0].strip()}
+    except Exception:
+        return None
+    return None
+
+
+def _sp_send_result(main_win, result):
+    """Push the Spotify login result to the main page (window event novera:spotify-login)."""
+    try:
+        if not main_win.events.loaded.is_set():
+            return
+        detail = json.dumps(result, ensure_ascii=False)
+        main_win.evaluate_js(
+            "window.dispatchEvent(new CustomEvent('novera:spotify-login',{detail:%s}));" % detail
+        )
+    except Exception:
+        pass
+
+
+def _sp_watch(main_win, child):
+    """Wait for the Spotify redirect (code/state on the loopback callback) or the window being closed."""
+    import time
+    started = time.monotonic()
+    result = None
+    try:
+        while True:
+            try:
+                if child.events.closed.is_set():
+                    break
+            except Exception:
+                break
+            cur = ''
+            try:
+                if child.events.loaded.is_set():
+                    cur = child.get_current_url() or ''
+            except Exception:
+                cur = ''
+            if cur:
+                got = _sp_parse_callback(cur)
+                if got is not None:
+                    result = got
+                    break
+            if time.monotonic() - started > 600:
+                result = {'ok': False, 'error': 'timeout', 'errorDescription': 'Время ожидания входа истекло'}
+                break
+            threading.Event().wait(0.25)
+    finally:
+        try:
+            child.destroy()
+        except Exception:
+            pass
+        with _sp_lock:
+            if _sp_win[0] is child:
+                _sp_win[0] = None
+        _sp_send_result(main_win, result if result is not None else {'ok': False, 'error': 'cancelled'})
+
+
+def spotify_open_login(main_win, auth_url):
+    """Create the built-in Spotify login window (WebView2) and start watching it."""
+    import webview
+    auth_url = str(auth_url or '').strip()
+    target = auth_url
+    if os.environ.get('NOVERA_SPOTIFY_AUTH_URL', '').strip() == 'test':
+        q = urllib.parse.urlsplit(auth_url).query
+        target = _app_url[0] + SPOTIFY_TEST_PREFIX.lstrip('/') + '/authorize' + (('?' + q) if q else '')
+    else:
+        au = urllib.parse.urlsplit(auth_url)
+        if au.scheme != 'https' or (au.hostname or '').lower() != SPOTIFY_AUTH_HOST or not au.path.startswith('/authorize'):
+            raise ValueError('Недопустимый адрес входа Spotify')
+    child = webview.create_window(
+        'Вход в Spotify',
+        target,
+        width=520,
+        height=760,
+        min_size=(380, 560),
+        background_color='#121212',
+        text_select=True,
+        zoomable=False,
+        confirm_close=False,
+        on_top=True,
+    )
+    if child is None:
+        raise RuntimeError('Не удалось открыть окно входа Spotify')
+    t = threading.Thread(target=_sp_watch, args=(main_win, child), name='novera-spotify-login', daemon=True)
+    t.start()
+    return child
+
+
 class WindowApi:
     """JS API оболочки: управление окном без системной рамки.
 
     Вызывается из JS потока pywebview: все операции с WinForms-формой откладываем
     в UI-поток через Form.Invoke, иначе окно может подвиснуть.
     """
+    def spotify_login(self, auth_url=''):
+        """Открыть встроенное окно входа Spotify; результат придёт событием novera:spotify-login."""
+        win = _main_window[0] if _main_window else None
+        if win is None:
+            return {'ok': False, 'error': 'no window'}
+        with _sp_lock:
+            child = _sp_win[0]
+            if child is not None:
+                try:
+                    alive = not child.events.closed.is_set()
+                except Exception:
+                    alive = False
+                if alive:
+                    _vk_focus(child)
+                    return {'ok': True, 'pending': True}
+                _sp_win[0] = None
+            try:
+                child = spotify_open_login(win, auth_url)
+            except Exception as exc:
+                return {'ok': False, 'error': str(exc)}
+            _sp_win[0] = child
+        return {'ok': True, 'pending': True}
+
     def vk_login(self):
         """Открыть встроенное окно входа VK; результат придёт событием novera:vk-login."""
         win = _main_window[0] if _main_window else None
@@ -1450,7 +1793,7 @@ def main(argv=None):
         win.events.resized += lambda *a: _push_window_state(win)
         win.events.maximized += lambda: _push_window_state(win)
         win.events.restored += lambda: _push_window_state(win)
-        win.events.closed += lambda: _vk_close_active()
+        win.events.closed += lambda: (_vk_close_active(), _sp_close_active())
     except Exception:
         pass
 

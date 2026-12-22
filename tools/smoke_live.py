@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Проверка опубликованной Novera 1.1.x (GitHub Pages + лендинг + exe) в headless Chrome.
+"""Проверка опубликованной Novera 1.3.x (GitHub Pages + лендинг + exe) в headless Chrome.
 
 Использование:  python -X utf8 tools/smoke_live.py [url]
 По умолчанию проверяется https://qpepmep.github.io/Novera/.
@@ -49,11 +49,11 @@ def main():
         assert gate['protocol'] == 'https:', 'not https'
         assert gate['redirectUri'] == URL, 'redirectUri %r != %r' % (gate['redirectUri'], URL)
         assert not gate['localShell'], 'web version must not detect desktop shell'
-        assert gate['version'] == '1.2.0', 'unexpected version: %r' % (gate['version'],)
+        assert gate['version'] == '1.3.0', 'unexpected version: %r' % (gate['version'],)
         assert not gate['hidden'] and gate['gated'], 'live web app must show the gate without connected services'
-        assert gate['cards'] == ['yandex', 'vk', 'spotify', 'soundcloud'], 'gate cards: %r' % (gate['cards'],)
-        assert gate['tracks'] == 0 and gate['demoMeta'] == ['yandex', 'vk', 'spotify', 'soundcloud'], 'demo music still present: %r' % (gate,)
-        assert gate['dl'] and gate['dl']['href'] == EXE and 'Скачать приложение' in gate['dl']['text'] and '1.2.0' in gate['dl']['text'], 'topbar download button wrong: %r' % (gate['dl'],)
+        assert gate['cards'] == ['yandex', 'vk', 'spotify'], 'gate cards: %r' % (gate['cards'],)
+        assert gate['tracks'] == 0 and gate['demoMeta'] == ['yandex', 'vk', 'spotify'], 'demo music still present: %r' % (gate,)
+        assert gate['dl'] and gate['dl']['href'] == EXE and 'Скачать приложение' in gate['dl']['text'] and '1.3.0' in gate['dl']['text'], 'topbar download button wrong: %r' % (gate['dl'],)
         assert not gate['titlebar'], 'frameless titlebar must stay hidden in a normal browser'
         assert gate['themes'] == 8, 'themes count'
 
@@ -73,10 +73,20 @@ def main():
             vk: (() => { const c = document.querySelector('#prov-vk'); const i = c && c.querySelector('[data-provider-field="token"]'); const a = c && c.querySelector('a.vk-login-btn');
                 return { type: i ? i.type : null, href: a ? a.getAttribute('href') : '', target: a ? a.getAttribute('target') : '', text: a ? a.innerText.trim() : '',
                          label: ((i && i.closest('label') && i.closest('label').querySelector('.field-label')) || {}).innerText || '', prompt: !!(c && c.querySelector('.prov-hint')), old: !!(c && c.querySelector('[data-action="vk-login"]')) }; })(),
+            spotify: (() => { const c = document.querySelector('#prov-spotify'); if (!c) return null;
+                return { login: !!c.querySelector('[data-action="spotify-login"]'), loginText: ((c.querySelector('.spotify-login-btn') || {}).innerText || '').trim(),
+                         client: !!c.querySelector('[data-provider-field="clientId"]'), redirect: ((c.querySelector('.field.readonly code') || {}).innerText || '').trim(),
+                         copy: !!c.querySelector('[data-action="copy-text"]'), token: !!c.querySelector('details.prov-advanced [data-provider-field="token"]'),
+                         old: !!c.querySelector('.prov-actions [data-action="connect-provider"]'), text: c.innerText }; })(),
+            gateText: (document.querySelector('#gate') || {}).innerText || '', viewText: document.querySelector('#view').innerText || '',
         })""")
-        print('integrations:', json.dumps(integ, ensure_ascii=False))
-        assert integ['cards'] == ['prov-yandex', 'prov-vk', 'prov-spotify', 'prov-soundcloud'] and integ['features'] == 0, 'integrations must be 4 compact cards: %r' % (integ,)
-        assert integ['steps'] == ['yandex', 'vk', 'spotify', 'soundcloud'], 'steps buttons: %r' % (integ['steps'],)
+        print('integrations:', json.dumps({k: v for k, v in integ.items() if k != 'spotify'}, ensure_ascii=False), 'spotify=', json.dumps({k: v for k, v in (integ['spotify'] or {}).items() if k != 'text'}, ensure_ascii=False))
+        assert integ['cards'] == ['prov-yandex', 'prov-vk', 'prov-spotify'] and integ['features'] == 0, 'integrations must be 3 compact cards: %r' % (integ['cards'],)
+        assert integ['steps'] == ['yandex', 'vk', 'spotify'], 'steps buttons: %r' % (integ['steps'],)
+        assert 'SoundCloud' not in integ['gateText'] and 'SoundCloud' not in integ['viewText'] and '0 из 3' in integ['gateText'], 'gate/integrations must not mention SoundCloud'
+        sp = integ['spotify']
+        assert sp and sp['login'] and 'Войти через Spotify' in sp['loginText'] and sp['client'] and sp['redirect'] == URL and sp['copy'] and sp['token'] and not sp['old'], 'Spotify web card wrong: %r' % (sp,)
+        assert 'превью' in sp['text'].lower() and 'окне' in sp['text'], 'Spotify web card must describe the popup login and previews'
         assert integ['yandex'] and integ['yandex']['login'] and not integ['yandex']['client'] and not integ['yandex']['oldApi'], 'yandex card wrong: %r' % (integ['yandex'],)
         assert ('яндекс' in integ['yandex']['tag'].lower() or 'код' in integ['yandex']['tag'].lower()) and integ['yandex']['url'].startswith('https://api.music.yandex.net/'), 'yandex device-flow tag/url: %r' % (integ['yandex'],)
         assert integ['vk']['type'] == 'password' and integ['vk']['href'] == pg.evaluate('() => NP.VK_AUTH_URL') and 'client_id=6767438' in integ['vk']['href'] and integ['vk']['target'] == '_blank', 'VK web login link wrong: %r' % (integ['vk'],)
@@ -89,14 +99,14 @@ def main():
         pg.keyboard.press('Escape')
         pg.wait_for_timeout(350)
 
-        # 3. «Что нового»: версии 1.2.0, 1.1.2, 1.1.1, 1.1.0 и 1.0.0, кнопка скачивания.
+        # 3. «Что нового»: версии 1.3.0, 1.2.0, 1.1.2, 1.1.1, 1.1.0 и 1.0.0, кнопка скачивания.
         pg.evaluate("() => { location.hash = '#/versions'; return 1; }")
         pg.wait_for_timeout(700)
         ver = pg.evaluate("""() => ({ title: ((document.querySelector('#view .page-title') || {}).innerText || '').trim(),
             releases: [...document.querySelectorAll('#view .release-ver b')].map(b => b.innerText.trim()),
             dl: [...document.querySelectorAll('#view a')].filter(a => /Скачать приложение/.test(a.innerText)).map(a => a.href) })""")
         print('versions:', json.dumps(ver, ensure_ascii=False))
-        assert ver['title'] == 'Что нового' and '1.2.0' in ver['releases'] and '1.1.2' in ver['releases'] and '1.1.1' in ver['releases'] and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'], 'versions page wrong: %r' % (ver,)
+        assert ver['title'] == 'Что нового' and '1.3.0' in ver['releases'] and '1.2.0' in ver['releases'] and '1.1.2' in ver['releases'] and '1.1.1' in ver['releases'] and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'], 'versions page wrong: %r' % (ver,)
         assert EXE in ver['dl'], 'versions download link missing'
 
         # 4. Лендинг: новые тексты, без упоминаний удалённого демо-каталога и битых картинок.
@@ -117,14 +127,16 @@ def main():
             services: [...document.querySelectorAll('#services .svc-card')].map(c => ((c.querySelector('.svc-name b') || {}).innerText || '').trim()),
             imgs: [...document.querySelectorAll('img')].map(i => ({ src: i.getAttribute('src'), ok: i.complete && i.naturalWidth > 0 })),
             exeLinks: [...document.querySelectorAll('a')].filter(a => /releases\\/latest\\/download\\/Novera\\.exe/.test(a.href)).length,
-            hasFaq: /Куда делся демо-каталог/.test(document.body.innerText), hasNew: /1\\.2\\.0/.test(document.body.innerText), hasVk: /Войти через VK/.test(document.body.innerText),
+            hasFaq: /Куда делся демо-каталог/.test(document.body.innerText), hasNew: /1\\.3\\.0/.test(document.body.innerText), hasVk: /Войти через VK/.test(document.body.innerText),
+            hasSoundcloudFaq: /Куда делся SoundCloud/.test(document.body.innerText), text: document.body.innerText.replace(/\\s+/g, ' '),
         })""")
         bad_imgs = [i for i in site['imgs'] if not i['ok']]
-        print('site:', json.dumps({k: site[k] for k in ('title', 'services', 'exeLinks', 'hasFaq', 'hasNew')}, ensure_ascii=False), 'images=%d bad=%r' % (len(site['imgs']), bad_imgs))
+        print('site:', json.dumps({k: site[k] for k in ('title', 'services', 'exeLinks', 'hasFaq', 'hasNew', 'hasSoundcloudFaq')}, ensure_ascii=False), 'images=%d bad=%r' % (len(site['imgs']), bad_imgs))
         assert site['h1'].startswith('Твоя музыка'), 'landing hero missing'
-        assert len(site['services']) == 4 and 'Novera Local' not in site['services'], 'landing services wrong: %r' % (site['services'],)
+        assert site['services'] == ['Яндекс Музыка', 'VK Музыка', 'Spotify'], 'landing services wrong: %r' % (site['services'],)
         assert not bad_imgs, 'broken landing images: %r' % (bad_imgs,)
-        assert site['exeLinks'] >= 3 and site['hasFaq'] and site['hasNew'] and site['hasVk'], 'landing content outdated'
+        assert site['exeLinks'] >= 3 and site['hasFaq'] and site['hasNew'] and site['hasVk'] and site['hasSoundcloudFaq'], 'landing content outdated'
+        assert '3 сервиса музыки' in site['text'] and 'версия 1.3.0' in site['text'] and 'четыре компактные' not in site['text'], 'landing stats/version/cards text outdated'
 
         print('console errors:', json.dumps(errors, ensure_ascii=False))
         print('console warnings:', json.dumps(warnings[:10], ensure_ascii=False))

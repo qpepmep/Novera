@@ -23,7 +23,7 @@
   NP.getPlaylist = function (id) {
     const user = (NP.player && NP.player.state && NP.player.state.userPlaylists || []).find((p) => p.id === id);
     if (user) return user;
-    for (const pid of ['spotify', 'yandex', 'soundcloud', 'vk']) {
+    for (const pid of ['spotify', 'yandex', 'vk']) {
       const st = NP.providers && NP.providers.state && NP.providers.state[pid];
       const hit = ((st && st.imported && st.imported.playlists) || []).find((p) => p.id === id);
       if (hit) return hit;

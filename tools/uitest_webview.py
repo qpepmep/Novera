@@ -68,10 +68,10 @@ with sync_playwright() as p:
     assert env['localShell'] and 'shell-local' in env['shellClass'], 'exe must detect the local shell'
     assert env['titlebar'] and env['titlebar']['visible'] and env['titlebar']['h'] >= 30, 'frameless titlebar must be visible in exe'
     assert env['winBtns'] == ['win-minimize', 'win-maximize', 'win-close'], 'custom window buttons missing: %r' % (env['winBtns'],)
-    assert env['api'] and 'vk_login' in env['apiList'], 'pywebview window API must expose window_cmd and vk_login: %r' % (env['apiList'],)
+    assert env['api'] and 'vk_login' in env['apiList'] and 'spotify_login' in env['apiList'], 'pywebview window API must expose window_cmd, vk_login and spotify_login: %r' % (env['apiList'],)
     assert set(['update_check', 'update_status', 'update_download', 'update_install']) <= set(env['apiList']), 'pywebview API must expose update_* methods: %r' % (env['apiList'],)
     assert not env['dlBtnVisible'], 'web download button must be hidden inside the exe'
-    assert env['version'] == '1.2.0' and env['gated'] == (not env['connected']), 'gate must match connected services'
+    assert env['version'] == '1.3.0' and env['gated'] == (not env['connected']), 'gate must match connected services'
 
     # Window state round-trip through the real frameless window (maximize -> restore).
     win_ok = ev("""async () => {
@@ -93,7 +93,9 @@ with sync_playwright() as p:
     if env['gated']:
         print('profile is not connected: checking the gate screen')
         cards = ev("() => [...document.querySelectorAll('#gate-list .gate-card')].map(c => c.dataset.gate)")
-        assert cards == ['yandex', 'vk', 'spotify', 'soundcloud'], 'gate cards wrong: %r' % (cards,)
+        assert cards == ['yandex', 'vk', 'spotify'], 'gate cards wrong: %r' % (cards,)
+        gate_text = ev("() => document.querySelector('#gate').innerText")
+        assert 'SoundCloud' not in gate_text and '0 из 3' in gate_text, 'gate must show 3 services and no SoundCloud'
         # Frameless titlebar must stay above the gate so the window can still be dragged/closed.
         top = ev("""() => { const b = document.querySelector('#titlebar [data-action="win-close"]'); const r = b.getBoundingClientRect();
             const el = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
@@ -127,7 +129,7 @@ with sync_playwright() as p:
         releasesLink: [...document.querySelectorAll('#view a')].some(a => /Все выпуски/.test(a.innerText) && a.href.indexOf('github.com/qpepmep/Novera/releases') > 0) })""")
     print('versions:', json.dumps(ver, ensure_ascii=False))
     shot('wv-versions')
-    assert ver['title'] == 'Что нового' and '1.2.0' in ver['releases'] and '1.1.2' in ver['releases'] and '1.1.1' in ver['releases'] and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'], 'versions page broken: %r' % (ver,)
+    assert ver['title'] == 'Что нового' and '1.3.0' in ver['releases'] and '1.2.0' in ver['releases'] and '1.1.2' in ver['releases'] and '1.1.1' in ver['releases'] and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'], 'versions page broken: %r' % (ver,)
     assert not ver['dlVisible'] and ver['releasesLink'], 'exe should link to releases instead of downloading itself'
 
     # ---------------------------------------------------------------- auto-update (in-app)
@@ -137,7 +139,7 @@ with sync_playwright() as p:
     print('updater:', json.dumps(upd, ensure_ascii=False))
     assert upd['supported'], 'in-app updater must start inside Novera.exe'
     assert upd['chipHidden'] and upd['phase'] not in ('available', 'downloading', 'ready', 'installing'), 'no newer release should be offered before publishing: %r' % (upd,)
-    assert upd['current'] in ('1.2.0', ''), 'updater current version wrong: %r' % (upd,)
+    assert upd['current'] in ('1.3.0', ''), 'updater current version wrong: %r' % (upd,)
     ev("() => { NP.ui.openSettings(); return 1; }")
     wait(500)
     us = ev("""() => { const b = document.querySelector('#set-update'); if (!b) return null; const a = b.querySelector('.js-upd-action'); const c = b.querySelector('.js-upd-check');
@@ -171,15 +173,28 @@ with sync_playwright() as p:
         out.vkCard = vc ? { name: ((vc.querySelector('.prov-title h2') || {}).innerText || '').trim(), loginBtn: !!vkBtn, loginText: vkBtn ? vkBtn.innerText.trim() : '',
             token: !!vkTok, tokenType: vkTok ? vkTok.type : '', tokenInDetails: !!(vkTok && vkDet && vkDet.contains(vkTok)), detailsOpen: vkDet ? vkDet.open : null,
             oauthLink: !!vc.querySelector('a.vk-login-btn'), manualBtn: !!(vkDet && vkDet.querySelector('[data-action="connect-provider"]')) } : null;
+        const sc = document.querySelector('#prov-spotify');
+        const spTok = sc && sc.querySelector('[data-provider-field="token"]');
+        const spDet = sc && sc.querySelector('details.prov-advanced');
+        out.spotifyCard = sc ? { name: ((sc.querySelector('.prov-title h2') || {}).innerText || '').trim(), loginBtn: !!sc.querySelector('.spotify-login-btn[data-action="spotify-login"]'),
+            loginText: ((sc.querySelector('.spotify-login-btn') || {}).innerText || '').trim(), clientInput: !!sc.querySelector('[data-provider-field="clientId"]'),
+            redirect: ((sc.querySelector('.field.readonly code') || {}).innerText || '').trim(), copy: !!sc.querySelector('[data-action="copy-text"]'),
+            token: !!spTok, tokenInDetails: !!(spTok && spDet && spDet.contains(spTok)), tokenType: spTok ? spTok.type : '',
+            manualBtn: !!(spDet && spDet.querySelector('[data-action="connect-provider"]')), oldConnect: !!sc.querySelector('.prov-actions [data-action="connect-provider"]') } : null;
         return out;
     }""")
     print('shell/proxy:', json.dumps(sh, ensure_ascii=False))
     shot('wv-integrations')
-    assert isinstance(sh['ping'], dict) and sh['ping'].get('app') == 'Novera' and sh['ping'].get('shell') == 'frameless' and sh['ping'].get('vkLogin') is True, 'ping must report the frameless shell with VK login: %r' % (sh['ping'],)
+    assert isinstance(sh['ping'], dict) and sh['ping'].get('app') == 'Novera' and sh['ping'].get('shell') == 'frameless' and sh['ping'].get('vkLogin') is True and sh['ping'].get('spotifyLogin') is True, 'ping must report the frameless shell with VK and Spotify login: %r' % (sh['ping'],)
+    assert sh['ping'].get('spotifyTest') == bool(os.environ.get('NOVERA_SPOTIFY_AUTH_URL', '').strip() == 'test'), 'ping.spotifyTest must reflect the test stub flag: %r' % (sh['ping'],)
     assert sh['denied'] == 400, 'proxy must reject foreign hosts'
     assert isinstance(sh['upstream'], dict) and sh['upstream']['status'] in (401, 403) and sh['upstream']['type'] == 'basic', 'proxy must pass through the Yandex response'
-    assert sh['cards'] == ['prov-yandex', 'prov-vk', 'prov-spotify', 'prov-soundcloud'] and sh['features'] == 0, 'integrations must be 4 compact cards: %r' % (sh['cards'],)
-    assert sh['steps'] == ['yandex', 'vk', 'spotify', 'soundcloud'], 'each service needs «Как подключить»'
+    assert sh['cards'] == ['prov-yandex', 'prov-vk', 'prov-spotify'] and sh['features'] == 0, 'integrations must be 3 compact cards: %r' % (sh['cards'],)
+    assert sh['steps'] == ['yandex', 'vk', 'spotify'], 'each service needs «Как подключить»'
+    sp = sh['spotifyCard']
+    assert sp and sp['name'] == 'Spotify' and sp['loginBtn'] and 'Войти через Spotify' in sp['loginText'], 'Spotify card must offer «Войти через Spotify» in exe: %r' % (sp,)
+    assert sp['clientInput'] and sp['redirect'].endswith('/__novera/spotify/callback') and sp['redirect'].startswith('http://127.0.0.1:'), 'Spotify card must show Client ID field and the exe loopback Redirect URI: %r' % (sp,)
+    assert sp['copy'] and sp['token'] and sp['tokenInDetails'] and sp['tokenType'] == 'password' and sp['manualBtn'] and not sp['oldConnect'], 'Spotify card must keep access token as a collapsed fallback and no extra connect button: %r' % (sp,)
     assert sh['yandexUrl'].startswith('__novera/proxy?url='), 'yandex API calls must use the built-in proxy'
     assert sh['card'] and (sh['card']['loginBtn'] or sh['card']['syncBtn']) and not sh['card']['clientInput'] and ('яндекс' in sh['card']['tag'].lower() or 'код' in sh['card']['tag'].lower()), 'yandex device-flow card wrong: %r' % (sh['card'],)
     assert not sh['oldYandexApi'], 'legacy Yandex PKCE API still present'
@@ -309,6 +324,117 @@ with sync_playwright() as p:
             assert 'vk' not in cancel_res['connected'], 'cancelled VK login must not connect VK'
     else:
         print('VK login window test: skipped (set NOVERA_VK_AUTH_URL=test for the exe to run the local login stub)')
+
+    # ---------------------------------------------------------------- Spotify built-in login window (test hook)
+    if os.environ.get('NOVERA_SPOTIFY_AUTH_URL', '').strip() == 'test':
+        sp_before = ev("() => ({ had: NP.providers.connectedIds().indexOf('spotify') >= 0, test: !!(NP.providers.shellInfo && NP.providers.shellInfo.spotifyTest) })")
+        assert sp_before['test'], 'Spotify test stub flag must be detected from ping: %r' % (sp_before,)
+        if sp_before['had']:
+            print('Spotify login window test: skipped, Spotify is already connected in this profile')
+        else:
+            ev("""() => {
+                const P = NP.providers;
+                window.__spEvt = null;
+                window.__spOnEvt = (e) => { window.__spEvt = e.detail; };
+                window.addEventListener('novera:spotify-login', window.__spOnEvt);
+                location.hash = '#/integrations';
+                document.querySelector('#toasts').innerHTML = '';
+                const i = document.querySelector('#view #prov-spotify [data-provider-field="clientId"]');
+                i.value = 'test-client-id'; i.dispatchEvent(new Event('input', { bubbles: true }));
+                return 1;
+            }""")
+            wait(700)
+            before_pages = set(p.url for p in ctx.pages)
+            click = ev("""() => { const b = document.querySelector('#view #prov-spotify [data-action="spotify-login"]');
+                if (!b) return { ok: false }; b.click();
+                return { ok: true, loading: b.classList.contains('is-loading'), disabled: b.disabled, client: (NP.providers.cfg.spotify || {}).clientId || '' }; }""")
+            print('Spotify login click:', click)
+            assert click['ok'] and click['loading'] and click['disabled'], 'Spotify login button must enter loading state: %r' % (click,)
+            child_url = None
+            for _ in range(16):
+                wait(200)
+                for p2 in ctx.pages:
+                    try:
+                        u = p2.url
+                    except Exception:
+                        u = ''
+                    if u and u not in before_pages and ('spotify-test' in u or 'accounts.spotify.com' in u or 'spotify/callback' in u):
+                        child_url = u
+                        break
+                if child_url:
+                    break
+            print('Spotify login window target:', child_url)
+            try:
+                pg.wait_for_function("() => !!window.__spEvt", timeout=25000)
+            except Exception as exc:
+                print('  Spotify login event timeout:', exc)
+            wait(800)
+            sp_res = ev("""() => {
+                const P = NP.providers, cfg = P.cfg.spotify || {}, st = P.state.spotify || {}, imp = st.imported || {};
+                const out = { evt: window.__spEvt, cfg: { clientId: cfg.clientId || '', accessToken: cfg.accessToken || '', refreshToken: cfg.refreshToken || '', manual: cfg.token || '', hasExpires: !!cfg.expiresAt },
+                    connected: P.connectedIds(), live: !!st.live, tracks: (imp.tracks || []).length, playlists: (imp.playlists || []).map(x => [x.title, x.trackIds.length]),
+                    user: st.user && st.user.name, pkce: !!NP.store.get('spotify.pkce', null), gateHidden: document.querySelector('#gate').hidden, gated: !!NP.ui.gated,
+                    toasts: [...document.querySelectorAll('#toasts .toast')].map(t => t.innerText.replace(/\\n/g, ' | ')),
+                    btn: (() => { const b = document.querySelector('#view #prov-spotify [data-action="spotify-login"]'); return b ? { loading: b.classList.contains('is-loading'), disabled: b.disabled } : null; })() };
+                return out;
+            }""")
+            print('Spotify login result:', json.dumps(sp_res, ensure_ascii=False))
+            shot('wv-spotify-login')
+            assert sp_res['evt'] and sp_res['evt'].get('ok') is True and sp_res['evt'].get('code') == 'test-code' and len(sp_res['evt'].get('state') or '') >= 8, 'Spotify login window must report code and state: %r' % (sp_res['evt'],)
+            assert sp_res['cfg']['clientId'] == 'test-client-id' and sp_res['cfg']['accessToken'] == 'sp-test-access' and sp_res['cfg']['refreshToken'] == 'sp-test-refresh' and sp_res['cfg']['hasExpires'] and not sp_res['cfg']['manual'], 'Spotify PKCE tokens must be exchanged and stored: %r' % (sp_res['cfg'],)
+            assert 'spotify' in sp_res['connected'] and sp_res['live'] and sp_res['gateHidden'] and not sp_res['gated'] and not sp_res['pkce'], 'Spotify login must connect, sync and open the gate: %r' % (sp_res,)
+            assert sp_res['tracks'] == 227 and sp_res['playlists'] == [['Дорожная подборка', 105], ['Фокус', 2]] and sp_res['user'] == 'Тестовый слушатель', 'Spotify sync in exe must import liked tracks and playlists: %r' % (sp_res,)
+            assert any('Spotify подключён' in t for t in sp_res['toasts']), 'Spotify login must show the success toast: %r' % (sp_res['toasts'],)
+            assert sp_res['btn'] and not sp_res['btn']['loading'] and not sp_res['btn']['disabled'], 'Spotify login button must reset after login: %r' % (sp_res.get('btn'),)
+            assert len(ctx.pages) == 1, 'Spotify login window must close after login: %r' % ([p.url for p in ctx.pages],)
+
+            # Cancel flow: close the built-in Spotify window -> cancelled event, info toast, button reset, no connection.
+            ev("""() => { NP.providers.disconnect('spotify'); window.__spEvt = null;
+                document.querySelector('#toasts').innerHTML = ''; return 1; }""")
+            wait(900)
+            assert ev("() => !document.querySelector('#gate').hidden && NP.providers.connectedIds().length === 0"), 'disconnect must bring the gate back before Spotify cancel test'
+            # The card is re-rendered after disconnect: put the Client ID back into the fresh field.
+            ev("""() => { const i = document.querySelector('#view #prov-spotify [data-provider-field="clientId"]');
+                if (i) { i.value = 'test-client-id'; i.dispatchEvent(new Event('input', { bubbles: true })); }
+                const b = document.querySelector('#view #prov-spotify [data-action="spotify-login"]');
+                if (b) b.click();
+                return 1; }""")
+            user32 = ctypes.windll.user32
+            hwnd = [0]
+
+            @ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, wintypes.LPARAM)
+            def _enum_sp(h, lp):
+                if user32.IsWindowVisible(h):
+                    buf = ctypes.create_unicode_buffer(128)
+                    user32.GetWindowTextW(h, buf, 128)
+                    if buf.value == 'Вход в Spotify':
+                        hwnd[0] = h
+                return True
+
+            for _ in range(80):
+                if hwnd[0]:
+                    break
+                user32.EnumWindows(_enum_sp, 0)
+                if not hwnd[0]:
+                    wait(50)
+            assert hwnd[0], 'Spotify login window HWND not found'
+            user32.PostMessageW(hwnd[0], 0x0010, 0, 0)  # WM_CLOSE, as the user pressing the window's X
+            try:
+                pg.wait_for_function("() => !!window.__spEvt", timeout=10000)
+            except Exception as exc:
+                print('  Spotify cancel event timeout:', exc)
+            wait(600)
+            sp_cancel = ev("""() => ({ evt: window.__spEvt, toasts: [...document.querySelectorAll('#toasts .toast')].map(t => t.innerText.replace(/\\n/g, ' | ')),
+                btn: (() => { const b = document.querySelector('#view #prov-spotify [data-action="spotify-login"]'); return b ? { loading: b.classList.contains('is-loading'), disabled: b.disabled } : null; })(),
+                connected: NP.providers.connectedIds(), pkce: !!NP.store.get('spotify.pkce', null), gated: !!NP.ui.gated })""")
+            print('Spotify cancel result:', json.dumps(sp_cancel, ensure_ascii=False))
+            assert sp_cancel['evt'] and sp_cancel['evt'].get('ok') is False and sp_cancel['evt'].get('error') == 'cancelled', 'closing the Spotify login window must report cancelled: %r' % (sp_cancel,)
+            assert any('Вход через Spotify отменён' in t for t in sp_cancel['toasts']), 'Spotify cancel toast missing: %r' % (sp_cancel['toasts'],)
+            assert sp_cancel['btn'] and not sp_cancel['btn']['loading'] and not sp_cancel['btn']['disabled'], 'Spotify login button must reset after cancel: %r' % (sp_cancel.get('btn'),)
+            assert 'spotify' not in sp_cancel['connected'] and not sp_cancel['pkce'], 'cancelled Spotify login must not connect Spotify or leak pkce state: %r' % (sp_cancel,)
+            ev("() => { window.removeEventListener('novera:spotify-login', window.__spOnEvt); try { document.querySelector('#toasts').innerHTML = ''; } catch (e) {} return 1; }")
+    else:
+        print('Spotify login window test: skipped (set NOVERA_SPOTIFY_AUTH_URL=test for the exe to run the local login stub)')
 
     # ---------------------------------------------------------------- player (only with a connected service)
     if not env['gated']:

@@ -212,13 +212,25 @@
       if (!NP.providers.canPlay(track)) {
         this.state.playing = false;
         this.emit('state');
-        NP.toast(track.provider === 'yandex' ? 'Поток недоступен в Novera' : 'Нужен внешний плеер', {
-          type: 'info', sub: 'Откройте трек в сервисе — кнопка ниже', action: { label: 'Открыть', onClick: () => NP.providers.openExternal(track) },
-        });
+        if (track.provider === 'spotify') {
+          /* Spotify отдаёт сторонним плеерам только 30-секундные превью, а для части треков — ничего.
+             Честно объясняем причину и ведём в Spotify за полной версией. */
+          const hasLink = !!track.externalUrl;
+          NP.toast('Spotify: полный трек — в приложении', {
+            type: 'info',
+            sub: hasLink ? 'Spotify не отдаёт превью для этого трека. Полную версию можно открыть в Spotify.' : 'Spotify не отдаёт превью для этого трека.',
+            duration: 6500,
+            action: hasLink ? { label: 'Открыть в Spotify', onClick: () => NP.providers.openExternal(track) } : undefined,
+          });
+        } else {
+          NP.toast(track.provider === 'yandex' ? 'Поток недоступен в Novera' : 'Нужен внешний плеер', {
+            type: 'info', sub: 'Откройте трек в сервисе — кнопка ниже', action: { label: 'Открыть', onClick: () => NP.providers.openExternal(track) },
+          });
+        }
         return false;
       }
-      const remote = track.provider === 'soundcloud' || track.provider === 'yandex' || track.provider === 'vk';
-      const stale = (track.provider === 'yandex' || track.provider === 'vk') && track._streamAt && Date.now() - track._streamAt > 10 * 60 * 1000;
+      const remote = track.provider === 'yandex' || track.provider === 'vk';
+      const stale = remote && track._streamAt && Date.now() - track._streamAt > 10 * 60 * 1000;
       if (remote && (!track.src || stale)) {
         if (stale) { track.src = null; track._streamUrl = null; }
         let err = null;
@@ -227,12 +239,11 @@
           this.state.playing = false;
           this.emit('state');
           if (autoplay) {
-            const titles = { yandex: 'Яндекс не отдал поток', vk: 'VK не отдал поток', soundcloud: 'SoundCloud не отдал поток' };
-            const strict = track.provider === 'yandex' || track.provider === 'vk';
+            const titles = { yandex: 'Яндекс не отдал поток', vk: 'VK не отдал поток' };
             NP.toast(titles[track.provider] || 'Сервис не отдал поток', {
-              type: strict ? 'error' : 'info',
+              type: 'error',
               sub: (err && err.message) || 'Откройте трек в сервисе',
-              duration: strict ? 7000 : undefined,
+              duration: 7000,
               action: { label: 'Открыть', onClick: () => NP.providers.openExternal(track) },
             });
           }
@@ -257,11 +268,11 @@
       }
     },
 
-    /* Заранее готовим поток следующего трека (Яндекс, SoundCloud): пока играет текущий,
+    /* Заранее готовим поток следующего трека (Яндекс Музыка): пока играет текущий,
        ссылка уже получена, и переключение начинается без ожидания сети. */
     _prefetchTrack(track) {
       if (!track || !track.id) return;
-      if (track.provider !== 'yandex' && track.provider !== 'soundcloud') return;
+      if (track.provider !== 'yandex') return;
       const fresh = track.src && (!track._streamAt || Date.now() - track._streamAt < 10 * 60 * 1000);
       if (fresh) return;
       const now = Date.now();

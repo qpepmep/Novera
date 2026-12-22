@@ -21,7 +21,7 @@
   function allPlaylists() {
     const out = [];
     (NP.player.state.userPlaylists || []).forEach((p) => out.push(p));
-    ['spotify', 'yandex', 'soundcloud', 'vk'].forEach((id) => { (NP.providers.playlists(id) || []).forEach((p) => out.push(p)); });
+    ['spotify', 'yandex', 'vk'].forEach((id) => { (NP.providers.playlists(id) || []).forEach((p) => out.push(p)); });
     return out;
   }
   function remember(list) {
@@ -95,14 +95,14 @@
     const connected = NP.providers.connectedIds();
     const userPls = NP.player.state.userPlaylists || [];
     const providerPls = [];
-    ['yandex', 'vk', 'spotify', 'soundcloud'].forEach((id) => (NP.providers.playlists(id) || []).forEach((p) => providerPls.push(p)));
+    ['yandex', 'vk', 'spotify'].forEach((id) => (NP.providers.playlists(id) || []).forEach((p) => providerPls.push(p)));
     const albums = NP.getAlbums();
     const artists = allArtists();
     const all = NP.allTracks();
     const cur = NP.player.current();
     const dateStr = new Date().toLocaleDateString('ru-RU', { weekday: 'long', day: 'numeric', month: 'long' });
     const heroCover = cur ? NP.coverFor(cur) : 'assets/logo.svg?v=2';
-    const services = ['yandex', 'vk', 'spotify', 'soundcloud'];
+    const services = ['yandex', 'vk', 'spotify'];
     const hasContent = recent.length || userPls.length || providerPls.length || albums.length || artists.length;
 
     let heroActions;
@@ -135,11 +135,11 @@
       <div class="hero-copy">
         <div class="hero-eyebrow"><span class="hero-pulse"></span>${esc(U.greeting())} · ${esc(dateStr)}</div>
         <h1 class="hero-title">Твоя музыка. <em>Ничего лишнего.</em></h1>
-        <p class="hero-sub">Novera играет только вашу музыку: из Яндекс Музыки, VK Музыки, Spotify и SoundCloud, а ещё локальные файлы с этого компьютера.</p>
+        <p class="hero-sub">Novera играет только вашу музыку: из Яндекс Музыки, VK Музыки и Spotify, а ещё локальные файлы с этого компьютера.</p>
         <div class="hero-actions">${heroActions}</div>
         <div class="hero-stats">
           <div><b>${all.length}</b><span>${connected.length ? 'треков в библиотеке' : 'треков'}</span></div>
-          <div><b>${connected.length}/4</b><span>сервисов</span></div>
+          <div><b>${connected.length}/${services.length}</b><span>сервисов</span></div>
           <div><b>${NP.THEMES.length}</b><span>тем</span></div>
           <div><b>8</b><span>EQ-пресетов</span></div>
         </div>
@@ -193,7 +193,7 @@
       <div id="search-body">${q ? this.searchResultsHTML() : this.searchOverviewHTML()}</div>`;
   };
   ui.prepareSearch = function (q) {
-    const connected = ['spotify', 'yandex', 'soundcloud', 'vk'].filter((id) => NP.providers.state[id] && NP.providers.state[id].connected);
+    const connected = ['spotify', 'yandex', 'vk'].filter((id) => NP.providers.state[id] && NP.providers.state[id].connected);
     this.searchState = { q: q || '', loading: !!(q && connected.length), remote: {} };
   };
   ui.setSearch = function (q) {
@@ -221,7 +221,7 @@
     const token = ++this._searchSeq;
     if (!q) return;
     if (this.searchState && this.searchState.q !== q) this.prepareSearch(q);
-    const connected = ['spotify', 'yandex', 'soundcloud', 'vk'].filter((id) => NP.providers.state[id] && NP.providers.state[id].connected);
+    const connected = ['spotify', 'yandex', 'vk'].filter((id) => NP.providers.state[id] && NP.providers.state[id].connected);
     if (!connected.length) return;
     if (this.searchState.remote && Object.keys(this.searchState.remote).length) return;
     this._searchTimer = setTimeout(async () => {
@@ -230,7 +230,7 @@
       catch (e) { res = {}; connected.forEach((id) => { res[id] = []; res[id + ':error'] = (e && e.message) || 'Ошибка сети'; }); }
       if (token !== this._searchSeq) return;
       if (this.route.name !== 'search' || (this.searchQuery || '').trim() !== q) return;
-      ['spotify', 'yandex', 'soundcloud', 'vk'].forEach((id) => remember((res || {})[id]));
+      ['spotify', 'yandex', 'vk'].forEach((id) => remember((res || {})[id]));
       this.searchState.loading = false;
       this.searchState.remote = res || {};
       this.refreshSearchBody();
@@ -276,7 +276,7 @@
       parts.push(this.searchSection(`Треки в библиотеке <span class="cnt">${local.tracks.length}</span>`, this.trackListHTML(key, local.tracks, {})));
     }
     const remote = st.remote || {};
-    ['spotify', 'yandex', 'soundcloud', 'vk'].forEach((id) => {
+    ['spotify', 'yandex', 'vk'].forEach((id) => {
       const info = NP.providers.state[id];
       if (!info || !info.connected) return;
       const meta = NP.PROVIDERS_META[id];
@@ -496,11 +496,11 @@
 
   /* ------------------------------------------------------------- INTEGRATIONS */
   ui.viewIntegrations = function () {
-    const order = ['yandex', 'vk', 'spotify', 'soundcloud'];
+    const order = ['yandex', 'vk', 'spotify'];
     const connected = NP.providers.connectedIds();
     const sub = connected.length
-      ? `Подключено сервисов: ${connected.length} из 4. Плеер открыт — можно слушать.`
-      : 'Подключите хотя бы один сервис — после этого откроется плеер.';
+      ? `Подключено сервисов: ${connected.length} из ${order.length}. Плеер открыт — можно слушать.`
+      : `Подключите хотя бы один из ${order.length} сервисов — после этого откроется плеер.`;
     return `<section class="page-head reveal">
         <div><div class="eyebrow">Экосистема</div><h1 class="page-title">Сервисы</h1><p class="page-sub">${esc(sub)}</p></div>
       </section>
@@ -559,11 +559,24 @@
           </div>
         </details>
       </div>`;
+    } else if (id === 'spotify') {
+      const redirect = (location.origin && location.origin !== 'null' && location.protocol !== 'file:') ? NP.providers.redirectUri() : '';
+      formHTML = `<div class="prov-form prov-form-spotify">
+        <button class="btn primary spotify-login-btn" data-action="spotify-login" data-provider="spotify" type="button">${icon('login')}${connected ? 'Войти другим аккаунтом' : 'Войти через Spotify'}</button>
+        <div class="prov-hint">${icon('info')}<span>Войдите в аккаунт Spotify в отдельном окне — Novera сама получит доступ к вашим любимым трекам и плейлистам.</span></div>
+        <label class="field"><span class="field-label">Client ID приложения Spotify</span><input type="text" data-provider-field="clientId" data-provider="spotify" value="${esc(cfg.clientId || '')}" placeholder="Например, 5f1a…" autocomplete="off" spellcheck="false"></label>
+        ${redirect ? `<div class="field readonly"><span class="field-label">Redirect URI для Spotify</span><div class="copy-row"><code>${esc(redirect)}</code><button class="btn xs ghost" data-action="copy-text" data-copy="${esc(redirect)}" type="button">${icon('link')}Копировать</button></div></div>` : ''}
+        <details class="prov-advanced">
+          <summary>${icon('key')}<span>Уже есть access token</span></summary>
+          <div class="prov-advanced-body">
+            <label class="field"><span class="field-label">${esc(authTok.label || 'Access token (вручную)')}</span><input type="password" data-provider-field="token" data-provider="spotify" value="${esc(cfg.token || '')}" placeholder="${esc(authTok.placeholder || 'Необязательно')}" autocomplete="off" spellcheck="false"></label>
+            <button class="btn ghost sm" data-action="connect-provider" data-provider="spotify" type="button">${icon('plug')}Подключить по токену</button>
+          </div>
+        </details>
+      </div>`;
     } else {
-      const redirect = (id === 'spotify' && location.origin && location.origin !== 'null') ? NP.providers.redirectUri() : '';
       formHTML = `<div class="prov-form">
         ${(m.auth || []).map(fld).join('')}
-        ${redirect ? `<div class="field readonly"><span class="field-label">Redirect URI для OAuth</span><div class="copy-row"><code>${esc(redirect)}</code><button class="btn xs ghost" data-action="copy-text" data-copy="${esc(redirect)}" type="button">${icon('link')}Копировать</button></div></div>` : ''}
       </div>`;
     }
     const stats = connected ? `<div class="prov-stats">
@@ -571,9 +584,9 @@
         ${imported ? `<div><span>Треков</span><b>${(imported.tracks || []).length}</b></div><div><span>Плейлистов</span><b>${(imported.playlists || []).length}</b></div>` : ''}
         <div><span>Синхронизация</span><b>${esc(st.lastSync ? U.timeAgo(st.lastSync) : '—')}</b></div>
       </div>` : '';
-    const connectBtn = (id === 'yandex' || (id === 'vk' && vkNative))
+    const connectBtn = (id === 'yandex' || id === 'spotify' || (id === 'vk' && vkNative))
       ? ''
-      : `<button class="btn primary" data-action="connect-provider" data-provider="${id}" type="button">${icon('plug')}${id === 'spotify' ? 'Войти и подключить' : 'Подключить'}</button>`;
+      : `<button class="btn primary" data-action="connect-provider" data-provider="${id}" type="button">${icon('plug')}Подключить</button>`;
     const actions = `<div class="prov-actions">
         ${connected
           ? `<button class="btn primary" data-action="sync-provider" data-provider="${id}" type="button">${icon('refresh')}Синхронизировать</button>`

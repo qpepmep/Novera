@@ -1,8 +1,9 @@
 # Novera CORS proxy (Cloudflare Worker)
 
 Небольшой прокси для **веб-версии** Novera на GitHub Pages. Он нужен потому, что
-`api.music.yandex.net` и `api-v2.soundcloud.com` не отдают CORS-заголовки и браузер
-не может обращаться к ним напрямую с чужого домена.
+`api.music.yandex.net` и `api.vk.ru` не отдают CORS-заголовки и браузер
+не может обращаться к ним напрямую с чужого домена. Spotify из браузера работает
+напрямую, без прокси.
 
 В настольном приложении **Novera.exe** прокси уже встроен в `launcher.py`
 (`/__novera/proxy`) — этот воркер для exe не нужен.
@@ -14,7 +15,7 @@
   - `https://<worker>/https%3A%2F%2Fapi.music.yandex.net%2Faccount%2Fstatus`
   - `https://<worker>/?url=https%3A%2F%2Fapi.music.yandex.net%2Faccount%2Fstatus`
   - `https://<worker>/api.music.yandex.net/account/status`
-- разрешает только HTTPS-хосты `api.music.yandex.net`, `api-v2.soundcloud.com`, `api.spotify.com` и поддомены `*.yandex.net` (`storage.mds.yandex.net` и др. — download-info для потоков Яндекс Музыки);
+- разрешает только HTTPS-хосты `api.music.yandex.net`, `api.vk.ru`, `api.vk.com` и поддомены `*.yandex.net` (`storage.mds.yandex.net` и др. — download-info для потоков Яндекс Музыки);
 - пробрасывает заголовок `Authorization` (только хостам из списка, не в `*.yandex.net`), `Accept-Language`, а для `download-info` — `X-Yandex-Music-Client`; возвращает статус и тело ответа.
 
 ## Деплой
@@ -25,7 +26,7 @@
 2. Назовите воркер, например `novera-proxy`, нажмите **Deploy**.
 3. Откройте **Edit code**, удалите шаблон и вставьте содержимое `worker.js`, нажмите **Deploy**.
 4. Скопируйте адрес вида `https://novera-proxy.<ваш-поддомен>.workers.dev`.
-5. В Novera откройте **Сервисы и интеграции** → карточку Яндекс Музыки (или SoundCloud) → поле **CORS-прокси** → вставьте адрес.
+5. В Novera откройте **Сервисы и интеграции** → карточку Яндекс Музыки или VK Музыки → поле **CORS-прокси** → вставьте адрес.
 
 ### Вариант 2 — через Wrangler CLI
 

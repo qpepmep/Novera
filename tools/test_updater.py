@@ -137,27 +137,27 @@ def main():
     check(launcher.version_tuple('1.10.2') == (1, 10, 2, 0), 'version_tuple 1.10.2')
     check(launcher.version_tuple('v1.2') == (1, 2, 0, 0), 'version_tuple v1.2')
     check(launcher.version_newer('1.10.0', '1.9.9'), '1.10.0 новее 1.9.9')
-    check(not launcher.version_newer('1.2.0', '1.2.0'), 'равные версии не новее')
-    check(not launcher.version_newer('1.1.2', '1.2.0'), 'старая версия не новее')
-    check(launcher.APP_VERSION == '1.2.0', 'APP_VERSION читается из data.js: %r' % (launcher.APP_VERSION,))
+    check(not launcher.version_newer('1.3.0', '1.3.0'), 'равные версии не новее')
+    check(not launcher.version_newer('1.1.2', '1.3.0'), 'старая версия не новее')
+    check(launcher.APP_VERSION == '1.3.0', 'APP_VERSION читается из data.js: %r' % (launcher.APP_VERSION,))
 
     api = 'http://127.0.0.1:5555/releases/latest'
     good = {
         'tag_name': 'v9.9.9', 'name': 'Novera 9.9.9', 'body': '- пункт', 'html_url': 'https://github.com/qpepmep/Novera/releases/tag/v9.9.9',
         'assets': [{'name': 'Novera.exe', 'size': 123, 'digest': 'sha256:' + 'a' * 64, 'browser_download_url': 'http://127.0.0.1:5555/download/Novera.exe'}],
     }
-    rel = launcher.parse_release(good, '1.2.0', api)
+    rel = launcher.parse_release(good, '1.3.0', api)
     check(rel and rel['latest'] == '9.9.9' and rel['size'] == 123 and rel['sha256'] == 'a' * 64, 'parse_release: новая версия и ассет разобраны')
     check(not launcher.parse_release(good, '9.9.9', api), 'parse_release: та же версия — обновления нет')
-    check(not launcher.parse_release(dict(good, draft=True), '1.2.0', api), 'parse_release: черновик игнорируется')
-    check(not launcher.parse_release(dict(good, prerelease=True), '1.2.0', api), 'parse_release: пререлиз игнорируется')
-    check(not launcher.parse_release(dict(good, assets=[]), '1.2.0', api), 'parse_release: без ассета обновления нет')
-    check(not launcher.parse_release(good, '1.2.0', 'https://api.github.com/repos/qpepmep/Novera/releases/latest'), 'parse_release: чужой http-адрес ассета отклонён')
+    check(not launcher.parse_release(dict(good, draft=True), '1.3.0', api), 'parse_release: черновик игнорируется')
+    check(not launcher.parse_release(dict(good, prerelease=True), '1.3.0', api), 'parse_release: пререлиз игнорируется')
+    check(not launcher.parse_release(dict(good, assets=[]), '1.3.0', api), 'parse_release: без ассета обновления нет')
+    check(not launcher.parse_release(good, '1.3.0', 'https://api.github.com/repos/qpepmep/Novera/releases/latest'), 'parse_release: чужой http-адрес ассета отклонён')
     evil = dict(good, assets=[dict(good['assets'][0], browser_download_url='https://evil.example.com/Novera.exe')])
-    check(not launcher.parse_release(evil, '1.2.0', api), 'parse_release: сторонний домен отклонён')
-    check(launcher.parse_release(evil, '1.2.0', 'https://evil.example.com/releases/latest') is not None, 'parse_release: адрес с того же origin, что API, разрешён')
+    check(not launcher.parse_release(evil, '1.3.0', api), 'parse_release: сторонний домен отклонён')
+    check(launcher.parse_release(evil, '1.3.0', 'https://evil.example.com/releases/latest') is not None, 'parse_release: адрес с того же origin, что API, разрешён')
     bad_digest = dict(good, assets=[dict(good['assets'][0], digest='md5:abc')])
-    check(launcher.parse_release(bad_digest, '1.2.0', api)['sha256'] == '', 'parse_release: нераспознанный digest не ломает разбор')
+    check(launcher.parse_release(bad_digest, '1.3.0', api)['sha256'] == '', 'parse_release: нераспознанный digest не ломает разбор')
     check(launcher.update_url_allowed('https://github.com/qpepmep/Novera/releases/download/v9.9.9/Novera.exe'), 'URL github.com разрешён')
     check(launcher.update_url_allowed('https://objects.githubusercontent.com/abc'), 'URL objects.githubusercontent.com разрешён')
     check(not launcher.update_url_allowed('http://github.com/qpepmep/Novera/releases/download/v9.9.9/Novera.exe'), 'http:// на github.com запрещён')
@@ -168,7 +168,7 @@ def main():
     try:
         print('== проверка, загрузка и установка ==')
         mock.set_release('9.9.9')
-        mgr = launcher.UpdateManager(current='1.2.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
+        mgr = launcher.UpdateManager(current='1.3.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
         snap = mgr.check(force=True)
         check(snap['ok'] and snap['phase'] == 'available' and snap['latest'] == '9.9.9' and snap['canInstall'] is False, 'check: доступна версия 9.9.9')
         check('Обновление в один клик' in snap['notes'] and snap['pageUrl'].endswith('/v9.9.9'), 'check: описание и ссылка на выпуск')
@@ -182,7 +182,7 @@ def main():
         check(os.path.isfile(saved) and open(saved, 'rb').read() == mock.payload, 'download: файл лежит в папке обновлений')
 
         # install в нефrozen-режиме не подменяет exe (запуск из исходников)
-        mgr_src = launcher.UpdateManager(current='1.2.0', api_url=mock.api, update_dir=tmp, frozen=False, port=47399)
+        mgr_src = launcher.UpdateManager(current='1.3.0', api_url=mock.api, update_dir=tmp, frozen=False, port=47399)
         snap = mgr_src.install()
         check(snap['phase'] == 'idle' and snap['frozen'] is False, 'install: из исходников установка недоступна (%r)' % (snap['phase'],))
         snap = mgr_src.check(force=True)
@@ -191,13 +191,13 @@ def main():
         check(snap['phase'] == 'ready' and snap['canInstall'] is False, 'install: из исходников установка не запускается')
 
         # уже скачанный файл переиспользуется после повторной проверки
-        mgr2 = launcher.UpdateManager(current='1.2.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
+        mgr2 = launcher.UpdateManager(current='1.3.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
         snap = mgr2.check(force=True)
         check(snap['phase'] == 'ready' and snap['canInstall'] is True, 'check: ранее скачанный и проверенный файл сразу готов к установке')
 
         # неверная sha256
         mock.set_release('9.9.10', digest='sha256:' + '0' * 64)
-        mgr3 = launcher.UpdateManager(current='1.2.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
+        mgr3 = launcher.UpdateManager(current='1.3.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
         mgr3.check(force=True)
         mgr3.start_download()
         snap = wait_phase(mgr3, ('ready', 'error'))
@@ -206,7 +206,7 @@ def main():
 
         # не тот размер
         mock.set_release('9.9.11', size=len(mock.payload) + 10, digest='sha256:' + hashlib.sha256(mock.payload).hexdigest())
-        mgr4 = launcher.UpdateManager(current='1.2.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
+        mgr4 = launcher.UpdateManager(current='1.3.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
         mgr4.check(force=True)
         mgr4.start_download()
         snap = wait_phase(mgr4, ('ready', 'error'))
@@ -214,21 +214,21 @@ def main():
 
         # не exe (нет MZ)
         mock.set_release('9.9.12', data=b'not a windows binary at all' * 100)
-        mgr5 = launcher.UpdateManager(current='1.2.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
+        mgr5 = launcher.UpdateManager(current='1.3.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
         mgr5.check(force=True)
         mgr5.start_download()
         snap = wait_phase(mgr5, ('ready', 'error'))
         check(snap['phase'] == 'error' and 'Windows' in snap['error'], 'download: файл без MZ отклоняется (%r)' % (snap.get('error'),))
 
         # обновления нет
-        mock.set_release('1.2.0')
-        mgr6 = launcher.UpdateManager(current='1.2.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
+        mock.set_release('1.3.0')
+        mgr6 = launcher.UpdateManager(current='1.3.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
         snap = mgr6.check(force=True)
         check(snap['phase'] == 'uptodate' and snap['latest'] == '', 'check: когда версия совпадает — uptodate без кнопки')
 
         # API недоступен
         mock.status = 500
-        mgr7 = launcher.UpdateManager(current='1.2.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
+        mgr7 = launcher.UpdateManager(current='1.3.0', api_url=mock.api, update_dir=tmp, frozen=True, port=47399)
         snap = mgr7.check(force=True)
         check(snap['phase'] == 'error' and snap['error'], 'check: ошибка сервера показывается понятным текстом (%r)' % (snap.get('error'),))
         mock.status = 200

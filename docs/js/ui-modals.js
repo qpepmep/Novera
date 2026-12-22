@@ -273,7 +273,7 @@
         </div>
         <p class="set-text js-upd-note"></p>
       </section>
-      <p class="set-about">Novera ${esc(NP.APP_VERSION)} · Яндекс Музыка, VK Музыка, Spotify, SoundCloud и локальные файлы · <a href="https://qpepmep.github.io/Novera/site/" target="_blank" rel="noopener">О Novera на сайте</a></p>
+      <p class="set-about">Novera ${esc(NP.APP_VERSION)} · Яндекс Музыка, VK Музыка, Spotify и локальные файлы · <a href="https://qpepmep.github.io/Novera/site/" target="_blank" rel="noopener">О Novera на сайте</a></p>
     </div>`;
     const m = NP.modal({ eyebrow: 'Настройки', title: 'Настройки Novera', size: 'md', className: 'settings-modal', body });
     const wrap = m.wrap;
@@ -395,7 +395,7 @@
     const events = hist.slice(0, 6);
     const listTracks = st.liked.length;
     const plCount = st.userPlaylists.length;
-    const connected = ['spotify', 'yandex', 'soundcloud', 'vk'].filter((id) => NP.providers.state[id] && NP.providers.state[id].connected).length;
+    const connected = ['spotify', 'yandex', 'vk'].filter((id) => NP.providers.state[id] && NP.providers.state[id].connected).length;
     const localN = (NP.localTracks || []).length;
     const ach = [
       { id: 'first', icon: 'play', title: 'Первый звук', desc: 'Запустить любой трек', done: hist.length > 0 },
@@ -562,7 +562,6 @@
     const P = NP.providers;
     if (id === 'spotify') return P.syncSpotify();
     if (id === 'yandex') return P.syncYandex();
-    if (id === 'soundcloud') return P.syncSoundcloud();
     if (id === 'vk') return P.syncVk();
     return null;
   }
@@ -588,7 +587,6 @@
     const P = NP.providers, meta = NP.PROVIDERS_META[id] || {};
     if (id === 'vk' && cfg) cfg = Object.assign({}, cfg, { token: P.parseVkToken(cfg.token) });
     if (cfg && Object.keys(cfg).length) P.save(id, cfg);
-    if (id === 'soundcloud') P.state.soundcloud.connected = true;
     setBtnLoading(btn, true, 'Синхронизация…');
     try {
       await runProviderSync(id);
@@ -642,6 +640,46 @@
     if (!token) { NP.toast('VK не вернул токен', { type: 'error', sub: 'Попробуйте войти ещё раз' }); return; }
     await doProviderSync('vk', null, { token: token });
   });
+  /* Вход через Spotify (Authorization Code + PKCE): в Novera.exe открывается встроенное окно
+     входа, код возвращается событием novera:spotify-login; в браузере — всплывающее окно,
+     а если оно заблокировано, вход продолжится перенаправлением на этой же вкладке. */
+  let spotifyLoginBtn = null, spotifyLoginBusy = false;
+  function spotifyLoginReset() {
+    const btn = spotifyLoginBtn;
+    spotifyLoginBtn = null; spotifyLoginBusy = false;
+    if (btn && btn.isConnected) setBtnLoading(btn, false);
+  }
+  ui.action('spotify-login', async function (el) {
+    const P = NP.providers;
+    const cfg = readProviderCard('spotify', el);
+    const prev = (P.cfg.spotify || {});
+    if (cfg.clientId !== undefined && cfg.clientId !== (prev.clientId || '')) P.save('spotify', { clientId: cfg.clientId });
+    if (spotifyLoginBusy) { NP.toast('Окно входа Spotify уже открыто', { type: 'info', sub: 'Завершите вход в открывшемся окне' }); return; }
+    if (!P.spotifyClientId()) { NP.toast('Укажите Client ID приложения Spotify', { type: 'info', sub: 'Client ID и Redirect URI показаны в карточке Spotify' }); this.focusProviderField('spotify', 'clientId', el); return; }
+    spotifyLoginBusy = true;
+    spotifyLoginBtn = el;
+    setBtnLoading(el, true, 'Ожидаем вход…');
+    try {
+      const res = await P.spotifyLogin();
+      if (res && (res.pending || res.redirected)) return; /* ждём событие из окна exe или новую страницу после редиректа */
+      spotifyLoginReset();
+      if (res && res.cancelled) NP.toast('Вход через Spotify отменён', { type: 'info', sub: 'Окно входа закрыто' });
+      else if (res && res.ok === false) NP.toast('Не удалось войти в Spotify', { type: 'error', sub: String(res.error || 'Попробуйте ещё раз') });
+    } catch (err) {
+      spotifyLoginReset();
+      NP.toast('Не удалось войти в Spotify', { type: 'error', sub: String((err && err.message) || err) });
+    }
+  });
+  window.addEventListener('novera:spotify-login', async function (e) {
+    const d = (e && e.detail) || {};
+    spotifyLoginReset();
+    const P = NP.providers;
+    await P.spotifyFinishLogin({
+      code: d.code || '', state: d.state || '',
+      error: d.ok ? '' : (d.error || 'cancelled'),
+      errorDescription: d.errorDescription || '',
+    });
+  });
   ui.action('connect-provider', async function (el) {
     const id = el.dataset.provider;
     const P = NP.providers, meta = NP.PROVIDERS_META[id] || {};
@@ -649,19 +687,13 @@
     // Яндекс: вход по коду устройства (кнопка «Войти через Яндекс»). Ручной токен — только через «Подключить по токену».
     if (id === 'yandex') { NP.toast('Нажмите «Войти через Яндекс»', { type: 'info', sub: 'Или раскройте «Ручной токен и прокси»' }); return; }
     if (id === 'spotify') {
-      if (cfg.token) { cfg.token = cfg.token.replace(/^Bearer\s+/i, ''); await doProviderSync('spotify', el, cfg); return; }
-      P.save('spotify', cfg);
-      if (!cfg.clientId) { NP.toast('Укажите Client ID или access token', { type: 'info', sub: 'Поля находятся выше в карточке Spotify' }); this.focusProviderField(id, 'clientId', el); return; }
-      try {
-        NP.toast('Переходим к Spotify…', { type: 'info', sub: 'После входа вы вернётесь в Novera' });
-        await P.spotifyLogin();
-      } catch (err) {
-        NP.toast('OAuth недоступен', { type: 'error', sub: String((err && err.message) || err) });
-      }
+      cfg.token = (cfg.token || '').replace(/^Bearer\s+/i, '');
+      if (!cfg.token) { NP.toast('Вставьте access token Spotify', { type: 'info', sub: 'Или нажмите «Войти через Spotify» — вход в один клик' }); this.focusProviderField(id, 'token', el); return; }
+      if (cfg.clientId !== undefined) { const c = { token: cfg.token }; if (cfg.clientId) c.clientId = cfg.clientId; await doProviderSync('spotify', el, c); return; }
+      await doProviderSync('spotify', el, { token: cfg.token });
       return;
     }
     if (id === 'yandex' && !cfg.token) { NP.toast('Укажите OAuth-токен Яндекса', { type: 'info' }); this.focusProviderField('yandex', 'token', el); return; }
-    if (id === 'soundcloud' && !cfg.clientId) { NP.toast('Укажите client_id SoundCloud', { type: 'info' }); this.focusProviderField('soundcloud', 'clientId', el); return; }
     if (id === 'vk') {
       cfg.token = P.parseVkToken(cfg.token);
       if (!cfg.token) { NP.toast('Укажите ссылку после входа или токен VK', { type: 'info', sub: 'Нажмите «Войти через VK» или вставьте ссылку с access_token' }); this.focusProviderField('vk', 'token', el); return; }
@@ -862,7 +894,7 @@
     cmds.push({ group: 'Настройки', label: 'Горячие клавиши', sub: 'Справка', icon: 'keyboard', type: 'act', value: 'open-shortcuts', keywords: 'shortcuts клавиши справка' });
     cmds.push({ group: 'Настройки', label: 'Профиль и статистика', sub: 'Достижения и история', icon: 'user', type: 'act', value: 'open-profile', keywords: 'profile профиль статистика достижения' });
     NP.THEMES.forEach((t) => cmds.push({ group: 'Темы', label: 'Тема: ' + t.name, sub: t.ru + ' · ' + t.desc, icon: 'palette', type: 'theme', value: t.id, keywords: 'тема оформление theme ' + t.id + ' ' + t.ru }));
-    ['yandex', 'vk', 'spotify', 'soundcloud'].forEach((id) => (NP.providers.playlists(id) || []).forEach((p) => cmds.push({ group: 'Плейлисты', label: p.title, sub: 'Из сервиса · ' + ui.tracksWord((p.trackIds || []).length), icon: 'list-music', type: 'playlist', value: p.id, keywords: 'плейлист подборка слушать ' + p.title })));
+    ['yandex', 'vk', 'spotify'].forEach((id) => (NP.providers.playlists(id) || []).forEach((p) => cmds.push({ group: 'Плейлисты', label: p.title, sub: 'Из сервиса · ' + ui.tracksWord((p.trackIds || []).length), icon: 'list-music', type: 'playlist', value: p.id, keywords: 'плейлист подборка слушать ' + p.title })));
     (st.userPlaylists || []).forEach((p) => cmds.push({ group: 'Плейлисты', label: p.title, sub: 'Мой плейлист · ' + ui.tracksWord((p.trackIds || []).length), icon: 'list-music', type: 'playlist', value: p.id, keywords: 'плейлист мой ' + p.title }));
     NP.allTracks().slice(0, 300).forEach((t) => cmds.push({ group: 'Треки', label: t.title, sub: t.artist, icon: 'music', type: 'track', value: t.id, cover: NP.coverFor(t), keywords: 'трек песня слушать ' + t.artist + ' ' + (t.album || '') + ' ' + (t.genre || '') }));
     return cmds;

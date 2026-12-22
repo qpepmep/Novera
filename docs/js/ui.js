@@ -124,7 +124,7 @@
     renderGate() {
       const list = $('#gate-list');
       if (!list) return;
-      const ids = ['yandex', 'vk', 'spotify', 'soundcloud'];
+      const ids = ['yandex', 'vk', 'spotify'];
       const connected = NP.providers.connectedIds();
       list.innerHTML = ids.map((id) => {
         const m = NP.PROVIDERS_META[id];
@@ -138,7 +138,7 @@
       const sub = $('#gate-sub');
       if (sub) sub.textContent = connected.length ? 'Можно подключать ещё сервисы — плеер уже открыт.' : 'Подключите любой сервис — после этого плеер откроется.';
       const count = $('#gate-count');
-      if (count) count.textContent = connected.length ? connected.length + ' из 4' : '0 из 4';
+      if (count) count.textContent = connected.length ? connected.length + ' из ' + ids.length : '0 из ' + ids.length;
     },
     /* Настройка сервиса поверх заглушки: форма та же, что в карточке на странице «Сервисы». */
     openProviderSetup(id) {
@@ -151,8 +151,8 @@
         onMount: (wrap, close) => {
           wrap.addEventListener('click', (e) => {
             if (e.target.closest('[data-action="provider-steps"]')) { setTimeout(close, 30); return; }
-            if (e.target.closest('[data-action="connect-provider"], [data-action="connect-yandex-token"], [data-action="yandex-login"], [data-action="vk-login"]')) {
-              /* Вход через VK и код Яндекса завершаются не сразу: закрываем окно,
+            if (e.target.closest('[data-action="connect-provider"], [data-action="connect-yandex-token"], [data-action="yandex-login"], [data-action="vk-login"], [data-action="spotify-login"]')) {
+              /* Вход через VK, Spotify и код Яндекса завершаются не сразу: закрываем окно,
                  как только сервис подключён и заглушка открыла плеер. */
               const timer = setInterval(() => {
                 if (!wrap.isConnected) { clearInterval(timer); return; }
@@ -335,7 +335,7 @@
     findPlaylist(id) {
       const user = (NP.player.state.userPlaylists || []).find((p) => p.id === id);
       if (user) return user;
-      for (const pid of ['spotify', 'yandex', 'soundcloud', 'vk']) {
+      for (const pid of ['spotify', 'yandex', 'vk']) {
         const st = NP.providers.state[pid];
         const pls = (st && st.imported && st.imported.playlists) || [];
         const hit = pls.find((p) => p.id === id);
@@ -351,7 +351,7 @@
         (st.userPlaylists || []).forEach((p) => {
           items.push(`<a class="side-link" href="#/playlist/${encodeURIComponent(p.id)}" data-nav-key="playlist" data-nav-id="${esc(p.id)}"><span class="side-link-ico custom">${icon('list-music')}</span><span class="side-link-text">${esc(p.title)}</span></a>`);
         });
-        ['yandex', 'vk', 'spotify', 'soundcloud'].forEach((pid) => {
+        ['yandex', 'vk', 'spotify'].forEach((pid) => {
           (NP.providers.playlists(pid) || []).forEach((p) => {
             items.push(`<a class="side-link" href="#/playlist/${encodeURIComponent(p.id)}" data-nav-key="playlist" data-nav-id="${esc(p.id)}"><span class="side-link-ico src-${pid}">${icon('cloud')}</span><span class="side-link-text">${esc(p.title)}</span></a>`);
           });
@@ -361,7 +361,7 @@
       }
       const svc = $('#side-services');
       if (svc) {
-        svc.innerHTML = ['spotify', 'yandex', 'soundcloud', 'vk'].map((id) => {
+        svc.innerHTML = ['spotify', 'yandex', 'vk'].map((id) => {
           const s = NP.providers.status(id), m = NP.PROVIDERS_META[id];
           return `<a class="side-link" href="#/integrations" data-nav-key="integrations"><span class="side-link-ico src-${id}" style="--c:${m.color}">${icon('plug')}</span><span class="side-link-text">${esc(m.short)}</span><span class="svc-dot ${s.connected ? 'on' : ''}" title="${esc(s.label)}"></span></a>`;
         }).join('');

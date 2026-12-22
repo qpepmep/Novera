@@ -6,7 +6,8 @@ then:  $env:NOVERA_URL='http://127.0.0.1:4173/'; python -X utf8 tools/uitest.py
 
 Scenarios: gate (no service connected, player is closed), vk (mocked VK Music:
 connect, playback, search, disconnect -> gate returns), misc (palette, themes,
-settings/profile modals, shell-less web chrome).
+settings/profile modals, shell-less web chrome), spotify (mocked Spotify PKCE:
+popup login, token exchange, library sync, 401 refresh, previews, «Open in Spotify» fallback).
 """
 import base64
 import json
@@ -129,10 +130,12 @@ def scenario_gate(s):
                  playing: !!NP.player.state.playing, gateZ: getComputedStyle(gate).zIndex, hasDemo: !!(NP.CURATED_PLAYLISTS || NP.GENRES || NP.PROVIDERS_META.demo) }; }""")
     print('  gate:', json.dumps(g, ensure_ascii=False))
     check(not g['hidden'] and g['gated'], 'gate must be visible when no service connected')
-    check(g['cards'] == ['yandex', 'vk', 'spotify', 'soundcloud'], 'gate must list 4 real services: %r' % (g['cards'],))
+    check(g['cards'] == ['yandex', 'vk', 'spotify'], 'gate must list 3 real services: %r' % (g['cards'],))
     check(g['w'] >= g['vw'] - 1 and g['h'] >= g['vh'] - 1, 'gate must cover the whole app viewport')
     check(g['tracks'] == 0 and g['legacy'] == 0 and not g['hasDemo'], 'demo catalogue must be removed')
     s.shot('gate-home')
+    foot = s.ev("() => ({ count: (document.querySelector('#gate-count') || {}).innerText || '', text: (document.querySelector('#gate') || {}).innerText || '' })")
+    check(foot['count'] == '0 из 3' and 'SoundCloud' not in foot['text'] and 'SoundCloud' not in json.dumps(g, ensure_ascii=False), 'gate must show 3 services and no SoundCloud: %r' % (foot['count'],))
 
     # Player controls (DOM clicks bypassing the overlay) and hotkeys must not start playback.
     s.ev("() => { document.querySelector('#pb-play').click(); document.querySelector('#pb-cover-btn').click(); document.querySelector('[data-action=\"toggle-queue\"]').click(); return 1; }")
@@ -148,7 +151,7 @@ def scenario_gate(s):
     # Home is a service-aware dashboard.
     home = s.ev("() => ({ tiles: [...document.querySelectorAll('#view .svc-tile')].map(t => t.dataset.provider), sub: (document.querySelector('#view .hero-sub') || {}).innerText || '', actions: [...document.querySelectorAll('#view .hero-actions a, #view .hero-actions button')].map(a => a.innerText.trim()) })")
     print('  home:', json.dumps(home, ensure_ascii=False)[:260])
-    check(home['tiles'] == ['yandex', 'vk', 'spotify', 'soundcloud'], 'home must show 4 service tiles')
+    check(home['tiles'] == ['yandex', 'vk', 'spotify'], 'home must show 3 service tiles')
     check(any('Подключить сервис' in a for a in home['actions']), 'home CTA must invite to connect a service')
 
     # Gate card opens the same provider form in a modal.
@@ -173,14 +176,14 @@ def scenario_gate(s):
         current: ((document.querySelector('#view .release.current .release-ver b') || {}).innerText || '').trim(), changes: document.querySelectorAll('#view .release.current .release-list li').length,
         dl: [...document.querySelectorAll('#view a')].filter(a => /Скачать приложение/.test(a.innerText)).map(a => a.href), dlVisible: [...document.querySelectorAll('#view a')].some(a => /Скачать приложение/.test(a.innerText) && a.offsetParent) })""")
     print('  versions:', json.dumps(ver, ensure_ascii=False))
-    check(ver['title'] == 'Что нового' and '1.2.0' in ver['releases'] and '1.1.2' in ver['releases'] and '1.1.1' in ver['releases'] and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'] and ver['current'] == '1.2.0', 'versions page must list 1.2.0 (current), 1.1.2, 1.1.1, 1.1.0 and 1.0.0')
+    check(ver['title'] == 'Что нового' and '1.3.0' in ver['releases'] and '1.2.0' in ver['releases'] and '1.1.2' in ver['releases'] and '1.1.1' in ver['releases'] and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'] and ver['current'] == '1.3.0', 'versions page must list 1.3.0 (current), 1.2.0, 1.1.2, 1.1.1, 1.1.0 and 1.0.0')
     check(ver['changes'] >= 3 and ver['dlVisible'] and ver['dl'] and ver['dl'][0].endswith('/releases/latest/download/Novera.exe'), 'web versions page must offer the exe download')
     s.shot('gate-versions')
 
     # Top bar download button with version (web only) + no native titlebar in browser.
     top = s.ev("() => { const a = document.querySelector('#topbar-download'); return { visible: !!(a && a.offsetParent), href: a && a.href, text: a ? a.innerText.replace(/\\n/g, ' ') : '', titlebar: !!document.querySelector('#titlebar').offsetParent, shellLocal: !!NP.providers.localShell }; }")
     print('  topbar:', json.dumps(top, ensure_ascii=False))
-    check(top['visible'] and top['href'].endswith('/releases/latest/download/Novera.exe') and 'Скачать приложение' in top['text'] and '1.2.0' in top['text'], 'web top bar must show «Скачать приложение» with version')
+    check(top['visible'] and top['href'].endswith('/releases/latest/download/Novera.exe') and 'Скачать приложение' in top['text'] and '1.3.0' in top['text'], 'web top bar must show «Скачать приложение» with version')
     check(not top['titlebar'] and not top['shellLocal'], 'native titlebar must be hidden in the web version')
 
     # Integrations: exactly 4 compact cards + «Как подключить» modal.
@@ -189,8 +192,10 @@ def scenario_gate(s):
         stepsBtns: [...document.querySelectorAll('#view [data-action="provider-steps"]')].map(b => b.dataset.provider), fine: document.querySelectorAll('#view .fine-print').length,
         heights: [...document.querySelectorAll('#view .prov-card')].map(c => Math.round(c.getBoundingClientRect().height)) })""")
     print('  integrations:', json.dumps(integ, ensure_ascii=False))
-    check(integ['cards'] == ['prov-yandex', 'prov-vk', 'prov-spotify', 'prov-soundcloud'], 'integrations page must show 4 services only: %r' % (integ['cards'],))
-    check(integ['features'] == 0 and integ['stepsBtns'] == ['yandex', 'vk', 'spotify', 'soundcloud'], 'each service needs a compact card with «Как подключить» button')
+    check(integ['cards'] == ['prov-yandex', 'prov-vk', 'prov-spotify'], 'integrations page must show 3 services only: %r' % (integ['cards'],))
+    check(integ['features'] == 0 and integ['stepsBtns'] == ['yandex', 'vk', 'spotify'], 'each service needs a compact card with «Как подключить» button')
+    integ_text = s.ev("() => document.querySelector('#view').innerText")
+    check('SoundCloud' not in integ_text and 'из 3' in integ_text, 'integrations page must not mention SoundCloud and must count 3 services')
     s.ev("() => { document.querySelector('#view #prov-spotify [data-action=\"provider-steps\"]').click(); return 1; }")
     pg.wait_for_timeout(450)
     steps = s.ev("() => { const m = document.querySelector('.steps-modal'); return m ? { title: (m.querySelector('h2') || {}).innerText || '', items: m.querySelectorAll('.prov-steps-list li').length, link: (m.querySelector('.steps-modal-links a') || {}).href || '' } : null; }")
@@ -387,7 +392,7 @@ def scenario_vk(s):
     print('  after disconnect:', json.dumps(after, ensure_ascii=False))
     check(not after['gateHidden'] and after['gated'] and after['connected'] == [], 'disconnecting last service must bring the gate back')
     check(not after['playing'] and after['queue'] == 0 and after['tracks'] == 0, 'gate must stop playback and clear queue')
-    check(not after['vkConnected'] and after['cards'] == 4, 'provider card must be reset after disconnect')
+    check(not after['vkConnected'] and after['cards'] == 3, 'provider card must be reset after disconnect')
 
     # Result of the built-in login window (exe) arrives as a novera:vk-login event.
     s.ev("() => { window.dispatchEvent(new CustomEvent('novera:vk-login', { detail: { ok: false, error: 'cancelled' } })); return 1; }")
@@ -404,6 +409,238 @@ def scenario_vk(s):
     check(evt['connected'] == ['vk'] and evt['token'] == 'vk1.a.mock-token-2' and evt['gateHidden'] and not evt['gated'] and evt['tracks'] == 3, 'VK login event must save the token, sync and open the gate: %r' % (evt,))
     check(any('VK Музыка подключена' in t for t in evt['toasts']), 'VK login event must show the success toast: %r' % (evt['toasts'],))
     s.dump('vk')
+
+
+def scenario_spotify(s):
+    """Spotify (mocked API): PKCE popup login, token exchange, sync, 401 refresh, previews, fallback."""
+    print('== spotify ==')
+    pg, ctx = s.pg, s.pg.context
+    s.reset()
+    s.clear_logs()
+    WAV = wav_bytes(6.0)
+    mock = {'token': [], 'api': [], 'authorize': []}
+    VALID = ('sp-access-1', 'sp-access-2', 'manual-token')
+
+    def sp_track(tid, name, preview=True):
+        return {'id': tid, 'name': name, 'artists': [{'name': 'Spotify Тест'}],
+                'album': {'name': 'Альбом Spotify', 'images': [], 'release_date': '2026-02-02'},
+                'duration_ms': 200000,
+                'preview_url': ('https://cdn.spotify.test/preview/%s.wav' % tid) if preview else None,
+                'external_urls': {'spotify': 'https://open.spotify.com/track/' + tid}, 'is_local': False}
+
+    def on_authorize(route):
+        u = urllib.parse.urlparse(route.request.url)
+        qs = urllib.parse.parse_qs(u.query)
+        mock['authorize'].append({'client_id': (qs.get('client_id') or [''])[0], 'redirect_uri': (qs.get('redirect_uri') or [''])[0],
+                                  'method': (qs.get('code_challenge_method') or [''])[0], 'challenge': (qs.get('code_challenge') or [''])[0],
+                                  'scope': (qs.get('scope') or [''])[0], 'state': (qs.get('state') or [''])[0], 'response_type': (qs.get('response_type') or [''])[0]})
+        state = (qs.get('state') or [''])[0]
+        redirect = (qs.get('redirect_uri') or [''])[0]
+        sep = '&' if '?' in redirect else '?'
+        target = redirect + sep + urllib.parse.urlencode({'code': 'test-code', 'state': state})
+        html = '<!doctype html><html><body><script>setTimeout(function(){location.replace(%s);}, 80);</script>Вход в Spotify (мок)</body></html>' % json.dumps(target)
+        route.fulfill(status=200, headers={'Content-Type': 'text/html; charset=utf-8'}, body=html)
+
+    def on_token(route):
+        form = urllib.parse.parse_qs(route.request.post_data or '')
+        grant = (form.get('grant_type') or [''])[0]
+        mock['token'].append({'grant': grant, 'client_id': (form.get('client_id') or [''])[0], 'code': (form.get('code') or [''])[0],
+                              'verifier': (form.get('code_verifier') or [''])[0], 'redirect_uri': (form.get('redirect_uri') or [''])[0], 'refresh': (form.get('refresh_token') or [''])[0]})
+        if grant == 'authorization_code' and (form.get('code') or [''])[0] == 'test-code' and (form.get('code_verifier') or [''])[0]:
+            route_json(route, {'access_token': 'sp-access-1', 'token_type': 'Bearer', 'expires_in': 3600, 'refresh_token': 'sp-refresh-1', 'scope': 'user-read-private'})
+        elif grant == 'refresh_token' and (form.get('refresh_token') or [''])[0] == 'sp-refresh-1' and (form.get('client_id') or [''])[0]:
+            route_json(route, {'access_token': 'sp-access-2', 'token_type': 'Bearer', 'expires_in': 3600, 'scope': 'user-read-private'})
+        else:
+            route_json(route, {'error': 'invalid_grant', 'error_description': 'mock token error'}, status=400)
+
+    def on_api(route):
+        req = route.request
+        u = urllib.parse.urlparse(req.url)
+        qs = urllib.parse.parse_qs(u.query)
+        path = u.path[len('/v1'):] if u.path.startswith('/v1') else u.path
+        auth = (req.headers.get('authorization') or '').replace('Bearer ', '')
+        mock['api'].append({'path': path, 'auth': auth, 'offset': (qs.get('offset') or ['0'])[0]})
+        if auth not in VALID:
+            route_json(route, {'error': {'status': 401, 'message': 'Invalid access token'}}, status=401)
+            return
+        if path == '/me':
+            route_json(route, {'id': 'spotify-tester', 'display_name': 'Тестовый слушатель Spotify', 'product': 'premium', 'images': []})
+        elif path == '/me/tracks':
+            off = int((qs.get('offset') or ['0'])[0]); lim = int((qs.get('limit') or ['50'])[0]); total = 120
+            items = [{'added_at': '2026-12-01T00:00:00Z', 'track': sp_track('liked-%d' % i, 'Любимый трек %d' % i, preview=(i % 3 == 0))} for i in range(off, min(total, off + lim))]
+            nxt = ('https://api.spotify.com/v1/me/tracks?offset=%d&limit=%d' % (off + lim, lim)) if off + lim < total else None
+            route_json(route, {'items': items, 'total': total, 'limit': lim, 'offset': off, 'next': nxt})
+        elif path == '/me/playlists':
+            route_json(route, {'items': [
+                {'id': 'pl-1', 'name': 'Дорожная подборка', 'description': 'Из теста', 'images': [], 'external_urls': {'spotify': 'https://open.spotify.com/playlist/pl-1'}, 'tracks': {'total': 105}},
+                {'id': 'pl-2', 'name': 'Фокус', 'description': '', 'images': [], 'external_urls': {'spotify': 'https://open.spotify.com/playlist/pl-2'}, 'tracks': {'total': 2}},
+            ], 'total': 2, 'limit': 50, 'offset': 0, 'next': None})
+        elif path in ('/playlists/pl-1/tracks', '/playlists/pl-2/tracks'):
+            pl = 'pl-1' if 'pl-1' in path else 'pl-2'
+            off = int((qs.get('offset') or ['0'])[0]); lim = int((qs.get('limit') or ['100'])[0]); total = 105 if pl == 'pl-1' else 2
+            items = [{'track': sp_track('%s-%d' % (pl, i), 'Трек из плейлиста %s' % pl, preview=(i == 0))} for i in range(off, min(total, off + lim))]
+            nxt = ('https://api.spotify.com/v1/playlists/%s/tracks?offset=%d&limit=%d' % (pl, off + lim, lim)) if off + lim < total else None
+            route_json(route, {'items': items, 'total': total, 'limit': lim, 'offset': off, 'next': nxt})
+        elif path == '/search':
+            q = (qs.get('q') or [''])[0]
+            route_json(route, {'tracks': {'items': [sp_track('sp-search-1', 'Найденный Spotify трек: ' + q, preview=True), sp_track('sp-search-2', 'Без превью Spotify', preview=False)], 'total': 2, 'limit': 24, 'offset': 0}})
+        else:
+            route_json(route, {'error': {'status': 404, 'message': path}}, status=404)
+
+    def on_cdn(route):
+        route.fulfill(status=200, headers={'Access-Control-Allow-Origin': '*', 'Content-Type': 'audio/wav', 'Accept-Ranges': 'bytes'}, body=WAV)
+
+    routes = [('https://accounts.spotify.com/authorize**', on_authorize), ('https://accounts.spotify.com/api/token', on_token),
+              ('https://api.spotify.com/v1/**', on_api), ('https://cdn.spotify.test/**', on_cdn)]
+    for pattern, fn in routes:
+        ctx.route(pattern, fn)
+    try:
+        # While gated, the player is closed: the Spotify setup opens from the gate card (same form as in «Сервисы»).
+        check(s.ev("() => ({ gated: !!NP.ui.gated, cards: [...document.querySelectorAll('#gate-list .gate-card')].map(c => c.dataset.gate) })") == {'gated': True, 'cards': ['yandex', 'vk', 'spotify']},
+              'gate must offer three services before connecting')
+        pg.locator('#gate-list .gate-card[data-gate="spotify"]').click()
+        pg.wait_for_timeout(450)
+        MODAL = '.gate-setup-modal #prov-spotify'
+        card = s.ev("""() => { const c = document.querySelector('.gate-setup-modal #prov-spotify'); if (!c) return null;
+            const btn = c.querySelector('[data-action="spotify-login"]');
+            const r = c.querySelector('.field.readonly code');
+            return { text: c.innerText, btn: btn ? btn.innerText.trim() : '', client: !!c.querySelector('[data-provider-field="clientId"]'),
+                     redirect: r ? r.innerText : '', copy: !!c.querySelector('[data-action="copy-text"]'),
+                     token: !!c.querySelector('details.prov-advanced [data-provider-field="token"]'), oldConnect: !!(c.querySelector('.prov-actions [data-action="connect-provider"]')) }; }""")
+        print('  spotify card:', json.dumps({k: v for k, v in (card or {}).items() if k != 'text'}, ensure_ascii=False))
+        check(card and 'Войти через Spotify' in card['btn'] and card['client'] and card['redirect'] == URL and card['copy'] and card['token'] and not card['oldConnect'],
+              'Spotify card must offer one login button, Client ID field and Redirect URI copy row: %r' % (card,))
+        check('превью' in card['text'].lower(), 'Spotify card must honestly describe preview playback')
+        check('SoundCloud' not in card['text'], 'Spotify card must not mention SoundCloud')
+        # No Client ID yet: friendly toast, no popup, no token call.
+        s.clear_toasts()
+        pg.locator(MODAL + ' [data-action="spotify-login"]').click()
+        pg.wait_for_timeout(350)
+        check(any('Укажите Client ID приложения Spotify' in t for t in s.toasts()) and len(mock['authorize']) == 0 and len(mock['token']) == 0 and len(ctx.pages) == 1,
+              'Spotify login without Client ID must only show a hint: %r' % (s.toasts(),))
+        s.clear_toasts()
+
+        # Real web popup flow: authorize -> redirect to redirect_uri -> popup page -> code exchanged in main window.
+        s.ev("""() => { const i = document.querySelector('.gate-setup-modal #prov-spotify [data-provider-field="clientId"]');
+            i.value = 'test-client-id'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; }""")
+        pg.locator(MODAL + ' [data-action="spotify-login"]').click()
+        pg.wait_for_function("() => { const p = NP.providers; return !!(p.state.spotify && p.state.spotify.live && (p.state.spotify.imported || {}).tracks && (p.state.spotify.imported || {}).tracks.length === 227); }", timeout=25000)
+        pg.wait_for_timeout(1200)
+        res = s.ev("""() => { const p = NP.providers, st = p.state.spotify, imp = st.imported || {}, cfg = p.cfg.spotify || {};
+            return { connected: p.connectedIds(), gateHidden: document.querySelector('#gate').hidden, gated: !!NP.ui.gated, cfg: { clientId: cfg.clientId, accessToken: cfg.accessToken, refreshToken: cfg.refreshToken, hasExpires: !!cfg.expiresAt, manual: cfg.token || '' },
+                     tracks: (imp.tracks || []).length, playlists: (imp.playlists || []).map(x => [x.title, x.trackIds.length]), user: st.user && st.user.name, live: NP.liveTracks.length }; }""")
+        print('  spotify connected:', json.dumps(res, ensure_ascii=False))
+        check(res['connected'] == ['spotify'] and res['gateHidden'] and not res['gated'], 'Spotify popup login must connect and open the gate')
+        check(res['cfg']['clientId'] == 'test-client-id' and res['cfg']['accessToken'] == 'sp-access-1' and res['cfg']['refreshToken'] == 'sp-refresh-1' and res['cfg']['hasExpires'] and not res['cfg']['manual'],
+              'Spotify PKCE tokens must be stored with Client ID: %r' % (res['cfg'],))
+        check(res['tracks'] == 227 and res['playlists'] == [['Дорожная подборка', 105], ['Фокус', 2]] and res['user'] == 'Тестовый слушатель Spotify',
+              'Spotify sync must paginate liked tracks (120) and playlists (105 + 2): %r' % (res,))
+        auth = mock['authorize'][0] if mock['authorize'] else {}
+        check(auth.get('client_id') == 'test-client-id' and auth.get('response_type') == 'code' and auth.get('method') == 'S256' and len(auth.get('challenge', '')) >= 40
+              and auth.get('redirect_uri') == URL and 'user-library-read' in auth.get('scope', '') and 'streaming' not in auth.get('scope', ''), 'Spotify authorize request must use PKCE S256: %r' % (auth,))
+        ex = mock['token'][0] if mock['token'] else {}
+        check(ex.get('grant') == 'authorization_code' and ex.get('code') == 'test-code' and len(ex.get('verifier', '')) >= 40 and ex.get('redirect_uri') == URL and ex.get('client_id') == 'test-client-id',
+              'Spotify token exchange must send code_verifier and redirect_uri: %r' % (ex,))
+        api_paths = [c['path'] for c in mock['api']]
+        check(api_paths.count('/me/tracks') == 3 and api_paths.count('/playlists/pl-1/tracks') == 2 and all(c['auth'] == 'sp-access-1' for c in mock['api']), 'Spotify sync must call API pages with the access token: %r' % (api_paths,))
+        check(len(ctx.pages) == 1, 'Spotify popup must close after login (pages=%d)' % len(ctx.pages))
+        s.shot('spotify-connected')
+
+        # Expired token: one 401 -> refresh_token grant -> retry succeeds.
+        refr = s.ev("""async () => { const p = NP.providers; p.save('spotify', { accessToken: 'expired-token', expiresAt: Date.now() + 3600 * 1000 });
+            const me = await p.spotifyApi('/me'); return { me: me.display_name, token: p.cfg.spotify.accessToken, refresh: p.cfg.spotify.refreshToken, clientId: p.cfg.spotify.clientId }; }""")
+        print('  spotify refresh:', json.dumps(refr, ensure_ascii=False))
+        rtok = [t for t in mock['token'] if t['grant'] == 'refresh_token']
+        check(refr['me'] == 'Тестовый слушатель Spotify' and refr['token'] == 'sp-access-2' and rtok and rtok[-1]['client_id'] == 'test-client-id' and rtok[-1]['refresh'] == 'sp-refresh-1',
+              'Spotify 401 must refresh the token once and retry: %r / %r' % (refr, rtok))
+        tail = mock['api'][-2:]
+        check([x['auth'] for x in tail] == ['expired-token', 'sp-access-2'] and [x['path'] for x in tail] == ['/me', '/me'],
+              'Spotify API must retry the same request with the refreshed token: %r' % (tail,))
+
+        # Home reflects the connected service and imported playlists.
+        s.go('#/home', 650)
+        home = s.ev("() => ({ on: document.querySelectorAll('#view .svc-tile-state.on').length, stat: ((document.querySelector('#view .hero-stats') || {}).innerText || '').replace(/\\n/g, ' | ') })")
+        check(home['on'] == 1 and '1/3' in home['stat'], 'home must show 1 of 3 services connected: %r' % (home,))
+
+        # Search returns Spotify tracks; preview plays real audio.
+        s.go('#/search?q=spotify', 1200)
+        rows = s.ev("() => [...document.querySelectorAll('#view .track-row')].map(r => (r.querySelector('.tr-title') || {}).innerText || '')")
+        print('  spotify search rows: %d, has search result: %s, has no-preview track: %s' % (len(rows), any('Найденный Spotify трек' in r for r in rows), any('Без превью Spotify' in r for r in rows)))
+        check(any('Найденный Spotify трек' in r for r in rows) and any('Без превью Spotify' in r for r in rows), 'Spotify search must show mocked results: %r' % (rows[:5],))
+        s.shot('spotify-search')
+        s.ev("() => { const r = [...document.querySelectorAll('#view .track-row')].find(x => /Найденный Spotify трек/.test(x.innerText)); if (r) r.click(); return !!r; }")
+        pg.wait_for_timeout(2000)
+        st = s.ev("() => { const el = NP.audio.activeDeck().el; const c = NP.player.current() || {}; return { cur: c.title, provider: c.provider, playing: !!NP.player.state.playing, t: el.currentTime, paused: el.paused, src: el.currentSrc || '' }; }")
+        print('  spotify preview:', json.dumps(st, ensure_ascii=False))
+        check(st['provider'] == 'spotify' and st['playing'] and st['t'] > 0.3 and not st['paused'] and 'cdn.spotify.test/preview/sp-search-1.wav' in st['src'],
+              'Spotify preview must play real audio from preview_url: %r' % (st,))
+        s.shot('spotify-playing')
+
+        # Track without preview_url: honest toast + "Открыть в Spotify" action, playback does not start.
+        s.clear_toasts()
+        s.ev("() => { const r = [...document.querySelectorAll('#view .track-row')].find(x => /Без превью Spotify/.test(x.innerText)); if (r) r.click(); return !!r; }")
+        pg.wait_for_timeout(700)
+        nop = s.ev("""() => { const t = [...document.querySelectorAll('#toasts .toast')].map(x => x.innerText.replace(/\\n/g, ' | '));
+            const btn = [...document.querySelectorAll('#toasts .toast button, #toasts .toast a')].map(b => b.innerText.trim());
+            return { toasts: t, btns: btn, playing: !!NP.player.state.playing, cur: (NP.player.current() || {}).title }; }""")
+        print('  spotify no-preview:', json.dumps(nop, ensure_ascii=False))
+        check(any('Spotify: полный трек — в приложении' in t and 'превью' in t for t in nop['toasts']) and any('Открыть в Spotify' in b for b in nop['btns']) and not nop['playing'],
+              'Track without preview must explain the Spotify limit and offer «Открыть в Spotify»: %r' % (nop,))
+        opened = s.ev("() => { const out = []; const orig = window.open; window.open = (u) => { out.push(u); return null; }; const c = NP.player.current(); NP.providers.openExternal(c); window.open = orig; return { url: out[0] || '', ext: c.externalUrl || '' }; }")
+        check(opened['url'] and opened['url'] == opened['ext'] and opened['url'].startswith('https://open.spotify.com/track/'), '«Открыть в Spotify» must open the track external URL: %r' % (opened,))
+        s.shot('spotify-no-preview')
+
+        # The exe event path (built-in login window -> novera:spotify-login): cancelled, then code/state.
+        s.ev("() => { NP.providers.disconnect('spotify'); return 1; }")
+        pg.wait_for_timeout(500)
+        check(s.ev("() => !document.querySelector('#gate').hidden && !NP.providers.connectedIds().length"), 'disconnect must bring the gate back')
+        check(s.ev("() => !NP.providers.cfg.soundcloud && !localStorage.getItem('novera.provider.soundcloud')"), 'SoundCloud leftovers must not exist')
+        s.clear_toasts()
+        s.ev("() => { window.dispatchEvent(new CustomEvent('novera:spotify-login', { detail: { ok: false, error: 'cancelled' } })); return 1; }")
+        pg.wait_for_timeout(350)
+        check(any('Вход через Spotify отменён' in t for t in s.toasts()) and s.ev("() => NP.providers.connectedIds().length") == 0, 'cancelled Spotify login must show an info toast and stay disconnected')
+        s.clear_toasts()
+        before_tokens = len(mock['token'])
+        s.ev("""() => { NP.store.set('spotify.pkce', { verifier: 'v'.repeat(64), state: 'st-evt-1', ts: Date.now(), clientId: 'test-client-id', redirectUri: URL });
+            window.dispatchEvent(new CustomEvent('novera:spotify-login', { detail: { ok: true, code: 'test-code', state: 'st-evt-1' } })); return 1; }""".replace('URL', json.dumps(URL)))
+        pg.wait_for_function("() => { const p = NP.providers; return !!(p.state.spotify && p.state.spotify.live && p.state.spotify.connected); }", timeout=15000)
+        pg.wait_for_timeout(600)
+        evt = s.ev("""() => { const p = NP.providers, cfg = p.cfg.spotify || {}; return { connected: p.connectedIds(), token: cfg.accessToken, gateHidden: document.querySelector('#gate').hidden, tracks: ((p.state.spotify.imported || {}).tracks || []).length,
+            toasts: [...document.querySelectorAll('#toasts .toast')].map(t => t.innerText.replace(/\\n/g, ' | ')), pkce: !!NP.store.get('spotify.pkce', null) }; }""")
+        print('  spotify exe event:', json.dumps(evt, ensure_ascii=False))
+        check(evt['connected'] == ['spotify'] and evt['token'] == 'sp-access-1' and evt['gateHidden'] and evt['tracks'] == 227 and not evt['pkce']
+              and any('Spotify подключён' in t for t in evt['toasts']), 'novera:spotify-login event must exchange the code, sync and open the gate: %r' % (evt,))
+        check(len(mock['token']) == before_tokens + 1 and mock['token'][-1]['grant'] == 'authorization_code', 'exe login event must exchange the code through the token endpoint')
+
+        # Bad state in the event: stale-session error toast, stays disconnected.
+        s.ev("() => { NP.providers.disconnect('spotify'); return 1; }")
+        pg.wait_for_timeout(400)
+        s.clear_toasts()
+        s.ev("() => { window.dispatchEvent(new CustomEvent('novera:spotify-login', { detail: { ok: true, code: 'test-code', state: 'wrong-state' } })); return 1; }")
+        pg.wait_for_timeout(350)
+        check(any('Сессия входа устарела' in t for t in s.toasts()) and s.ev("() => NP.providers.connectedIds().length") == 0, 'Spotify login with wrong state must be rejected: %r' % (s.toasts(),))
+        s.clear_toasts()
+
+        # Manual access token path still works (advanced details in the gate setup).
+        s.ev("() => { NP.providers.disconnect('spotify'); return 1; }")
+        pg.wait_for_timeout(700)
+        check(s.ev("() => !document.querySelector('#gate').hidden && !!NP.ui.gated"), 'gate must return before manual token login')
+        pg.locator('#gate-list .gate-card[data-gate="spotify"]').click()
+        pg.wait_for_timeout(450)
+        pg.locator(MODAL + ' details.prov-advanced summary').click()
+        pg.wait_for_timeout(200)
+        s.ev("""() => { const i = document.querySelector('.gate-setup-modal #prov-spotify details.prov-advanced [data-provider-field="token"]');
+            i.value = 'Bearer manual-token'; i.dispatchEvent(new Event('input', { bubbles: true }));
+            document.querySelector('.gate-setup-modal #prov-spotify details.prov-advanced [data-action="connect-provider"]').click(); return 1; }""")
+        pg.wait_for_function("() => { const p = NP.providers; return !!(p.state.spotify && p.state.spotify.live && p.cfg.spotify && p.cfg.spotify.token === 'manual-token'); }", timeout=15000)
+        pg.wait_for_timeout(500)
+        man = s.ev("() => ({ token: NP.providers.cfg.spotify.token, tracks: NP.providers.state.spotify.imported.tracks.length, gateHidden: document.querySelector('#gate').hidden })")
+        check(man['token'] == 'manual-token' and man['tracks'] == 227 and man['gateHidden'], 'manual Spotify access token must still connect and sync: %r' % (man,))
+        s.dump('spotify')
+    finally:
+        for pattern, fn in routes:
+            try: ctx.unroute(pattern, fn)
+            except Exception: pass
 
 
 def scenario_misc(s):
@@ -482,7 +719,7 @@ def scenario_misc(s):
 def main():
     which = sys.argv[1:] or ['all']
     if 'all' in which:
-        which = ['gate', 'vk', 'misc']
+        which = ['gate', 'vk', 'misc', 'spotify']
     with sync_playwright() as p:
         browser = p.chromium.launch(channel='chrome', headless=True, args=['--autoplay-policy=no-user-gesture-required', '--mute-audio'])
         ctx = browser.new_context(viewport={'width': 1440, 'height': 900}, device_scale_factor=1)
@@ -494,7 +731,7 @@ def main():
             s.boot('#/home')
             s.reset()
             s.clear_logs()
-            fns = {'gate': scenario_gate, 'vk': scenario_vk, 'misc': scenario_misc}
+            fns = {'gate': scenario_gate, 'vk': scenario_vk, 'misc': scenario_misc, 'spotify': scenario_spotify}
             for w in which:
                 if w not in fns:
                     continue

@@ -4,11 +4,11 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Novera — спокойный музыкальный плеер для Windows и браузера</title>
-  <meta name="description" content="Novera — спокойный музыкальный плеер для Windows и браузера: Яндекс Музыка, VK Музыка, Spotify, SoundCloud и локальные файлы. Скачайте Novera.exe для Windows или откройте веб-версию.">
+  <meta name="description" content="Novera — спокойный музыкальный плеер для Windows и браузера: Яндекс Музыка, VK Музыка, Spotify и локальные файлы. Скачайте Novera.exe для Windows или откройте веб-версию.">
   <meta name="theme-color" content="#0b0c0e">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Novera — твоя музыка. Ничего лишнего.">
-  <meta property="og:description" content="Спокойный музыкальный плеер для Windows и браузера: 4 сервиса музыки, 8 тем, 4 визуализатора и локальные файлы в одном окне.">
+  <meta property="og:description" content="Спокойный музыкальный плеер для Windows и браузера: 3 сервиса музыки, 8 тем, 4 визуализатора и локальные файлы в одном окне.">
   <link rel="icon" type="image/png" href="../assets/icon.png?v=2">
   <link rel="stylesheet" href="site.css">
   <script>document.documentElement.classList.remove('no-js');</script>
@@ -68,7 +68,7 @@
         <div class="hero-copy">
           <span class="eyebrow reveal"><i class="dot"></i>Музыкальный плеер для Windows и браузера</span>
           <h1 class="reveal" style="--d:.06s">Твоя музыка.<br><span class="soft">Ничего лишнего.</span></h1>
-          <p class="lead reveal" style="--d:.12s">Novera — спокойный плеер для вашей музыки: Яндекс Музыка, VK Музыка, Spotify, SoundCloud и локальные файлы. Один акцентный цвет, восемь тем и ни одной лишней детали.</p>
+          <p class="lead reveal" style="--d:.12s">Novera — спокойный плеер для вашей музыки: Яндекс Музыка, VK Музыка, Spotify и локальные файлы. Один акцентный цвет, восемь тем и ни одной лишней детали.</p>
           <div class="hero-cta reveal" style="--d:.18s">
             <a class="btn btn-primary btn-lg" href="https://github.com/qpepmep/Novera/releases/latest/download/Novera.exe">
               <svg class="ico" aria-hidden="true"><use href="#i-download"/></svg>Скачать для Windows
@@ -90,7 +90,7 @@
               <img class="pc-cover" src="../assets/logo.svg?v=2" alt="" width="78" height="78">
               <div class="pc-info">
                 <b>Ваша музыка</b>
-                <span>Яндекс Музыка · VK Музыка · Spotify · SoundCloud</span>
+                <span>Яндекс Музыка · VK Музыка · Spotify</span>
               </div>
             </div>
             <canvas id="hero-viz" class="pc-viz" height="112"></canvas>
@@ -110,7 +110,7 @@
 
       <div class="wrap">
         <div class="stats reveal">
-          <div><b>4</b><span>сервиса музыки</span></div>
+          <div><b>3</b><span>сервиса музыки</span></div>
           <div><b>8</b><span>тем оформления</span></div>
           <div><b>4</b><span>визуализатора</span></div>
           <div><b>0</b><span>лишних деталей</span></div>
@@ -220,26 +220,18 @@
           <article class="svc-card reveal" style="--d:.1s">
             <div class="svc-top">
               <span class="svc-logo sp">S</span>
-              <div class="svc-name"><b>Spotify</b><span>OAuth PKCE или access token</span></div>
+              <div class="svc-name"><b>Spotify</b><span>Вход через Spotify</span></div>
             </div>
-            <p>Импортируйте свои плейлисты и лайки, ищите треки по каталогу и слушайте превью или полные потоки, когда сервис их отдаёт.</p>
-            <div class="svc-note">Свой Client ID из Spotify Developer Dashboard</div>
-          </article>
-          <article class="svc-card reveal" style="--d:.15s">
-            <div class="svc-top">
-              <span class="svc-logo sc">SC</span>
-              <div class="svc-name"><b>SoundCloud</b><span>client_id приложения</span></div>
-            </div>
-            <p>Поиск и импорт треков по вашему <b>client_id</b>. Если автор запретил стриминг вне сервиса, Novera предложит открыть трек в SoundCloud.</p>
-            <div class="svc-note">Поддерживаются прокси для CORS</div>
+            <p>Один раз укажите Client ID своего приложения из <b>Spotify Developer Dashboard</b> и скопируйте Redirect URI из карточки — дальше вход в один клик: в <b>Novera.exe</b> открывается отдельное окно Spotify, в браузере — всплывающее окно. Novera импортирует лайки и плейлисты, ищет треки и играет 30-секундные превью.</p>
+            <div class="svc-note">Полный трек открывается в приложении Spotify — честно и без обходных путей</div>
           </article>
         </div>
         <p class="svc-foot reveal">Сервисы отдают музыку только через собственные API и временные ссылки. Если трек недоступен для стороннего плеера или доступен лишь предпросмотр, Novera честно покажет причину и предложит открыть его в сервисе. Без подключённого сервиса плеер не запускается — вместо него показывается экран подключения.</p>
 
         <div class="shot shot-main reveal">
-          <img src="assets/app-integrations.jpg" alt="Страница «Сервисы и интеграции» в Novera: четыре компактные карточки — Яндекс Музыка, VK Музыка, Spotify и SoundCloud" width="1440" height="900" loading="lazy">
+          <img src="assets/app-integrations.jpg" alt="Страница «Сервисы и интеграции» в Novera: три компактные карточки — Яндекс Музыка, VK Музыка и Spotify" width="1440" height="900" loading="lazy">
         </div>
-        <div class="shot-cap"><b>Сервисы и интеграции</b><span>Четыре компактные карточки, статус подключения и кнопка «Как подключить» с пошаговой инструкцией</span></div>
+        <div class="shot-cap"><b>Сервисы и интеграции</b><span>Три компактные карточки, статус подключения и кнопка «Как подключить» с пошаговой инструкцией</span></div>
       </div>
     </section>
 
@@ -270,13 +262,13 @@
           </div>
           <div class="shot-item reveal">
             <div class="shot">
-              <img src="assets/app-gate.jpg" alt="Экран подключения Novera: «Подключите сервис, чтобы слушать музыку» и четыре карточки — Яндекс Музыка, VK Музыка, Spotify и SoundCloud" width="1440" height="900" loading="lazy">
+              <img src="assets/app-gate.jpg" alt="Экран подключения Novera: «Подключите сервис, чтобы слушать музыку» и три карточки — Яндекс Музыка, VK Музыка и Spotify" width="1440" height="900" loading="lazy">
             </div>
             <div class="shot-cap"><b>Экран подключения</b><span>Пока сервис не подключён, плеер закрыт — демо-треков нет</span></div>
           </div>
           <div class="shot-item reveal" style="--d:.08s">
             <div class="shot">
-              <img src="assets/app-versions.jpg" alt="Страница «Что нового» в Novera: версия 1.2.0 и история изменений простыми словами" width="1440" height="900" loading="lazy">
+              <img src="assets/app-versions.jpg" alt="Страница «Что нового» в Novera: версия 1.3.0 и история изменений простыми словами" width="1440" height="900" loading="lazy">
             </div>
             <div class="shot-cap"><b>«Что нового»</b><span>История версий простыми словами и кнопка скачивания приложения</span></div>
           </div>
@@ -301,7 +293,7 @@
               </a>
               <a class="btn btn-ghost btn-lg" href="../index.html">Открыть веб-версию</a>
             </div>
-            <p class="dl-meta">Windows 10/11 · x64 · ~30 МБ · версия 1.2.0 · бесплатно, лицензия MIT</p>
+            <p class="dl-meta">Windows 10/11 · x64 · ~30 МБ · версия 1.3.0 · бесплатно, лицензия MIT</p>
             <div class="dl-warn">
               <svg class="ico" aria-hidden="true"><use href="#i-info"/></svg>
               <span>Файл не подписан сертификатом, поэтому SmartScreen при первом запуске может спросить подтверждение: нажмите «Подробнее» → «Выполнить в любом случае».</span>
@@ -311,7 +303,7 @@
             <h3>Что внутри</h3>
             <ul>
               <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span><b>Портативный exe</b> — установка не нужна, рядом с файлом ничего не создаётся</span></li>
-              <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span><b>Встроенный локальный прокси</b> — Яндекс Музыка, VK Музыка, Spotify и SoundCloud работают без настройки CORS</span></li>
+              <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span><b>Встроенный локальный прокси</b> — Яндекс Музыка, VK Музыка и Spotify работают без настройки CORS</span></li>
               <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span><b>«Что нового» и локальные файлы</b> — история версий простыми словами и MP3, WAV, FLAC, OGG, M4A с компьютера</span></li>
               <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span><b>Окно без рамки</b> — аккуратная шапка с кнопками окна и перетаскиванием за неё</span></li>
               <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span><b>Тот же плеер в браузере</b> — веб-версия обновляется вместе с приложением</span></li>
@@ -340,19 +332,23 @@
           </details>
           <details>
             <summary><span>Безопасно ли подключать сервисы?</span><span class="plus" aria-hidden="true"></span></summary>
-            <div class="faq-body"><p>Да. Novera не запрашивает пароли от аккаунтов. Для Яндекса используется вход по коду на сайте Яндекса; для VK — окно входа VK прямо в приложении (или ссылка с <code>access_token</code> вручную). Токены и ключи хранятся только в локальном хранилище на вашем устройстве и отправляются исключительно в API самих сервисов.</p></div>
+            <div class="faq-body"><p>Да. Novera не запрашивает пароли от аккаунтов и не хранит их. Для Яндекса используется вход по коду на сайте Яндекса; для VK — окно входа VK прямо в приложении (или ссылка с <code>access_token</code> вручную); для Spotify — вход по протоколу PKCE в отдельном окне со своим Client ID приложения. Токены и ключи хранятся только в локальном хранилище на вашем устройстве и отправляются исключительно в API самих сервисов.</p></div>
           </details>
           <details>
             <summary><span>Чем веб-версия отличается от приложения?</span><span class="plus" aria-hidden="true"></span></summary>
-            <div class="faq-body"><p>Интерфейс и возможности те же. Но браузер не пускает сайты к API музыкальных сервисов напрямую (CORS), поэтому в веб-версии для Яндекса, VK Музыки и SoundCloud нужен свой CORS-прокси — готовый Cloudflare Worker лежит в папке <code>server/cloudflare-worker</code> репозитория. В Novera.exe прокси уже встроен, и сервисы работают сразу. Локальные файлы, плейлисты и настройки одинаково работают везде.</p></div>
+            <div class="faq-body"><p>Интерфейс и возможности те же. Но браузер не пускает сайты к API музыкальных сервисов напрямую (CORS), поэтому в веб-версии для Яндекса и VK Музыки нужен свой CORS-прокси — готовый Cloudflare Worker лежит в папке <code>server/cloudflare-worker</code> репозитория. Spotify из браузера работает напрямую, без прокси. В Novera.exe прокси уже встроен, и сервисы работают сразу. Локальные файлы, плейлисты и настройки одинаково работают везде.</p></div>
           </details>
           <details>
             <summary><span>Куда делся демо-каталог?</span><span class="plus" aria-hidden="true"></span></summary>
-            <div class="faq-body"><p>В версии 1.1.0 мы убрали встроенные демо-треки: Novera играет только вашу музыку. Подключите Яндекс Музыку, VK Музыку, Spotify или SoundCloud — пока не подключён хотя бы один сервис, вместо плеера показывается экран подключения. Свои файлы можно добавить в библиотеку после входа.</p></div>
+            <div class="faq-body"><p>В версии 1.1.0 мы убрали встроенные демо-треки: Novera играет только вашу музыку. Подключите Яндекс Музыку, VK Музыку или Spotify — пока не подключён хотя бы один сервис, вместо плеера показывается экран подключения. Свои файлы можно добавить в библиотеку после входа.</p></div>
+          </details>
+          <details>
+            <summary><span>Куда делся SoundCloud?</span><span class="plus" aria-hidden="true"></span></summary>
+            <div class="faq-body"><p>В версии 1.3.0 мы убрали SoundCloud: сервис закрыл сторонним плеерам доступ к API, и воспроизведение перестало работать. Мы удалили нерабочую карточку, чтобы не тратить ваше время, и сосредоточились на трёх сервисах, которые подключаются по-настоящему: Яндекс Музыке, VK Музыке и Spotify. Старые данные SoundCloud на устройстве очищаются автоматически при обновлении.</p></div>
           </details>
           <details>
             <summary><span>Почему часть треков не воспроизводится?</span><span class="plus" aria-hidden="true"></span></summary>
-            <div class="faq-body"><p>Сервисы отдают потоки по временным ссылкам и иногда разрешают воспроизведение только в собственном приложении или лишь короткий предпросмотр. Novera обновляет ссылки автоматически, а если поток получить не удалось — объясняет причину и предлагает кнопку «Открыть», чтобы послушать трек в сервисе.</p></div>
+            <div class="faq-body"><p>Сервисы отдают потоки по временным ссылкам и иногда разрешают воспроизведение только в собственном приложении или лишь короткий предпросмотр. Novera обновляет ссылки автоматически, а если поток получить не удалось — объясняет причину и предлагает кнопку «Открыть», чтобы послушать трек в сервисе. У Spotify это работает так: треки с превью играют 30 секунд, а для остальных Novera показывает подсказку и кнопку «Открыть в Spotify».</p></div>
           </details>
           <details>
             <summary><span>Какие системные требования?</span><span class="plus" aria-hidden="true"></span></summary>
@@ -375,7 +371,7 @@
           <a href="#top">Наверх</a>
         </nav>
       </div>
-      <p class="foot-legal">Novera не аффилирована с Яндексом, VK, Spotify и SoundCloud. Названия сервисов и товарные знаки принадлежат их правообладателям; Novera использует публичные API сервисов и не хранит их медиатеку.</p>
+      <p class="foot-legal">Novera не аффилирована с Яндексом, VK и Spotify. Названия сервисов и товарные знаки принадлежат их правообладателям; Novera использует публичные API сервисов и не хранит их медиатеку.</p>
       <p class="foot-copy">© 2026 Novera · Лицензия MIT · Сделано для спокойного прослушивания</p>
     </div>
   </footer>

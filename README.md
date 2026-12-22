@@ -5,13 +5,13 @@
 # Novera
 
 **Спокойный музыкальный плеер для Windows и браузера.**  
-Яндекс Музыка, VK Музыка, Spotify, SoundCloud и локальные файлы — в одном тихом интерфейсе.
+Яндекс Музыка, VK Музыка, Spotify и локальные файлы — в одном тихом интерфейсе.
 
 [![Сайт Novera](https://img.shields.io/badge/сайт-Novera-9ad1c3?style=flat-square&labelColor=0b0c0e)](https://qpepmep.github.io/Novera/site/)
 [![Веб-версия](https://img.shields.io/badge/веб--версия-открыть-9ad1c3?style=flat-square&labelColor=0b0c0e)](https://qpepmep.github.io/Novera/)
 [![Скачать Novera.exe](https://img.shields.io/badge/скачать-Novera.exe-9ad1c3?style=flat-square&labelColor=0b0c0e&logo=windows&logoColor=9ad1c3)](https://github.com/qpepmep/Novera/releases/latest/download/Novera.exe)
 
-[Сайт](https://qpepmep.github.io/Novera/site/) · [Веб-версия](https://qpepmep.github.io/Novera/) · [Скачать для Windows](https://github.com/qpepmep/Novera/releases/latest) · [VK Музыка](#vk-музыка) · [Яндекс Музыка](#яндекс-музыка-вход-по-коду-и-воспроизведение) · [CORS-прокси](#cors-прокси-для-веб-версии)
+[Сайт](https://qpepmep.github.io/Novera/site/) · [Веб-версия](https://qpepmep.github.io/Novera/) · [Скачать для Windows](https://github.com/qpepmep/Novera/releases/latest) · [VK Музыка](#vk-музыка) · [Яндекс Музыка](#яндекс-музыка-вход-по-коду-и-воспроизведение) · [Spotify](#spotify) · [CORS-прокси](#cors-прокси-для-веб-версии)
 
 </div>
 
@@ -28,7 +28,7 @@ Novera — лёгкий музыкальный плеер с одним акце
 - **Синхронизированные тексты**, полноэкранный режим «Сейчас играет», боковая панель с очередью, текстом и звуком, адаптивная вёрстка для узких окон.
 - **Библиотека** — свои плейлисты, лайки, локальные MP3/WAV/FLAC/OGG/M4A-файлы (хранятся в IndexedDB на устройстве), история.
 - **Поиск и командная палитра** (`Ctrl+K`), горячие клавиши, контекстные меню, уведомления.
-- **Интеграции**: Яндекс Музыка (вход через Яндекс ID по коду и воспроизведение), VK Музыка (вход через VK: окно входа в приложении или ссылка после входа на сайте), Spotify (OAuth PKCE) и SoundCloud. На странице «Сервисы и интеграции» — четыре компактные карточки с кнопкой «Как подключить».
+- **Интеграции**: Яндекс Музыка (вход через Яндекс ID по коду и воспроизведение), VK Музыка (вход через VK: окно входа в приложении или ссылка после входа на сайте), Spotify (вход через Spotify по PKCE в отдельном окне, импорт лайков и плейлистов, превью 30 секунд и кнопка «Открыть в Spotify»). На странице «Сервисы и интеграции» — три компактные карточки с кнопкой «Как подключить». SoundCloud удалён в 1.3.0: сервис закрыл сторонним плеерам доступ к API, и воспроизведение перестало работать.
 - **Окно без рамки и «Что нового»** — `Novera.exe` открывается без стандартной рамки, с аккуратной шапкой и кнопками окна. В веб-версии в шапке есть кнопка «Скачать приложение» с номером версии, а страница «Что нового» простыми словами рассказывает, что изменилось в каждом выпуске.
 - **Автообновление в `Novera.exe`** — приложение само проверяет свежий выпуск на GitHub. Когда выходит новая версия, в заголовке окна появляется кнопка **«Обновить до …»**: она скачивает `Novera.exe`, сверяет размер, sha256 и PE-заголовок, заменяет файл и перезапускает Novera уже в новой версии. Веб-версия обновляется сама при перезагрузке страницы.
 
@@ -107,7 +107,7 @@ Novera входит в Яндекс Музыку по **OAuth Device Flow** (к�
 - ссылка живёт в памяти трека 10 минут и затем получается заново; `<audio>` играет поток напрямую с CDN Яндекса, а следующий трек очереди разрешается заранее — переключение происходит без паузы;
 - если Яндекс отдаёт только предпросмотр (`preview: true`), трек всё равно играет, а Novera предупреждает, что полная версия доступна с подпиской Яндекс Плюс; если поток не получен — показывается причина (VPN/451, истёкший токен, нет подписки) и кнопка «Открыть» в Яндекс Музыке.
 
-> **CORS.** `api.music.yandex.net` не отдаёт CORS-заголовки, поэтому браузер не может обращаться к нему напрямую с чужого домена. В `Novera.exe` запросы к API и к `downloadInfoUrl` идут через встроенный локальный прокси (`http://127.0.0.1:47317/__novera/proxy?url=…`, разрешены `api.music.yandex.net`, `api-v2.soundcloud.com`, `api.spotify.com`, `api.vk.ru`, `api.vk.com` и `*.yandex.net`) — там вход, синхронизация и воспроизведение работают сразу. В веб-версии на GitHub Pages укажите свой CORS-прокси в карточке интеграции — готовый воркер лежит в [`server/cloudflare-worker`](server/cloudflare-worker). Без прокси сайт покажет ошибку CORS.
+> **CORS.** `api.music.yandex.net` и `api.vk.ru` не отдают CORS-заголовки, поэтому браузер не может обращаться к ним напрямую с чужого домена. В `Novera.exe` запросы к API и к `downloadInfoUrl` идут через встроенный локальный прокси (`http://127.0.0.1:47317/__novera/proxy?url=…`, разрешены `api.music.yandex.net`, `api.vk.ru`, `api.vk.com` и `*.yandex.net`) — там вход, синхронизация и воспроизведение работают сразу. В веб-версии на GitHub Pages укажите свой CORS-прокси в карточке интеграции — готовый воркер лежит в [`server/cloudflare-worker`](server/cloudflare-worker). Без прокси сайт покажет ошибку CORS. Spotify не нуждается в прокси: его API и token-endpoint поддерживают CORS и работают из браузера напрямую.
 
 > **VPN и HTTP 451.** Если включён VPN с зарубежным сервером (например, Германия или ЕС), API Яндекс Музыки отвечает `451 Unavailable For Legal Reasons` — поиск, синхронизация и воспроизведение не работают. Отключите VPN для Novera или выберите российский сервер: Novera покажет понятное сообщение вместо пустого списка.
 
@@ -144,17 +144,35 @@ Novera входит в Яндекс Музыку по **OAuth Device Flow** (к�
 
 ### Spotify
 
-1. Создайте приложение в [Spotify Developer Dashboard](https://developer.spotify.com/dashboard).
-2. Добавьте Redirect URI: `http://127.0.0.1:47317/` (exe) и/или `https://qpepmep.github.io/Novera/` (сайт).
-3. Вставьте Client ID в карточку Spotify и нажмите «Войти и подключить». Используется OAuth PKCE; при необходимости можно вставить access token вручную.
+Вход через Spotify устроен по **Authorization Code + PKCE**: пароль от аккаунта Novera не видит, а токен можно продлевать без повторного входа. Чтобы Spotify разрешил вход, нужен собственный Client ID приложения — это бесплатно и занимает пару минут.
 
-### SoundCloud
+1. Откройте [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) → **Create app**. В **Redirect URIs** добавьте адрес, который показан в карточке Spotify в Novera (кнопка «Копировать» рядом с полем):
+   - в `Novera.exe` — `http://127.0.0.1:47317/__novera/spotify/callback` (если порт занят и Novera открылась на другом из 40 следующих, возьмите адрес из карточки);
+   - в веб-версии — `https://qpepmep.github.io/Novera/` (точный адрес тоже указан в карточке).
+2. Скопируйте **Client ID** из настроек приложения и вставьте его в карточку Spotify.
+3. Нажмите **«Войти через Spotify»**:
+   - в `Novera.exe` откроется отдельное встроенное окно входа Spotify; после согласия оно закроется само, а Novera получит токен, импортирует лайки и плейлисты и откроет плеер;
+   - в браузере откроется всплывающее окно; если оно заблокировано, вход продолжится на этой же вкладке после перенаправления.
 
-Нужен `client_id` приложения SoundCloud (создаётся на [developers.soundcloud.com](https://developers.soundcloud.com/)). Если API блокирует запросы из браузера (CORS), укажите прокси — на сайте это воркер из `server/cloudflare-worker`, в exe прокси уже встроен.
+Что поддерживается:
+
+- **Импорт библиотеки:** любимые треки (до 300 — 6 страниц по 50) и первые 12 плейлистов (до 200 треков каждый), имя и аватар профиля;
+- **поиск** по каталогу Spotify (`/search?type=track`);
+- **продление токена:** `refresh_token` обновляется заранее и ещё раз — если API внезапно ответил `401`, запрос повторяется;
+- **воспроизведение:** Novera играет 30-секундные превью, которые Spotify отдаёт в `preview_url`. Если для трека превью нет, плеер не запускается, а показывает понятную подсказку «Spotify: полный трек — в приложении» и кнопку **«Открыть в Spotify»**. Полноценный стриминг через Web Playback SDK намеренно не подключается: он требует Premium, DRM и плохо работает во встроенном WebView2;
+- **запасной вариант:** в раскрывающемся блоке «Уже есть access token» можно вставить access token вручную (токен с `Bearer` тоже принимается).
+
+Запросы разрешений: `user-read-private`, `playlist-read-private`, `playlist-read-collaborative`, `user-library-read`. Токены хранятся только в локальном хранилище на устройстве; Client ID и Redirect URI показываются прямо в карточке Spotify.
+
+> **Почему нет входа «в один клик» без Client ID?** Spotify выдаёт токены только зарегистрированным приложениям, и вшить чужой Client ID или публичный токен нельзя. Поэтому Novera просит один раз создать своё приложение и дальше входит в один клик.
+
+### SoundCloud — удалён в 1.3.0
+
+В версии 1.3.0 мы убрали SoundCloud: сервис закрыл сторонним плеерам доступ к API, и воспроизведение перестало работать. Мы удалили нерабочую карточку, чтобы не тратить ваше время, и сосредоточились на трёх сервисах, которые подключаются по-настоящему: Яндекс Музыке, VK Музыке и Spotify. Старые данные SoundCloud на устройстве (`novera.provider.soundcloud*`) очищаются автоматически при запуске, а треки из истории и лайков, которые больше не поддерживаются, отфильтровываются.
 
 ## CORS-прокси для веб-версии
 
-Воркер [`server/cloudflare-worker/worker.js`](server/cloudflare-worker/worker.js) проксирует `GET`-запросы к `api.music.yandex.net`, `api.vk.ru`, `api.vk.com`, `api-v2.soundcloud.com`, `api.spotify.com` и `*.yandex.net` (XML/JSON `downloadInfoUrl` для потоков Яндекс Музыки), пробрасывая `Authorization` (только API-хостам) и `Accept-Language`.
+Воркер [`server/cloudflare-worker/worker.js`](server/cloudflare-worker/worker.js) проксирует `GET`-запросы к `api.music.yandex.net`, `api.vk.ru`, `api.vk.com` и `*.yandex.net` (XML/JSON `downloadInfoUrl` для потоков Яндекс Музыки), пробрасывая `Authorization` (только API-хостам) и `Accept-Language`. Spotify в прокси не нуждается.
 
 Деплой без CLI: [dash.cloudflare.com](https://dash.cloudflare.com) → **Workers & Pages** → **Create Worker** → вставить `worker.js` → **Deploy**. Полученный адрес `https://novera-proxy.<поддомен>.workers.dev` вставьте в поле **«CORS-прокси»** в карточке нужного сервиса на сайте. Подробнее — в [server/cloudflare-worker/README.md](server/cloudflare-worker/README.md).
 
@@ -199,31 +217,36 @@ python launcher.py --no-window         # только сервер (для от�
 #    подмена API работает на dev-сервере без встроенного прокси:
 python -X utf8 tools/serve.py docs 4173
 $env:NOVERA_URL = 'http://127.0.0.1:4173/'
-python -X utf8 tools/uitest.py         # сценарии gate, vk, misc
+python -X utf8 tools/uitest.py         # сценарии gate, vk, spotify, misc
 
 # 5) Тесты автообновления
 python -X utf8 tools/test_updater.py   # юнит-тесты: версии, разбор релиза, загрузка, проверка sha256, подмена exe
 python -X utf8 tools/uitest_update.py  # E2E: копия dist\Novera.exe сама обновляется на 9.9.9 с локального mock API
 ```
 
-Сценарий `gate` проверяет, что без подключённых сервисов показан экран подключения, плеер и горячие клавиши заблокированы, демо-треков и старых плейлистов нет, а страницы «Что нового» и «Сервисы и интеграции» устроены как задумано (4 компактные карточки, кнопка «Как подключить», ссылка на скачивание с версией).
+Сценарий `gate` проверяет, что без подключённых сервисов показан экран подключения (три сервиса, «0 из 3»), плеер и горячие клавиши заблокированы, демо-треков, старых плейлистов и следов SoundCloud нет, а страницы «Что нового» (1.3.0 — текущая) и «Сервисы и интеграции» устроены как задумано (3 компактные карточки, кнопка «Как подключить», ссылка на скачивание с версией).
 
 Сценарий `vk` проверяет VK Музыку с перехватом `api.vk.ru/method/**`: подключение по токену из ссылки прямо с экрана подключения, импорт треков и плейлистов, воспроизведение и обновление ссылки через `audio.getById`, поиск по VK, а также отключение — после него плеер снова закрывается экраном подключения.
 
+Сценарий `spotify` проверяет Spotify целиком на подменённых ответах `accounts.spotify.com` и `api.spotify.com`, но с настоящими URL и настоящим всплывающим окном браузера: карточку (Client ID, Redirect URI, кнопка «Войти через Spotify»), подсказку без Client ID, PKCE-вход через popup, обмен кода на токен, импорт 120 лайков тремя страницами и плейлистов (105 + 2 трека), сохранение Client ID и токенов, продление токена при `401` с повтором запроса, поиск, воспроизведение превью, честную подсказку с кнопкой «Открыть в Spotify» для трека без превью, событие встроенного окна `novera:spotify-login` (успех, отмена, неверный `state`) и ручной ввод access token. Сценарий можно запускать отдельно: `python -X utf8 tools/uitest.py spotify`.
+
 Сценарий `misc` проверяет командную палитру без демо-команд, все 8 тем (светлая Minimal остаётся светлой) и модальные окна. Сценарий `misc` также можно запускать отдельно: `python -X utf8 tools/uitest.py misc`.
 
-`tools/uitest_webview.py` проверяет уже собранный `Novera.exe` через CDP (в том числе раздел «Обновления» в настройках и методы `update_*` в pywebview API):
+`tools/uitest_webview.py` проверяет уже собранный `Novera.exe` через CDP (в том числе раздел «Обновления» в настройках, методы `update_*` в pywebview API, карточку Spotify с loopback Redirect URI и, при `NOVERA_SPOTIFY_AUTH_URL=test`, встроенное окно входа Spotify: успешный вход с обменом кода, импортом 227 треков и закрытием окна, а также отмену по закрытию окна):
 
 `tools/uitest_update.py` копирует `dist\Novera.exe` во временную папку, поднимает локальный mock GitHub API с «новой» версией (настоящий exe, но подписанный как 9.9.9) и проверяет весь путь: появление кнопки «Обновить до 9.9.9» и баннера, окно со списком изменений, прогресс загрузки, замену exe на диске, выход старого процесса, запуск нового на том же порту, удаление `Novera.exe.old` и скрытие кнопки, когда mock возвращает текущую версию. `tools/test_updater.py` проверяет логику без запуска exe: сравнение версий, разбор ответа GitHub API, запрет сторонних URL, скачивание с проверкой размера/sha256/`MZ`, ошибку при неверной контрольной сумме и подмену файла `swap_executable`.
 
 ```powershell
 $env:NOVERA_REMOTE_DEBUG = '9333'
-$env:NOVERA_VK_AUTH_URL = 'test'   # локальная заглушка окна входа VK вместо настоящей страницы VK
+$env:NOVERA_VK_AUTH_URL = 'test'       # локальная заглушка окна входа VK вместо настоящей страницы VK
+$env:NOVERA_SPOTIFY_AUTH_URL = 'test'  # локальные заглушки входа, token-endpoint, Web API и превью Spotify
 Start-Process .\dist\Novera.exe
 python tools/uitest_webview.py
 ```
 
 С `NOVERA_VK_AUTH_URL=test` оболочка открывает в окне входа локальную страницу-заглушку, которая через пару секунд возвращает тестовый `access_token` — так проверяются кнопка «Войти через VK», передача токена из окна входа в основное окно, сохранение и отключение VK, а также закрытие окна входа (отмена). Без этой переменной окно входа открывает настоящую страницу VK.
+
+С `NOVERA_SPOTIFY_AUTH_URL=test` кнопка «Войти через Spotify» открывает встроенное окно с локальной страницей-заглушкой `__novera/spotify-test/authorize`, которая перенаправляет на loopback-колбэк `__novera/spotify/callback` с тестовым кодом. Оболочка читает адрес окна, закрывает его и отправляет событие `novera:spotify-login`; дальше страница обращается к локальным заглушкам token-endpoint и Web API (`__novera/spotify-test/...`) — так без аккаунта Spotify проверяется весь путь входа, синхронизации и отмены. В обычном режиме эти адреса отвечают `404`, а окно входа открывает настоящий `accounts.spotify.com`.
 
 ### Как выпустить новую версию
 
@@ -233,8 +256,17 @@ git add -A; git commit -m "…"; git push
 
 # exe — вручную прикладываем к GitHub Release
 .\build.ps1
-gh release create v1.2.0 dist\Novera.exe --latest --title "Novera 1.2.0" --notes-file notes.md --target main
+gh release create v1.3.0 dist\Novera.exe --latest --title "Novera 1.3.0" --notes-file notes.md --target main
 ```
+
+### Что нового в 1.3.0
+
+- **Spotify подключается по-настоящему:** в `Novera.exe` вход через Spotify открывается в отдельном встроенном окне (как VK), в браузере — во всплывающем окне; если окно заблокировано, вход идёт перенаправлением на той же вкладке. Карточка показывает Client ID и готовый Redirect URI для копирования.
+- **Библиотека Spotify импортируется глубже:** до 300 любимых треков (6 страниц по 50) и до 200 треков из каждого из первых 12 плейлистов. Токен продлевается автоматически, а при `401` запрос один раз повторяется с новым токеном.
+- **Превью и честный отказ:** треки с `preview_url` играют 30-секундные превью; для остальных Novera показывает «Spotify: полный трек — в приложении» и кнопку «Открыть в Spotify». Web Playback SDK не используется.
+- **SoundCloud удалён:** сервис закрыл сторонним плеерам доступ к API, и воспроизведение перестало работать. Мы убрали нерабочую карточку, чтобы не тратить ваше время, и сосредоточились на трёх сервисах, которые подключаются по-настоящему: Яндекс Музыке, VK Музыке и Spotify.
+- **Чистка старых данных:** ключи `novera.provider.soundcloud*` удаляются при запуске, а треки SoundCloud из лайков, истории и плейлистов отфильтровываются. Экран подключения, домашняя страница, поиск и палитра теперь показывают три сервиса («0 из 3»).
+- **Тесты:** новый сценарий `spotify` в `tools/uitest.py` (popup-вход, PKCE, синхронизация, `401`, превью, отмена, ручной токен) и проверка встроенного окна входа Spotify в `tools/uitest_webview.py`.
 
 ### Что нового в 1.2.0
 
@@ -257,9 +289,9 @@ gh release create v1.2.0 dist\Novera.exe --latest --title "Novera 1.2.0" --notes
 
 ### Что нового в 1.1.0
 
-- Плеер закрыт, пока не подключён хотя бы один сервис: вместо демо-каталога показывается экран подключения с четырьмя сервисами. Уже выполненный вход в Яндекс Музыку в приложении проходит сразу.
+- Плеер закрыт, пока не подключён хотя бы один сервис: вместо демо-каталога показывается экран подключения с карточками сервисов (сейчас их три: Яндекс Музыка, VK Музыка и Spotify). Уже выполненный вход в Яндекс Музыку в приложении проходит сразу.
 - Встроенные демо-треки, подборки и обложки удалены — Novera играет только вашу музыку.
-- Страница «Сервисы и интеграции» стала компактной: четыре карточки и кнопка «Как подключить» с пошаговой инструкцией в окне.
+- Страница «Сервисы и интеграции» стала компактной: карточки сервисов и кнопка «Как подключить» с пошаговой инструкцией в окне.
 - `Novera.exe` открывается в окне без рамки: своя шапка, перетаскивание за неё, кнопки свернуть/развернуть/закрыть.
 - В веб-версии появилась кнопка «Скачать приложение» с версией и страница «Что нового» с историей версий простыми словами.
 
@@ -272,8 +304,8 @@ gh release create v1.2.0 dist\Novera.exe --latest --title "Novera 1.2.0" --notes
 
 ## Лицензия и правовая информация
 
-Код и контент репозитория распространяются по лицензии [MIT](LICENSE). Яндекс Музыка, VK Музыка, Spotify и SoundCloud — товарные знаки соответствующих правообладателей; Novera не аффилирована с ними, использует публичные (для Яндекса, VK и SoundCloud — неофициальные) API и не хранит медиатеку сервисов.
+Код и контент репозитория распространяются по лицензии [MIT](LICENSE). Яндекс Музыка, VK Музыка и Spotify — товарные знаки соответствующих правообладателей; Novera не аффилирована с ними, использует публичные API (для Яндекса и VK — неофициальные, для Spotify — официальный Web API) и не хранит медиатеку сервисов. SoundCloud удалён в 1.3.0 и больше не используется.
 
 ---
 
-**English (short):** Novera is a calm, minimalist Russian-language music player available as a [web app](https://qpepmep.github.io/Novera/), a [landing site](https://qpepmep.github.io/Novera/site/) and a portable Windows executable ([Novera.exe](https://github.com/qpepmep/Novera/releases/latest/download/Novera.exe)). There is no built-in demo music: the player stays on a setup screen until at least one service (Yandex Music via device-code login, VK Music via access token, Spotify via OAuth PKCE, SoundCloud) is connected. Version 1.1.0 adds a compact services page with «Как подключить» guides, a frameless window in the exe, a «Скачать приложение» button with the version in the web app and a «Что нового» changelog page. Other features: 8 themes, 4 calm visualizers, an equalizer, local file import. Sources live in [`docs/`](docs/); build with `.\build.ps1` (see [requirements-build.txt](requirements-build.txt)).
+**English (short):** Novera is a calm, minimalist Russian-language music player available as a [web app](https://qpepmep.github.io/Novera/), a [landing site](https://qpepmep.github.io/Novera/site/) and a portable Windows executable ([Novera.exe](https://github.com/qpepmep/Novera/releases/latest/download/Novera.exe)). There is no built-in demo music: the player stays on a setup screen until at least one service is connected — Yandex Music (device-code login), VK Music (built-in login window in the exe, token link on the web) or Spotify (own Client ID + Authorization Code with PKCE in a built-in window on the exe / popup on the web; imports liked tracks and playlists, plays 30-second previews and offers «Открыть в Spotify» otherwise). Version 1.3.0 removed SoundCloud (the service closed API access for third-party players), added the seamless Spotify login flow, deeper library sync with token refresh, a frameless window, a «Скачать приложение» button with the version in the web app, an in-app auto-updater in the exe and a «Что нового» changelog page. Other features: 8 themes, 4 calm visualizers, an equalizer, local file import. Sources live in [`docs/`](docs/); build with `.\build.ps1` (see [requirements-build.txt](requirements-build.txt)).

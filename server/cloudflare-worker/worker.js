@@ -1,8 +1,9 @@
 /**
  * Novera CORS proxy — Cloudflare Worker
  * -------------------------------------
- * Нужен только веб-версии Novera (GitHub Pages): API Яндекс Музыки, VK Музыки и SoundCloud
+ * Нужен только веб-версии Novera (GitHub Pages): API Яндекс Музыки и VK Музыки
  * не отдают CORS-заголовки, поэтому браузер не может обращаться к ним напрямую.
+ * Spotify из браузера работает напрямую (CORS поддерживается), прокси ему не нужен.
  * В приложении Novera.exe такой прокси уже встроен в launcher.py и не требуется.
  *
  * Поддерживаемые форматы запроса:
@@ -17,8 +18,6 @@
  */
 const ALLOWED_HOSTS = new Set([
   'api.music.yandex.net',
-  'api-v2.soundcloud.com',
-  'api.spotify.com',
   'api.vk.ru',
   'api.vk.com',
 ]);

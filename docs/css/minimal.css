@@ -146,7 +146,6 @@ html[data-theme="minimal"] .bg-veil { background: var(--bg); }
 .side-link-ico.custom { background: var(--surface-2); color: var(--accent); }
 .side-link-ico.src-spotify { background: color-mix(in srgb, #1db954 10%, var(--surface-2)); color: #82c79b; }
 .side-link-ico.src-yandex { background: color-mix(in srgb, #ffcc00 9%, var(--surface-2)); color: #d8c46a; }
-.side-link-ico.src-soundcloud { background: color-mix(in srgb, #ff7733 10%, var(--surface-2)); color: #dd9a76; }
 .side-link-ico.src-vk { background: color-mix(in srgb, #4a8bf0 11%, var(--surface-2)); color: #8fb4ec; }
 .svc-dot { width: 6px; height: 6px; background: var(--text-3); opacity: .4; }
 .svc-dot.on { background: #6fbf95; opacity: 1; box-shadow: none; }
@@ -511,7 +510,6 @@ html[data-theme="minimal"] .modal-backdrop { background: rgba(24, 24, 27, .32); 
 .src-chip i { width: 5px; height: 5px; }
 .src-chip.src-spotify { color: #84c79d; border-color: color-mix(in srgb, #1db954 24%, var(--border)); background: color-mix(in srgb, #1db954 8%, transparent); }
 .src-chip.src-yandex { color: #d8c46a; border-color: color-mix(in srgb, #ffcc00 24%, var(--border)); background: color-mix(in srgb, #ffcc00 7%, transparent); }
-.src-chip.src-soundcloud { color: #dd9a76; border-color: color-mix(in srgb, #ff7733 24%, var(--border)); background: color-mix(in srgb, #ff7733 8%, transparent); }
 .src-chip.src-vk { color: #8fb4ec; border-color: color-mix(in srgb, #4a8bf0 26%, var(--border)); background: color-mix(in srgb, #4a8bf0 8%, transparent); }
 .src-chip.src-vk i { background: #6f9fe8; }
 .src-chip.src-local { color: #8fbfd8; border-color: color-mix(in srgb, #38bdf8 22%, var(--border)); background: color-mix(in srgb, #38bdf8 7%, transparent); }
@@ -640,7 +638,6 @@ html[data-theme="minimal"] .hero-card { box-shadow: 0 10px 24px -18px rgba(24, 2
 .svc-logo { padding: 3px 8px; border-radius: 5px; font-size: 11px; font-weight: 500; }
 .svc-logo.src-spotify { background: color-mix(in srgb, #1db954 10%, var(--surface-2)); color: #82c79b; }
 .svc-logo.src-yandex { background: color-mix(in srgb, #ffcc00 9%, var(--surface-2)); color: #d8c46a; }
-.svc-logo.src-soundcloud { background: color-mix(in srgb, #ff7733 10%, var(--surface-2)); color: #dd9a76; }
 .svc-logo.src-vk { background: color-mix(in srgb, #4a8bf0 11%, var(--surface-2)); color: #8fb4ec; }
 .theme-dots-row { gap: 8px; margin: 4px 0 8px; }
 .theme-dot-btn { width: 26px; height: 26px; padding: 2px; background: transparent; border: 1px solid var(--border); transition: border-color .16s; }
@@ -806,6 +803,10 @@ html[data-theme="minimal"] .prov-status.err { color: #b33a45; }
 .btn.vk-login-btn:active { transform: none; }
 html[data-theme="minimal"] .btn.vk-login-btn { background: #4c7fe0; color: #fff; }
 html[data-theme="minimal"] .btn.vk-login-btn:hover { background: #3f70cc; }
+.btn.spotify-login-btn { width: 100%; background: #1f9d55; color: #fff; border-color: transparent; font-weight: 600; box-shadow: none; }
+.btn.spotify-login-btn:hover { background: #1b8a4b; color: #fff; filter: none; box-shadow: none; transform: none; }
+.btn.spotify-login-btn:active { transform: none; }
+.btn.spotify-login-btn svg { color: #fff; }
 .prov-hint { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; line-height: 1.5; color: var(--text-2); }
 .prov-hint svg { flex: none; width: 14px; height: 14px; margin-top: 2px; color: var(--text-3); }
 .prov-hint b { color: var(--text); font-weight: 600; }
@@ -1097,15 +1098,12 @@ html[data-theme="minimal"] .palette-scrim { background: rgba(24, 24, 27, .32); b
 /* light-theme colour corrections */
 html[data-theme="minimal"] .side-link-ico.src-spotify { color: #2f7d4f; }
 html[data-theme="minimal"] .side-link-ico.src-yandex { color: #826710; }
-html[data-theme="minimal"] .side-link-ico.src-soundcloud { color: #9c552c; }
 html[data-theme="minimal"] .side-link-ico.src-vk { color: #2f5fae; }
 html[data-theme="minimal"] .svc-logo.src-spotify { color: #2f7d4f; }
 html[data-theme="minimal"] .svc-logo.src-yandex { color: #826710; }
-html[data-theme="minimal"] .svc-logo.src-soundcloud { color: #9c552c; }
 html[data-theme="minimal"] .svc-logo.src-vk { color: #2f5fae; }
 html[data-theme="minimal"] .src-chip.src-spotify { color: #2f7d4f; }
 html[data-theme="minimal"] .src-chip.src-yandex { color: #826710; }
-html[data-theme="minimal"] .src-chip.src-soundcloud { color: #9c552c; }
 html[data-theme="minimal"] .src-chip.src-vk { color: #2f5fae; }
 html[data-theme="minimal"] .src-chip.src-local { color: #2a6f95; }
 html[data-theme="minimal"] .toast-success .toast-ico { color: #2e7d53; }
@@ -1337,7 +1335,6 @@ html.win-dragging, html.win-dragging * { cursor: default !important; user-select
 .hero-svc-yandex { top: 12%; left: 4%; }
 .hero-svc-vk { bottom: 14%; left: 0; }
 .hero-svc-spotify { top: 16%; right: 2%; }
-.hero-svc-soundcloud { bottom: 10%; right: 6%; }
 
 /* ------------------------------------------------------- services page */
 .prov-grid { gap: 12px; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); align-items: start; }

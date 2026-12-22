@@ -1,12 +1,15 @@
-/* Novera integrations: Spotify (PKCE), Yandex Music, SoundCloud, VK Music */
+/* Novera integrations: Spotify (PKCE), Yandex Music, VK Music */
 (function () {
   'use strict';
   const NP = (window.NP = window.NP || {});
   const S = NP.store;
   const utils = NP.utils;
 
-  const SPOTIFY_SCOPES = 'user-read-private user-read-email playlist-read-private playlist-read-collaborative user-library-read streaming user-read-playback-state user-modify-playback-state';
+  /* Минимальные права: профиль, свои и совместные плейлисты, любимые треки. */
+  const SPOTIFY_SCOPES = 'user-read-private playlist-read-private playlist-read-collaborative user-library-read';
   const SPOTIFY_TOKEN = 'https://accounts.spotify.com/api/token';
+  const SPOTIFY_API = 'https://api.spotify.com';
+  const SPOTIFY_CALLBACK_PATH = '/__novera/spotify/callback';
   const YANDEX_TOKEN = 'https://oauth.yandex.ru/token';
   const YANDEX_DEVICE_CODE = 'https://oauth.yandex.ru/device/code';
   const YANDEX_DEVICE_URL = 'https://ya.ru/device';
@@ -97,15 +100,30 @@
     cfg: {},
     state: {},
     redirectUri() {
-      if (location.protocol === 'file:') return 'file:///… (нужен http-адрес; в приложении Novera адрес стабильный)';
+      if (location.protocol === 'file:') return '';
+      /* В Novera.exe локальный сервер обслуживает отдельный путь-колбэк на loopback-адресе:
+         Spotify разрешает для 127.0.0.1 любой порт, поэтому адрес не зависит от занятости порта. */
+      if (this.isLauncherOrigin()) return location.origin + SPOTIFY_CALLBACK_PATH;
       const path = location.pathname.replace(/index\.html?$/i, '');
       return location.origin + path;
     },
+    isLauncherOrigin() {
+      try {
+        if (this.localShell) return true;
+        if (!/^(127\.0\.0\.1|localhost)$/i.test(location.hostname)) return false;
+        const port = Number(location.port || (location.protocol === 'https:' ? '443' : '80'));
+        return port >= 47317 && port < 47317 + 40;
+      } catch (e) { return false; }
+    },
     init() {
-      const IDs = ['spotify', 'yandex', 'soundcloud', 'vk'];
+      const IDs = ['spotify', 'yandex', 'vk'];
       S.del('provider.demo');
       S.del('provider.demo.imported');
       S.del('provider.demo.synced');
+      /* SoundCloud удалён из Novera: чистим его старые ключи и импортированные данные. */
+      S.del('provider.soundcloud');
+      S.del('provider.soundcloud.imported');
+      S.del('provider.soundcloud.synced');
       IDs.forEach((id) => {
         this.cfg[id] = S.get('provider.' + id, null) || {};
       });
@@ -125,7 +143,7 @@
       IDs.forEach((id) => {
         const cfg = this.cfg[id] || {};
         const imported = S.get('provider.' + id + '.imported', null);
-        const connected = !!(cfg.token || cfg.accessToken || (id === 'soundcloud' && cfg.clientId));
+        const connected = !!(cfg.token || cfg.accessToken);
         this.state[id] = { connected, live: false, user: (imported && imported.user) || null, error: null, imported, lastSync: S.get('provider.' + id + '.synced', 0) };
       });
       NP.liveTracks = [];
@@ -134,7 +152,13 @@
         if (st.imported && st.imported.tracks) NP.liveTracks.push(...st.imported.tracks);
       });
       if (this.cfg.spotify && this.cfg.spotify.refreshToken) {
-        this.refreshSpotify().then(() => this.sync('spotify')).catch(() => {});
+        this.refreshSpotify().then(() => this.sync('spotify')).catch((e) => {
+          const cfg = this.cfg.spotify || {};
+          if (cfg.expiresAt && Date.now() >= cfg.expiresAt - 60000) {
+            this.state.spotify.error = this.spotifyFriendlyError(e);
+            NP.bus.emit('providers');
+          }
+        });
       }
       this.detectShell();
     },
@@ -170,11 +194,11 @@
     },
     /* Сервисы, через которые пользователь реально может слушать музыку. Демо-каталога нет. */
     connectedIds() {
-      return ['spotify', 'yandex', 'soundcloud', 'vk'].filter((id) => {
+      return ['spotify', 'yandex', 'vk'].filter((id) => {
         const st = this.state[id];
         if (st && st.connected) return true;
         const cfg = this.cfg[id] || {};
-        return !!(cfg.token || cfg.accessToken || (id === 'soundcloud' && cfg.clientId));
+        return !!(cfg.token || cfg.accessToken);
       });
     },
     hasConnected() { return this.connectedIds().length > 0; },
@@ -221,79 +245,238 @@
     },
 
     /* -------------------------------------------------------------- Spotify */
-    spotifyApi(path, opts = {}) {
+    spotifyFriendlyError(e) {
+      const msg = String((e && e.message) || e || '');
+      if (/Failed to fetch|NetworkError|Load failed|Network request failed/i.test(msg)) return 'Не удалось связаться со Spotify. Проверьте подключение к интернету.';
+      if (/invalid_grant/.test(msg)) return 'Сессия или код входа Spotify устарели. Нажмите «Войти через Spotify» ещё раз.';
+      if (/^HTTP 429\b/.test(msg)) return 'Слишком много запросов к Spotify. Подождите немного и повторите.';
+      if (/^HTTP 400\b/.test(msg)) return 'Spotify отклонил запрос. Проверьте Client ID и Redirect URI в настройках приложения Spotify.';
+      if (/^HTTP 401\b|^HTTP 403\b/.test(msg)) return 'Spotify отклонил запрос. Проверьте Client ID, Redirect URI или войдите заново.';
+      if (/^HTTP 5\d\d\b/.test(msg)) return 'Сервис Spotify временно недоступен. Попробуйте ещё раз чуть позже.';
+      return msg || 'Неизвестная ошибка';
+    },
+    spotifyClientId() {
       const cfg = this.cfg.spotify || {};
-      const token = cfg.accessToken || cfg.token;
-      return request('https://api.spotify.com/v1' + path, Object.assign({}, opts, {
-        headers: Object.assign({ Authorization: 'Bearer ' + token }, opts.headers || {}),
-      }));
+      return String((cfg.clientId || NP.SPOTIFY_CLIENT_ID || '')).trim();
+    },
+    /* В тестовом режиме оболочки (NOVERA_SPOTIFY_AUTH_URL=test) запросы идут на локальные
+       заглушки launcher.py — так автотесты проверяют весь вход целиком, без аккаунта Spotify. */
+    spotifyBase() {
+      return (this.shellInfo && this.shellInfo.spotifyTest) ? (location.origin + '/__novera/spotify-test') : SPOTIFY_API;
+    },
+    spotifyTokenUrl() {
+      return (this.shellInfo && this.shellInfo.spotifyTest) ? (location.origin + '/__novera/spotify-test/api/token') : SPOTIFY_TOKEN;
+    },
+    spotifyApiUrl(path) {
+      if (/^https?:\/\//i.test(path)) {
+        if (this.shellInfo && this.shellInfo.spotifyTest) {
+          try {
+            const localTest = location.origin + '/__novera/spotify-test';
+            if (path.indexOf(localTest) === 0) return path;
+            const u = new URL(path);
+            return localTest + '/v1' + u.pathname.replace(/^\/v1/, '') + u.search;
+          } catch (e) {}
+        }
+        return path;
+      }
+      return this.spotifyBase() + '/v1' + path;
+    },
+    spotifyClearToken() {
+      const cfg = this.cfg.spotify || {};
+      delete cfg.token;
+      delete cfg.accessToken;
+      delete cfg.expiresAt;
+      this.cfg.spotify = cfg;
+      if (Object.keys(cfg).length) S.set('provider.spotify', cfg); else S.del('provider.spotify');
+      if (this.state.spotify) { this.state.spotify.connected = false; this.state.spotify.live = false; }
+      NP.bus.emit('providers');
+    },
+    async spotifyApi(path, opts = {}) {
+      await this.spotifyEnsure();
+      const url = this.spotifyApiUrl(path);
+      const call = () => {
+        const cfg = this.cfg.spotify || {};
+        const token = cfg.accessToken || cfg.token;
+        return request(url, Object.assign({}, opts, {
+          headers: Object.assign({ Authorization: 'Bearer ' + token }, opts.headers || {}),
+        }));
+      };
+      try {
+        return await call();
+      } catch (e) {
+        /* Токен мог истечь раньше срока (например, после перезапуска или на другом устройстве):
+           один раз продлеваем его и повторяем запрос. */
+        if (/^HTTP 401\b/.test(String((e && e.message) || e)) && (this.cfg.spotify || {}).refreshToken) {
+          await this.refreshSpotify();
+          return await call();
+        }
+        throw e;
+      }
     },
     async refreshSpotify() {
       const cfg = this.cfg.spotify || {};
       if (!cfg.refreshToken) throw new Error('Нет refresh token');
-      const body = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: cfg.refreshToken, client_id: cfg.clientId });
-      const data = await request(SPOTIFY_TOKEN, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() });
-      this.save('spotify', { accessToken: data.access_token, expiresAt: Date.now() + (data.expires_in || 3600) * 1000, refreshToken: data.refresh_token || cfg.refreshToken });
+      const clientId = this.spotifyClientId();
+      const body = new URLSearchParams({ grant_type: 'refresh_token', refresh_token: cfg.refreshToken, client_id: clientId });
+      let data;
+      try {
+        data = await request(this.spotifyTokenUrl(), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() });
+      } catch (e) {
+        throw new Error(this.spotifyFriendlyError(e));
+      }
+      if (!data || !data.access_token) throw new Error('Spotify не вернул новый токен. Войдите через Spotify заново.');
+      this.save('spotify', {
+        accessToken: data.access_token,
+        expiresAt: Date.now() + (data.expires_in || 3600) * 1000,
+        refreshToken: data.refresh_token || cfg.refreshToken,
+      });
+      if (this.state.spotify) { this.state.spotify.error = null; }
       return data;
     },
     async spotifyEnsure() {
       const cfg = this.cfg.spotify || {};
-      if (cfg.expiresAt && Date.now() > cfg.expiresAt - 90000 && cfg.refreshToken) await this.refreshSpotify();
+      if (!cfg.accessToken && !cfg.token && !cfg.refreshToken) throw new Error('Войдите через Spotify или укажите access token');
+      if (cfg.refreshToken && cfg.expiresAt && Date.now() > cfg.expiresAt - 120000) {
+        await this.refreshSpotify();
+      } else if (!cfg.refreshToken && cfg.expiresAt && Date.now() >= cfg.expiresAt) {
+        throw new Error('Сессия Spotify истекла — войдите через Spotify заново');
+      }
     },
     async spotifyLogin() {
-      const cfg = this.cfg.spotify || {};
-      if (!cfg.clientId) throw new Error('Сначала укажите Client ID');
-      if (location.protocol === 'file:') throw new Error('OAuth не работает с file:// — откройте приложение через локальный сервер или exe');
+      const clientId = this.spotifyClientId();
+      if (!clientId) throw new Error('Сначала укажите Client ID приложения Spotify');
+      const redirectUri = this.redirectUri();
+      if (!redirectUri || location.protocol === 'file:') throw new Error('Вход через Spotify не работает с file:// — откройте Novera.exe или сайт по http(s)');
       const verifier = randomString(64);
       const challenge = await pkceChallenge(verifier);
       const state = randomString(16);
-      S.set('spotify.pkce', { verifier, state, ts: Date.now() });
+      S.set('spotify.pkce', { verifier, state, ts: Date.now(), clientId, redirectUri });
       const params = new URLSearchParams({
-        client_id: cfg.clientId, response_type: 'code', redirect_uri: this.redirectUri(),
+        client_id: clientId, response_type: 'code', redirect_uri: redirectUri,
         code_challenge_method: 'S256', code_challenge: challenge, state,
         scope: SPOTIFY_SCOPES, show_dialog: 'false',
       });
-      location.href = 'https://accounts.spotify.com/authorize?' + params.toString();
+      const url = 'https://accounts.spotify.com/authorize?' + params.toString();
+      const api = window.pywebview && window.pywebview.api;
+      if (api && typeof api.spotify_login === 'function') {
+        /* Novera.exe: отдельное встроенное окно входа, результат придёт событием novera:spotify-login. */
+        const res = await api.spotify_login(url);
+        if (res && res.ok === false) {
+          S.del('spotify.pkce');
+          return { ok: false, error: String(res.error || 'Не удалось открыть окно входа Spotify') };
+        }
+        return { ok: true, pending: true };
+      }
+      return await this.spotifyPopupLogin(url, redirectUri);
+    },
+    async spotifyPopupLogin(url, redirectUri) {
+      const w = 520, h = 760;
+      let left = 0, top = 0;
+      try {
+        left = Math.max(0, (window.screenX || 0) + ((window.outerWidth || w) - w) / 2);
+        top = Math.max(0, (window.screenY || 0) + ((window.outerHeight || h) - h) / 2);
+      } catch (e) {}
+      let popup = null;
+      try {
+        popup = window.open(url, 'novera-spotify-login', 'popup=yes,width=' + w + ',height=' + h + ',left=' + Math.round(left) + ',top=' + Math.round(top));
+      } catch (e) { popup = null; }
+      if (!popup) {
+        /* Всплывающее окно заблокировано — входим через перенаправление на этой же вкладке. */
+        NP.toast('Открываем страницу входа Spotify…', { type: 'info', sub: 'Всплывающее окно было заблокировано браузером' });
+        location.href = url;
+        return { ok: true, redirected: true };
+      }
+      try { popup.focus(); } catch (e) {}
+      const origin = location.origin;
+      const expectedPath = (() => { try { return new URL(redirectUri, origin).pathname.replace(/\/+$/, '') || '/'; } catch (e) { return '/'; } })();
+      const started = Date.now();
+      while (Date.now() - started < 10 * 60 * 1000) {
+        await new Promise((r) => setTimeout(r, 350));
+        if (popup.closed) { S.del('spotify.pkce'); return { ok: false, cancelled: true }; }
+        let href = '';
+        /* Пока окно на accounts.spotify.com, доступ к location закрыт политикой доменов — ждём. */
+        try { href = String(popup.location.href || ''); } catch (e) { continue; }
+        if (!href || href === 'about:blank') continue;
+        let u;
+        try { u = new URL(href); } catch (e) { continue; }
+        if (u.origin !== origin) continue;
+        if ((u.pathname.replace(/\/+$/, '') || '/') !== expectedPath) continue;
+        const q = u.searchParams;
+        const raw = { code: q.get('code') || '', state: q.get('state') || '', error: q.get('error') || '', errorDescription: q.get('error_description') || '' };
+        if (!raw.code && !raw.error) continue;
+        try { popup.close(); } catch (e) {}
+        return await this.spotifyFinishLogin(raw);
+      }
+      try { popup.close(); } catch (e) {}
+      S.del('spotify.pkce');
+      return { ok: false, error: 'Время ожидания входа истекло — попробуйте ещё раз' };
+    },
+    async spotifyExchange(code, saved) {
+      const cfg = this.cfg.spotify || {};
+      const clientId = saved.clientId || cfg.clientId || this.spotifyClientId();
+      const redirectUri = saved.redirectUri || this.redirectUri();
+      const body = new URLSearchParams({
+        grant_type: 'authorization_code', code, redirect_uri: redirectUri,
+        client_id: clientId, code_verifier: saved.verifier,
+      });
+      let data;
+      try {
+        data = await request(this.spotifyTokenUrl(), { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() });
+      } catch (e) {
+        throw new Error(this.spotifyFriendlyError(e));
+      }
+      if (!data || !data.access_token) throw new Error('Spotify не вернул токен доступа. Попробуйте войти ещё раз.');
+      this.save('spotify', {
+        clientId, accessToken: data.access_token, refreshToken: data.refresh_token || cfg.refreshToken || '',
+        expiresAt: Date.now() + (data.expires_in || 3600) * 1000, scope: data.scope || SPOTIFY_SCOPES, connected: true,
+      });
+      /* Ручной токен больше не нужен: работаем через выданный OAuth-токен и refresh token. */
+      delete this.cfg.spotify.token;
+      S.set('provider.spotify', this.cfg.spotify);
+    },
+    /* Общая точка завершения входа: из всплывающего окна, после перенаправления
+       или из встроенного окна Novera.exe (событие novera:spotify-login). */
+    async spotifyFinishLogin(raw) {
+      raw = raw || {};
+      if (raw.error) {
+        S.del('spotify.pkce');
+        const cancelled = raw.error === 'access_denied' || raw.error === 'cancelled';
+        if (cancelled) NP.toast('Вход через Spotify отменён', { type: 'info', sub: 'Окно входа закрыто' });
+        else NP.toast('Не удалось войти в Spotify', { type: 'error', sub: String(raw.errorDescription || raw.error) });
+        return { ok: false, cancelled, error: raw.error };
+      }
+      const saved = S.get('spotify.pkce', null);
+      if (!raw.code || !saved || raw.state !== saved.state) {
+        S.del('spotify.pkce');
+        NP.toast('Не удалось войти в Spotify', { type: 'error', sub: 'Сессия входа устарела — нажмите «Войти через Spotify» ещё раз' });
+        return { ok: false, error: 'OAuth: неверный state' };
+      }
+      try {
+        await this.spotifyExchange(raw.code, saved);
+        S.del('spotify.pkce');
+        NP.toast('Spotify подключён', { type: 'success', sub: 'Импортируем любимые треки и плейлисты…' });
+        let syncError = null;
+        try { await this.syncSpotify(); } catch (e) { syncError = String((e && e.message) || e); NP.toast('Вход выполнен, но синхронизация не удалась', { type: 'info', sub: syncError }); }
+        return { ok: true, syncError };
+      } catch (e) {
+        S.del('spotify.pkce');
+        const msg = this.spotifyFriendlyError(e);
+        NP.toast('Не удалось войти в Spotify', { type: 'error', sub: msg });
+        return { ok: false, error: msg };
+      }
     },
     async spotifyCallback() {
       const q = new URLSearchParams(location.search);
-      const code = q.get('code');
-      const oauthError = q.get('error');
-      const back = () => { try { history.replaceState({}, document.title, location.pathname + '#/integrations'); } catch (e) {} };
-      if (oauthError) {
-        S.del('spotify.pkce'); back();
-        NP.toast('Вход в Spotify отменён', { type: 'info', sub: q.get('error_description') || oauthError });
-        return false;
-      }
-      if (!code) return false;
-      const saved = S.get('spotify.pkce', null);
-      if (!saved || q.get('state') !== saved.state) { S.del('spotify.pkce'); back(); NP.toast('OAuth: неверный state', { type: 'error' }); return false; }
-      try {
-        const cfg = this.cfg.spotify || {};
-        const body = new URLSearchParams({
-          grant_type: 'authorization_code', code, redirect_uri: this.redirectUri(),
-          client_id: cfg.clientId || saved.clientId || '', code_verifier: saved.verifier,
-        });
-        const data = await request(SPOTIFY_TOKEN, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body.toString() });
-        this.save('spotify', {
-          accessToken: data.access_token, refreshToken: data.refresh_token,
-          expiresAt: Date.now() + (data.expires_in || 3600) * 1000, connected: true,
-        });
-        S.del('spotify.pkce');
-        back();
-        NP.toast('Spotify подключён', { type: 'success' });
-        await this.sync('spotify');
-        return true;
-      } catch (e) {
-        S.del('spotify.pkce'); back();
-        NP.toast('Не удалось войти в Spotify', { type: 'error', sub: e.message });
-        return false;
-      }
+      const raw = { code: q.get('code') || '', state: q.get('state') || '', error: q.get('error') || '', errorDescription: q.get('error_description') || '' };
+      const res = await this.spotifyFinishLogin(raw);
+      try { history.replaceState({}, document.title, location.pathname + '#/integrations'); } catch (e) {}
+      return !!res.ok;
     },
     async spotifyVerify() {
       const me = await this.spotifyApi('/me');
       this.state.spotify.connected = true;
-      this.state.spotify.user = { name: me.display_name || me.id, id: me.id, avatar: me.images && me.images[0] && me.images[0].url };
+      this.state.spotify.error = null;
+      this.state.spotify.user = { name: me.display_name || me.id, id: me.id, avatar: me.images && me.images[0] && me.images[0].url, product: me.product || '' };
       NP.bus.emit('providers');
       return me;
     },
@@ -303,7 +486,7 @@
       return {
         id: 'spotify:' + t.id, provider: 'spotify', providerId: t.id,
         title: t.name, artist: (t.artists || []).map((a) => a.name).join(', ') || 'Spotify',
-        album: (t.album && t.album.name) || '', cover: (images[0] && images[0].url) || 'assets/logo.svg?v=2',
+        album: (t.album && t.album.name) || '', cover: (images[0] && images[0].url) || (images[1] && images[1].url) || 'assets/logo.svg?v=2',
         duration: (t.duration_ms || 0) / 1000, src: t.preview_url || null,
         externalUrl: (t.external_urls && t.external_urls.spotify) || null,
         year: t.album && t.album.release_date ? parseInt(t.album.release_date.slice(0, 4), 10) : null,
@@ -311,27 +494,53 @@
       };
     },
     async spotifySearch(q) {
-      await this.spotifyEnsure();
-      const data = await this.spotifyApi('/search?type=track&limit=24&q=' + encodeURIComponent(q));
-      return ((data.tracks && data.tracks.items) || []).map((t) => this.mapSpotifyTrack(t)).filter(Boolean);
+      try {
+        const data = await this.spotifyApi('/search?type=track&limit=24&q=' + encodeURIComponent(q));
+        return ((data.tracks && data.tracks.items) || []).map((t) => this.mapSpotifyTrack(t)).filter(Boolean);
+      } catch (e) {
+        throw new Error(this.spotifyFriendlyError(e));
+      }
     },
     async syncSpotify() {
       try {
-        await this.spotifyEnsure();
         const me = await this.spotifyVerify();
-        const imported = { user: { name: me.display_name || me.id, id: me.id, avatar: me.images && me.images[0] && me.images[0].url }, tracks: [], playlists: [] };
+        const imported = { user: { name: me.display_name || me.id, id: me.id, avatar: me.images && me.images[0] && me.images[0].url, product: me.product || '' }, tracks: [], playlists: [] };
         const seen = new Set();
         const add = (t) => { if (t && !seen.has(t.id)) { seen.add(t.id); imported.tracks.push(t); } };
+        /* Любимые треки: до 6 страниц по 50 = 300 треков. */
         try {
-          const liked = await this.spotifyApi('/me/tracks?limit=50');
-          (liked.items || []).forEach((i) => add(this.mapSpotifyTrack(i.track)));
+          let url = '/me/tracks?limit=50';
+          let pages = 0;
+          while (url && pages < 6) {
+            const liked = await this.spotifyApi(url);
+            (liked.items || []).forEach((i) => add(this.mapSpotifyTrack(i.track)));
+            url = liked.next || null;
+            pages += 1;
+          }
         } catch (e) { console.warn('spotify liked', e); }
+        /* Плейлисты: до 100 в списке, у первых 12 импортируем до 200 треков. */
         let pls = [];
-        try { pls = (await this.spotifyApi('/me/playlists?limit=50')).items || []; } catch (e) { console.warn('spotify playlists', e); }
-        for (const pl of pls.slice(0, 8)) {
+        try {
+          let url = '/me/playlists?limit=50';
+          let pages = 0;
+          while (url && pages < 2) {
+            const chunk = await this.spotifyApi(url);
+            pls = pls.concat(chunk.items || []);
+            url = chunk.next || null;
+            pages += 1;
+          }
+        } catch (e) { console.warn('spotify playlists', e); }
+        for (const pl of pls.slice(0, 12)) {
           try {
-            const full = await this.spotifyApi('/playlists/' + pl.id + '/tracks?limit=100');
-            const tracks = (full.items || []).map((i) => i.track).filter(Boolean).map((t) => this.mapSpotifyTrack(t)).filter(Boolean);
+            const tracks = [];
+            let url = '/playlists/' + encodeURIComponent(pl.id) + '/tracks?limit=100';
+            let pages = 0;
+            while (url && pages < 2) {
+              const full = await this.spotifyApi(url);
+              (full.items || []).map((i) => i.track).filter(Boolean).forEach((t) => { const m = this.mapSpotifyTrack(t); if (m) tracks.push(m); });
+              url = full.next || null;
+              pages += 1;
+            }
             tracks.forEach(add);
             imported.playlists.push({
               id: 'spotify:pl:' + pl.id, provider: 'spotify', title: pl.name,
@@ -345,13 +554,15 @@
         this.setImported('spotify', imported);
         this.state.spotify.live = true;
         this.state.spotify.connected = true;
+        this.state.spotify.error = null;
         NP.bus.emit('providers');
         return imported;
       } catch (e) {
-        this.state.spotify.error = e.message;
-        this.state.spotify.connected = !!this.cfg.spotify.accessToken;
+        const msg = this.spotifyFriendlyError(e);
+        this.state.spotify.error = msg;
+        this.state.spotify.connected = !!(this.cfg.spotify.accessToken || this.cfg.spotify.refreshToken);
         NP.bus.emit('providers');
-        throw e;
+        throw new Error(msg);
       }
     },
 
@@ -530,6 +741,9 @@
       return { ok: false, reason: 'cancelled' };
     },
     async oauthCallback() {
+      /* Всплывающее окно входа Spotify загружает эту же страницу после редиректа:
+         код из него забирает и обменивает основное окно, поэтому окну-попапу вход не нужен. */
+      if (window.opener) return false;
       const q = new URLSearchParams(location.search);
       if (!q.get('code') && !q.get('error')) return false;
       const sp = S.get('spotify.pkce', null);
@@ -983,88 +1197,10 @@
       return items.map((t) => this.mapVkTrack(t)).filter((t) => t && t.playable);
     },
 
-    /* -------------------------------------------------------------- SoundCloud */
-    soundcloudUrl(path) {
-      const base = 'https://api-v2.soundcloud.com' + path;
-      const cfg = this.cfg.soundcloud || {};
-      const p = (cfg.proxy || '').trim();
-      if (p) {
-        if (p.includes('{url}')) return p.replace('{url}', encodeURIComponent(base));
-        if (p.includes('?')) return p + (p.endsWith('=') ? '' : '=') + encodeURIComponent(base);
-        return p.replace(/\/$/, '') + '/' + encodeURIComponent(base);
-      }
-      if (this.localShell) return this.localProxy(base);
-      return base;
-    },
-    async soundcloudApi(path, withClient = true) {
-      const cfg = this.cfg.soundcloud || {};
-      if (!cfg.clientId) throw new Error('Укажите client_id');
-      let url = this.soundcloudUrl(path);
-      if (withClient) url += (url.includes('?') ? '&' : '?') + 'client_id=' + encodeURIComponent(cfg.clientId);
-      return request(url);
-    },
-    mapSoundcloudTrack(t) {
-      if (!t) return null;
-      const art = (t.artwork_url || (t.user && t.user.avatar_url) || '').replace('-large', '-t500x500');
-      return {
-        id: 'soundcloud:' + t.id, provider: 'soundcloud', providerId: String(t.id),
-        title: t.title || 'Без названия', artist: (t.user && t.user.username) || 'SoundCloud',
-        album: '', cover: art || 'assets/logo.svg?v=2',
-        duration: (t.duration || 0) / 1000, src: null,
-        externalUrl: t.permalink_url || null,
-        colors: ['#FF5500', '#ff8a50'], playable: t.streamable !== false && t.access !== 'blocked',
-        _transcodings: t.media && t.media.transcodings,
-        _user: t.user, _likes: t.likes_count, _genre: t.genre,
-      };
-    },
-    async soundcloudVerify() {
-      const data = await this.soundcloudApi('/search/tracks?q=chill&limit=1&linked_partitioning=0');
-      this.state.soundcloud.connected = true;
-      this.state.soundcloud.user = { name: 'SoundCloud' };
-      NP.bus.emit('providers');
-      return data;
-    },
-    async soundcloudSearch(q) {
-      const data = await this.soundcloudApi('/search/tracks?q=' + encodeURIComponent(q) + '&limit=24&linked_partitioning=0');
-      return (data.collection || []).map((t) => this.mapSoundcloudTrack(t)).filter(Boolean);
-    },
-    async syncSoundcloud() {
-      try {
-        await this.soundcloudVerify();
-        const imported = { user: { name: 'SoundCloud' }, tracks: [], playlists: [] };
-        try {
-          const data = await this.soundcloudApi('/search/tracks?q=chill&limit=24&linked_partitioning=0');
-          imported.tracks = (data.collection || []).map((t) => this.mapSoundcloudTrack(t)).filter(Boolean);
-        } catch (e) { console.warn(e); }
-        imported.live = true;
-        this.setImported('soundcloud', imported);
-        this.state.soundcloud.live = true;
-        NP.bus.emit('providers');
-        return imported;
-      } catch (e) {
-        this.state.soundcloud.error = e.message;
-        NP.bus.emit('providers');
-        throw e;
-      }
-    },
-
     async resolveStream(track) {
       if (!track) return null;
       if (track.provider === 'yandex') return this.resolveYandexStream(track);
       if (track.provider === 'vk') return this.resolveVkStream(track);
-      if (track.provider !== 'soundcloud') return null;
-      if (track._streamUrl) return track._streamUrl;
-      if (!track._transcodings || !track._transcodings.length) return null;
-      const tr = track._transcodings.find((x) => x.format && x.format.protocol === 'progressive') || track._transcodings[0];
-      if (!tr || !tr.url) return null;
-      const url = tr.url + (tr.url.includes('?') ? '&' : '?') + 'client_id=' + encodeURIComponent((this.cfg.soundcloud || {}).clientId || '');
-      const data = await request(url);
-      if (data && data.url) {
-        track._streamUrl = data.url;
-        track._streamAt = Date.now();
-        track.src = data.url;
-        return data.url;
-      }
       return null;
     },
     openExternal(track) {
@@ -1080,19 +1216,17 @@
       if (track.provider === 'yandex') return true;
       /* VK: ссылка на поток временная, поэтому даже без сохранённого src пробуем обновить её через audio.getById. */
       if (track.provider === 'vk') return true;
-      if (track.provider === 'soundcloud') return !!(track._streamUrl || (track._transcodings && track._transcodings.length));
       return false;
     },
 
     /* -------------------------------------------------------------- search */
     async search(q, ids) {
       const query = q.trim().toLowerCase();
-      const out = { spotify: [], yandex: [], soundcloud: [], vk: [] };
+      const out = { spotify: [], yandex: [], vk: [] };
       const jobs = [];
-      const want = ids || ['spotify', 'yandex', 'soundcloud', 'vk'];
-      if (want.includes('spotify') && this.state.spotify.connected && this.cfg.spotify.accessToken) jobs.push(this.spotifySearch(q).then((r) => { out.spotify = r; }).catch((e) => { out.spotifyError = e.message; }));
+      const want = ids || ['spotify', 'yandex', 'vk'];
+      if (want.includes('spotify') && this.state.spotify.connected && (this.cfg.spotify.accessToken || this.cfg.spotify.token)) jobs.push(this.spotifySearch(q).then((r) => { out.spotify = r; }).catch((e) => { out.spotifyError = e.message; }));
       if (want.includes('yandex') && this.state.yandex.connected && this.cfg.yandex.token) jobs.push(this.yandexSearch(q).then((r) => { out.yandex = r; }).catch((e) => { out.yandexError = e.message; }));
-      if (want.includes('soundcloud') && this.state.soundcloud.connected && this.cfg.soundcloud.clientId) jobs.push(this.soundcloudSearch(q).then((r) => { out.soundcloud = r; }).catch((e) => { out.soundcloudError = e.message; }));
       if (want.includes('vk') && this.state.vk.connected && this.cfg.vk.token) jobs.push(this.vkSearch(q).then((r) => { out.vk = r; }).catch((e) => { out.vkError = e.message; }));
       await Promise.allSettled(jobs);
       return out;
@@ -1100,7 +1234,6 @@
     sync(id) {
       if (id === 'spotify') return this.syncSpotify();
       if (id === 'yandex') return this.syncYandex();
-      if (id === 'soundcloud') return this.syncSoundcloud();
       if (id === 'vk') return this.syncVk();
       return Promise.resolve(null);
     },
