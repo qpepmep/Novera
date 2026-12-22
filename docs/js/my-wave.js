@@ -5,7 +5,9 @@
   const saved = S.get('myWave.taste', {}) || {};
   const taste = Object.assign(Object.create(null), saved);
   const recent = [];
-  let generation = 0, searching = false, lastSearch = 0;
+  let generation = 0, searching = false, lastSearch = 0, seedIndex = 0;
+  const discovered = new Set();
+  const searched = new Map();
   const active = () => !!(P.state.context && P.state.context.type === 'my-wave');
   const norm = s => String(s || '').trim().toLowerCase();
   const playable = t => t && NP.providers.canPlay(t) &&
@@ -58,7 +60,10 @@
     }
     const hist = new Set((st.history || []).slice(0, 15).map(h => h.id));
     const weights = options.map(t => {
-      let score = 1 + (liked.has(t.id) ? 3 : 0) + ((taste[t.id] || {}).score || 0) * .45;
+      let score = 1 + ((taste[t.id] || {}).score || 0) * .3;
+      if (liked.has(t.id)) score -= 2;
+      if (discovered.has(key(t))) score += 4;
+      if (!liked.has(t.id) && !hist.has(t.id) && !recentKeys.has(key(t))) score += 2;
       score += Math.min(4, Math.max(-3, (artists.get(norm(t.artist)) || 0) * .25));
       score += Math.min(2, Math.max(-2, (genres.get(norm(t.genre)) || 0) * .2));
       if (hist.has(t.id) || recentKeys.has(key(t))) score -= 2;
@@ -83,19 +88,34 @@
     if (changed) { P.emit('queue'); P.persist(); }
   }
   async function discover() {
-    if (searching || Date.now() - lastSearch < 60000 || !active()) return;
-    const seed = P.current();
-    if (!seed || !seed.artist || seed.provider === 'local') return;
+    if (searching || Date.now() - lastSearch < 15000 || !active()) return;
+    const pool = candidates(), st = P.state;
+    const liked = new Set(st.liked || []);
+    const current = P.current();
+    const seeds = [current, ...pool.filter(t => liked.has(t.id))].filter(t =>
+      t && t.artist && ['yandex', 'vk', 'spotify'].includes(t.provider) &&
+      NP.providers.state[t.provider] && NP.providers.state[t.provider].connected);
+    const unique = [...new Map(seeds.map(t => [t.provider + '|' + norm(t.artist), t])).values()];
+    if (!unique.length) return;
+    let seed;
+    for (let i = 0; i < unique.length; i++) {
+      const t = unique[seedIndex++ % unique.length];
+      if (Date.now() - (searched.get(t.provider + '|' + norm(t.artist)) || 0) > 300000) { seed = t; break; }
+    }
+    if (!seed) return;
     const provider = seed.provider;
-    if (!['yandex', 'vk', 'spotify'].includes(provider)) return;
     searching = true; lastSearch = Date.now();
+    searched.set(provider + '|' + norm(seed.artist), lastSearch);
     const gen = generation;
     try {
       const result = await NP.providers.search(seed.artist, [provider]);
       if (gen !== generation || !active()) return;
+      const existing = new Set(NP.allTracks().map(key));
       const ids = new Set(NP.allTracks().map(t => t.id));
       (result[provider] || []).forEach(t => {
-        if (playable(t) && !ids.has(t.id)) { NP.liveTracks.push(t); ids.add(t.id); }
+        if (playable(t) && !ids.has(t.id) && !existing.has(key(t))) {
+          NP.liveTracks.push(t); ids.add(t.id); existing.add(key(t)); discovered.add(key(t));
+        }
       });
       fill();
     } catch (e) { console.warn('[my-wave discovery]', e); }
