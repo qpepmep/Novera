@@ -238,6 +238,9 @@ def parse_release(data, current_version, api_url=None):
         return None
     tag = str(data.get('tag_name') or '').strip()
     latest = tag.lstrip('vV')
+    # Старый порядок версий (v1.x, v2.0.0) — прошлые бета-выпуски, они не новее 0.1.x.
+    if version_tuple(latest)[0] >= 1:
+        return None
     if not is_release_version(latest) or not version_newer(latest, current_version):
         return None
     asset = None

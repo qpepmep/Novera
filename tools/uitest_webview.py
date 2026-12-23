@@ -71,7 +71,7 @@ with sync_playwright() as p:
     assert env['api'] and 'vk_login' in env['apiList'] and 'spotify_login' in env['apiList'], 'pywebview window API must expose window_cmd, vk_login and spotify_login: %r' % (env['apiList'],)
     assert set(['update_check', 'update_status', 'update_download', 'update_install']) <= set(env['apiList']), 'pywebview API must expose update_* methods: %r' % (env['apiList'],)
     assert not env['dlBtnVisible'], 'web download button must be hidden inside the exe'
-    assert env['version'] == '2.0.0' and env['gated'] == (not env['connected']), 'gate must match connected services'
+    assert env['version'] == '0.1.3' and env['gated'] == (not env['connected']), 'gate must match connected services'
 
     # Window state round-trip through the real frameless window (maximize -> restore).
     win_ok = ev("""async () => {
@@ -129,7 +129,7 @@ with sync_playwright() as p:
         releasesLink: [...document.querySelectorAll('#view a')].some(a => /Все выпуски/.test(a.innerText) && a.href.indexOf('github.com/qpepmep/Tishora/releases') > 0) })""")
     print('versions:', json.dumps(ver, ensure_ascii=False))
     shot('wv-versions')
-    assert ver['title'] == 'Что нового' and '2.0.0' in ver['releases'] and '1.3.0' in ver['releases'] and '1.2.0' in ver['releases'] and '1.1.2' in ver['releases'] and '1.1.1' in ver['releases'] and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'], 'versions page broken: %r' % (ver,)
+    assert ver['title'] == 'Что нового' and all(v in ver['releases'] for v in ('0.1.3', '0.1.2-бета', '0.1.1-бета', '0.1.0-бета', '0.0.4-бета', '0.0.3-бета', '0.0.2-бета', '0.0.1-бета')), 'versions page broken: %r' % (ver,)
     assert not ver['dlVisible'] and ver['releasesLink'], 'exe should link to releases instead of downloading itself'
 
     # ---------------------------------------------------------------- auto-update (in-app)
@@ -139,7 +139,7 @@ with sync_playwright() as p:
     print('updater:', json.dumps(upd, ensure_ascii=False))
     assert upd['supported'], 'in-app updater must start inside Tishora.exe'
     assert upd['chipHidden'] and upd['phase'] not in ('available', 'downloading', 'ready', 'installing'), 'no newer release should be offered before publishing: %r' % (upd,)
-    assert upd['current'] in ('2.0.0', ''), 'updater current version wrong: %r' % (upd,)
+    assert upd['current'] in ('0.1.3', ''), 'updater current version wrong: %r' % (upd,)
     ev("() => { NP.ui.openSettings(); return 1; }")
     wait(500)
     us = ev("""() => { const b = document.querySelector('#set-update'); if (!b) return null; const a = b.querySelector('.js-upd-action'); const c = b.querySelector('.js-upd-check');

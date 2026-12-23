@@ -49,11 +49,11 @@ def main():
         assert gate['protocol'] == 'https:', 'not https'
         assert gate['redirectUri'] == URL, 'redirectUri %r != %r' % (gate['redirectUri'], URL)
         assert not gate['localShell'], 'web version must not detect desktop shell'
-        assert gate['version'] == '2.0.0', 'unexpected version: %r' % (gate['version'],)
+        assert gate['version'] == '0.1.3', 'unexpected version: %r' % (gate['version'],)
         assert not gate['hidden'] and gate['gated'], 'live web app must show the gate without connected services'
         assert gate['cards'] == ['yandex', 'vk', 'spotify'], 'gate cards: %r' % (gate['cards'],)
         assert gate['tracks'] == 0 and gate['demoMeta'] == ['yandex', 'vk', 'spotify'], 'demo music still present: %r' % (gate,)
-        assert gate['dl'] and gate['dl']['href'] == EXE and 'Скачать приложение' in gate['dl']['text'] and '2.0.0' in gate['dl']['text'], 'topbar download button wrong: %r' % (gate['dl'],)
+        assert gate['dl'] and gate['dl']['href'] == EXE and 'Скачать приложение' in gate['dl']['text'] and '0.1.3' in gate['dl']['text'], 'topbar download button wrong: %r' % (gate['dl'],)
         assert not gate['titlebar'], 'frameless titlebar must stay hidden in a normal browser'
         assert gate['themes'] == 8, 'themes count'
 
@@ -99,14 +99,14 @@ def main():
         pg.keyboard.press('Escape')
         pg.wait_for_timeout(350)
 
-        # 3. «Что нового»: версии 2.0.0, 1.3.0, 1.2.0, 1.1.2, 1.1.1, 1.1.0 и 1.0.0, кнопка скачивания.
+        # 3. «Что нового»: версии 0.1.3, 0.1.2-бета, 0.1.1-бета, 0.1.0-бета, 0.0.4-бета, 0.0.3-бета, 0.0.2-бета и 0.0.1-бета, кнопка скачивания.
         pg.evaluate("() => { location.hash = '#/versions'; return 1; }")
         pg.wait_for_timeout(700)
         ver = pg.evaluate("""() => ({ title: ((document.querySelector('#view .page-title') || {}).innerText || '').trim(),
             releases: [...document.querySelectorAll('#view .release-ver b')].map(b => b.innerText.trim()),
             dl: [...document.querySelectorAll('#view a')].filter(a => /Скачать приложение/.test(a.innerText)).map(a => a.href) })""")
         print('versions:', json.dumps(ver, ensure_ascii=False))
-        assert ver['title'] == 'Что нового' and '2.0.0' in ver['releases'] and '1.3.0' in ver['releases'] and '1.2.0' in ver['releases'] and '1.1.2' in ver['releases'] and '1.1.1' in ver['releases'] and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'], 'versions page wrong: %r' % (ver,)
+        assert ver['title'] == 'Что нового' and all(v in ver['releases'] for v in ('0.1.3', '0.1.2-бета', '0.1.1-бета', '0.1.0-бета', '0.0.4-бета', '0.0.3-бета', '0.0.2-бета', '0.0.1-бета')), 'versions page wrong: %r' % (ver,)
         assert EXE in ver['dl'], 'versions download link missing'
 
         # 4. Лендинг: новые тексты, без упоминаний удалённого демо-каталога и битых картинок.
@@ -146,7 +146,7 @@ def main():
     try:
         status, final, size = head_size(EXE)
         print('exe:', status, final, '%d KB' % (size // 1024))
-        assert status == 200 and size > 10 * 1024 * 1024, 'exe download too small or failed: %r' % ((status, size),)
+        assert status == 200 and size > 4 * 1024 * 1024, 'exe download too small or failed: %r' % ((status, size),)
     except Exception as exc:
         print('exe check failed:', exc)
         raise

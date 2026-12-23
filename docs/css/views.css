@@ -417,3 +417,10 @@ html[data-theme="minimal"] .device-status.err { color: #b91c1c; }
   .track-row .tr-actions .icon-btn[data-action="track-menu"] { display: none; }
   .tr-actions .icon-btn.sm { width: 28px; height: 28px; }
 }
+
+
+/* Логотипы интеграций (docs/assets/logo-{yandex,vk,spotify}.svg): знак вместо буквенной монограммы. */
+img.svc-tile-logo { padding: 0; object-fit: contain; background: transparent; border-color: transparent; box-shadow: none; }
+.hero-svc img { width: 34px; height: 34px; object-fit: contain; display: block; border-radius: 10px; }
+.prov-logo img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.prov-logo:has(img) { background: transparent; box-shadow: none; }

@@ -7,17 +7,17 @@
 1. Копирует dist\\Tishora.exe во временную папку и запускает копию на отдельном
    порту (47355) с изолированными APPDATA/LOCALAPPDATA, папкой обновлений и
    отладочным CDP-портом 9333.
-2. Поднимает локальный mock GitHub API, который отдаёт «новый» выпуск 9.9.9
+2. Поднимает локальный mock GitHub API, который отдаёт «новый» выпуск 0.9.9
    с настоящим exe (тем же файлом) и корректным sha256; загрузка специально
    притормаживается, чтобы увидеть прогресс.
-3. Через CDP проверяет: тост «Вышла версия 9.9.9» с кнопкой «Обновить», кнопку
-   «Обновить до 9.9.9» в заголовке, баннер на «Что нового», раздел «Обновления»
+3. Через CDP проверяет: тост «Вышла версия 0.9.9» с кнопкой «Обновить», кнопку
+   «Обновить до 0.9.9» в заголовке, баннер на «Что нового», раздел «Обновления»
    в настройках, окно обновления со списком изменений, кнопку «Позже», прогресс
    загрузки.
-4. Нажимает «Обновить до 9.9.9» и ждёт: старый процесс завершился, файл
+4. Нажимает «Обновить до 0.9.9» и ждёт: старый процесс завершился, файл
    Tishora.exe заменён (новый file id), новый процесс слушает тот же порт и
    отвечает на /__tishora/ping, Tishora.exe.old и скачанный файл удалены.
-5. Переключает mock на текущую версию 2.0.0: новый процесс сам проверяет
+5. Переключает mock на текущую версию 0.1.3: новый процесс сам проверяет
    обновления, кнопка не появляется, в настройках — «У вас последняя версия»,
    ручная проверка показывает тост и не находит обновлений.
 
@@ -47,7 +47,7 @@ PORT = 47355
 CDP_PORT = int(os.environ.get('TISHORA_CDP', '9333'))
 CDP = 'http://127.0.0.1:%d' % CDP_PORT
 TARGET_URL = 'http://127.0.0.1:%d/' % PORT
-FAKE_VER = '9.9.9'
+FAKE_VER = '0.9.9'
 
 FAILS = []
 
@@ -88,7 +88,7 @@ class MockGitHub:
                     with outer.lock:
                         outer.api_requests += 1
                         mode = outer.mode
-                    ver = FAKE_VER if mode == 'new' else '2.0.0'
+                    ver = FAKE_VER if mode == 'new' else '0.1.3'
                     base = 'http://127.0.0.1:%d' % outer.port
                     rel = {
                         'tag_name': 'v' + ver,
@@ -361,7 +361,7 @@ def main():
                          checkVisible: !!(c && c.offsetParent), checkText: c ? c.innerText.trim() : '', actionHidden: !!(a && (a.hidden || !a.offsetParent)), actionText: a ? a.innerText.trim() : '',
                          action: a ? a.dataset.action : '' }; }""")
             log('settings update section:', st)
-            check(st and ('Доступна версия ' + FAKE_VER) in st['status'] and '2.0.0' in st['status'], 'в настройках видно: доступна версия %s, сейчас 2.0.0' % FAKE_VER)
+            check(st and ('Доступна версия ' + FAKE_VER) in st['status'] and '0.1.3' in st['status'], 'в настройках видно: доступна версия %s, сейчас 0.1.3' % FAKE_VER)
             check(st and st['checkVisible'] and 'Проверить обновления' in st['checkText'], 'в настройках есть кнопка «Проверить обновления»')
             check(st and not st['actionHidden'] and ('Обновить до ' + FAKE_VER) in st['actionText'] and st['action'] == 'update-open', 'в настройках есть кнопка «Обновить до %s»' % FAKE_VER)
             check(st and len(st['note']) > 30 and 'GitHub' in st['note'], 'в настройках есть пояснение про обновления')
@@ -383,7 +383,7 @@ def main():
                          links: [...m.querySelectorAll('.upd-links a')].map((a) => a.innerText.trim()) }; }""")
             log('modal:', json.dumps(modal, ensure_ascii=False))
             check(modal and modal['visible'] and ('Вышла версия ' + FAKE_VER) in modal['title'], 'открылось окно «Вышла версия %s»' % FAKE_VER)
-            check(modal and '2.0.0' in modal['vers'] and FAKE_VER in modal['vers'], 'в окне показаны текущая 2.0.0 и новая версия %s' % FAKE_VER)
+            check(modal and '0.1.3' in modal['vers'] and FAKE_VER in modal['vers'], 'в окне показаны текущая 0.1.3 и новая версия %s' % FAKE_VER)
             check(modal and len(modal['items']) >= 2 and 'Кнопка «Обновить до' in modal['notes'], 'в окне показан список изменений выпуска')
             check(modal and 'МБ' in modal['meta'], 'в окне показан размер файла обновления (%r)' % (modal and modal['meta'],))
             check(modal and modal['primaryVisible'] and ('Обновить до ' + FAKE_VER) in modal['primary'] and modal['later'], 'в окне есть кнопки «Позже» и «Обновить до %s»' % FAKE_VER)
@@ -397,7 +397,7 @@ def main():
             pg.wait_for_timeout(550)
             check(ev(pg, "() => !!document.querySelector('.update-modal')"), 'окно обновления открывается снова по кнопке в заголовке')
 
-            # Клик «Обновить до 9.9.9» запускает загрузку с прогрессом.
+            # Клик «Обновить до 0.9.9» запускает загрузку с прогрессом.
             ev(pg, "() => document.querySelector('.update-modal [data-action=\"update-install\"]').click()")
             progress = []
             phases = set()
@@ -466,7 +466,7 @@ def main():
                     break
                 time.sleep(0.2)
             log('new ping:', pinfo)
-            check(pinfo and pinfo.get('app') == 'Tishora' and pinfo.get('appVersion') == '2.0.0' and pinfo.get('update') is True, 'новый процесс поднял сервер на том же порту %d' % PORT)
+            check(pinfo and pinfo.get('app') == 'Tishora' and pinfo.get('appVersion') == '0.1.3' and pinfo.get('update') is True, 'новый процесс поднял сервер на том же порту %d' % PORT)
 
             # ---- 6. файл на диске заменён, .old и скачанный файл убраны
             st_new = os.stat(exe)
@@ -498,8 +498,8 @@ def main():
             pg = pg2  # дальше скриншоты и проверки — на новой странице
             got = wait_for(pg2, lambda: ev(pg2, """() => { const s = NP.updater.snapshot; return (s && (s.phase === 'uptodate' || s.phase === 'available') && NP.updater.supported) ? { phase: s.phase, latest: s.latest, chipHidden: document.querySelector('#update-chip').hidden, ver: NP.APP_VERSION, api: Object.keys(window.pywebview.api).filter((k) => k.indexOf('update') === 0).sort() } : null; }"""), timeout=20)
             log('new process state:', got)
-            check(isinstance(got, dict) and got['phase'] == 'uptodate' and got['latest'] == '' and got['chipHidden'], 'новый процесс проверил обновления и не показывает кнопку (версия 2.0.0 последняя)')
-            check(isinstance(got, dict) and got['ver'] == '2.0.0' and set(got['api']) >= {'update_check', 'update_status', 'update_download', 'update_install'}, 'новый процесс отдаёт API обновления и версию 2.0.0')
+            check(isinstance(got, dict) and got['phase'] == 'uptodate' and got['latest'] == '' and got['chipHidden'], 'новый процесс проверил обновления и не показывает кнопку (версия 0.1.3 последняя)')
+            check(isinstance(got, dict) and got['ver'] == '0.1.3' and set(got['api']) >= {'update_check', 'update_status', 'update_download', 'update_install'}, 'новый процесс отдаёт API обновления и версию 0.1.3')
             check(ev(pg2, "() => document.querySelector('#update-chip').hidden && document.querySelector('#upd-banner') === null"), 'на странице нет видимой кнопки/баннера обновления')
             ev(pg2, "() => { location.hash = '#/versions'; return 1; }")
             pg2.wait_for_timeout(600)
@@ -510,7 +510,7 @@ def main():
             st2 = ev(pg2, """() => { const b = document.querySelector('#set-update'); if (!b) return null; const a = b.querySelector('.js-upd-action'); const c = b.querySelector('.js-upd-check');
                 return { status: (b.querySelector('.js-upd-status') || {}).innerText || '', note: (b.querySelector('.js-upd-note') || {}).innerText || '', checkVisible: !!(c && c.offsetParent), actionHidden: !!(a && (a.hidden || !a.offsetParent)) }; }""")
             log('new settings:', st2)
-            check(st2 and 'последняя версия' in st2['status'] and '2.0.0' in st2['status'] and st2['checkVisible'] and st2['actionHidden'], 'в настройках: «У вас последняя версия — 2.0.0», кнопки обновления нет')
+            check(st2 and 'последняя версия' in st2['status'] and '0.1.3' in st2['status'] and st2['checkVisible'] and st2['actionHidden'], 'в настройках: «У вас последняя версия — 0.1.3», кнопки обновления нет')
             shot(pg2, 'uitest-upd-uptodate')
             # ручная проверка обновлений
             ev(pg2, "() => document.querySelector('#set-update .js-upd-check').click()")

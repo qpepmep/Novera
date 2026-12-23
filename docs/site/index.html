@@ -77,7 +77,7 @@
               Открыть веб-версию<svg class="ico" aria-hidden="true"><use href="#i-arrow"/></svg>
             </a>
           </div>
-          <p class="hero-meta reveal" style="--d:.24s">Windows 10/11 · x64 · ~30 МБ · без установки</p>
+          <p class="hero-meta reveal" style="--d:.24s">Windows 10/11 · x64 · ~8 МБ · без установки</p>
         </div>
 
         <div class="hero-art reveal" style="--d:.14s">
@@ -142,7 +142,7 @@
             </li>
             <li class="reveal" style="--d:.15s">
               <span class="num">04</span>
-              <div><b>Одинаково в Windows и браузере</b><p>Веб-версия и Tishora.exe используют один и тот же код. Приложение открывается в аккуратном окне без стандартной рамки и несёт встроенный локальный прокси для сервисов — ничего настраивать не нужно.</p></div>
+              <div><b>В Windows и браузере</b><p>Веб-версия работает в браузере, а Tishora.exe — нативное приложение на Rust (egui) в аккуратном окне без стандартной рамки. Оно само обращается к сервисам — без WebView2, прокси и лишних настроек.</p></div>
             </li>
           </ul>
         </div>
@@ -203,7 +203,7 @@
         <div class="svc-grid">
           <article class="svc-card reveal">
             <div class="svc-top">
-              <span class="svc-logo ya">Я</span>
+              <img class="svc-logo-img" src="../assets/logo-yandex.svg?v=5" alt="" width="42" height="42" loading="lazy" decoding="async">
               <div class="svc-name"><b>Яндекс Музыка</b><span>Вход через Яндекс ID по коду</span></div>
             </div>
             <p>Нажмите «Войти через Яндекс», введите код на <b>ya.ru/device</b> — Tishora сама получит токен, синхронизирует плейлисты и треки и начнёт воспроизведение.</p>
@@ -211,25 +211,25 @@
           </article>
           <article class="svc-card reveal" style="--d:.05s">
             <div class="svc-top">
-              <span class="svc-logo vk">VK</span>
+              <img class="svc-logo-img" src="../assets/logo-vk.svg?v=5" alt="" width="42" height="42" loading="lazy" decoding="async">
               <div class="svc-name"><b>VK Музыка</b><span>Вход через VK</span></div>
             </div>
-            <p>Каталог, поиск, плейлисты и любимые треки. В <b>Tishora.exe</b> — кнопка «Войти через VK»: откроется отдельное окно VK, и музыка подключится сама. В веб-версии — вход по ссылке <b>oauth.vk.ru</b> или токену. Пароль от аккаунта Tishora не запрашивает.</p>
+            <p>Каталог, поиск, плейлисты и любимые треки. В <b>Tishora.exe</b> — кнопка «Войти через VK»: откроется страница входа VK в браузере, после входа скопируйте ссылку из адресной строки и вставьте её в Tishora — музыка подключится сама. В веб-версии всё так же. Пароль от аккаунта Tishora не запрашивает.</p>
             <div class="svc-note">Ссылки на потоки обновляются автоматически</div>
           </article>
           <article class="svc-card reveal" style="--d:.1s">
             <div class="svc-top">
-              <span class="svc-logo sp">S</span>
+              <img class="svc-logo-img" src="../assets/logo-spotify.svg?v=5" alt="" width="42" height="42" loading="lazy" decoding="async">
               <div class="svc-name"><b>Spotify</b><span>Вход через Spotify</span></div>
             </div>
-            <p>Один раз укажите Client ID своего приложения из <b>Spotify Developer Dashboard</b> и скопируйте Redirect URI из карточки — дальше вход в один клик: в <b>Tishora.exe</b> открывается отдельное окно Spotify, в браузере — всплывающее окно. Tishora импортирует лайки и плейлисты, ищет треки и играет 30-секундные превью. В личном тарифе Spotify API работает только у владельца приложения с активной подпиской Spotify Premium.</p>
+            <p>Один раз укажите Client ID своего приложения из <b>Spotify Developer Dashboard</b> и скопируйте Redirect URI из карточки — дальше вход в один клик: в <b>Tishora.exe</b> вход открывается в браузере и возвращает в приложение, в веб-версии — во всплывающем окне. Tishora импортирует лайки и плейлисты, ищет треки и играет 30-секундные превью. В личном тарифе Spotify API работает только у владельца приложения с активной подпиской Spotify Premium.</p>
             <div class="svc-note">Полный трек открывается в приложении Spotify — честно и без обходных путей</div>
           </article>
         </div>
         <p class="svc-foot reveal">Сервисы отдают музыку только через собственные API и временные ссылки. Если трек недоступен для стороннего плеера или доступен лишь предпросмотр, Tishora честно покажет причину и предложит открыть его в сервисе. Без подключённого сервиса плеер не запускается — вместо него показывается экран подключения.</p>
 
         <div class="shot shot-main reveal">
-          <img src="assets/app-integrations.jpg" alt="Страница «Сервисы и интеграции» в Tishora: три компактные карточки — Яндекс Музыка, VK Музыка и Spotify" width="1440" height="900" loading="lazy">
+          <picture><source type="image/webp" srcset="assets/app-integrations.webp"><img src="assets/app-integrations.jpg" alt="Страница «Сервисы и интеграции» в Tishora: три компактные карточки — Яндекс Музыка, VK Музыка и Spotify" width="1440" height="900" loading="lazy" decoding="async"></picture>
         </div>
         <div class="shot-cap"><b>Сервисы и интеграции</b><span>Три компактные карточки, статус подключения и кнопка «Как подключить» с пошаговой инструкцией</span></div>
       </div>
@@ -244,31 +244,31 @@
           <p>Тёмный холст, один акцент и понятные зоны: навигация слева, музыка в центре, плеер всегда под рукой.</p>
         </div>
         <div class="shot shot-main reveal">
-          <img src="assets/app-main.jpg" alt="Главная страница Tishora в тёмной теме Aurora: ваши сервисы, плейлисты из подключённых сервисов, сайдбар и панель плеера" width="1440" height="900" loading="lazy">
+          <picture><source type="image/webp" srcset="assets/app-main.webp"><img src="assets/app-main.jpg" alt="Главная страница Tishora в тёмной теме Aurora: ваши сервисы, плейлисты из подключённых сервисов, сайдбар и панель плеера" width="1440" height="900" loading="lazy" decoding="async"></picture>
         </div>
-        <div class="shot-cap"><b>Главная в теме Aurora</b><span>Tishora.exe или веб-версия — интерфейс одинаковый</span></div>
+        <div class="shot-cap"><b>Главная в теме Aurora</b><span>Tishora.exe или веб-версия — одни и те же разделы и плеер</span></div>
         <div class="shot-row">
           <div class="shot-item reveal">
             <div class="shot">
-              <img src="assets/app-now.jpg" alt="Режим «Сейчас играет»: обложка трека, текст песни и визуализатор «Столбцы»" width="1440" height="900" loading="lazy">
+              <picture><source type="image/webp" srcset="assets/app-now.webp"><img src="assets/app-now.jpg" alt="Режим «Сейчас играет»: обложка трека, текст песни и визуализатор «Столбцы»" width="1440" height="900" loading="lazy" decoding="async"></picture>
             </div>
             <div class="shot-cap"><b>«Сейчас играет»</b><span>Текст песни и визуализатор «Столбцы»</span></div>
           </div>
           <div class="shot-item reveal" style="--d:.08s">
             <div class="shot">
-              <img src="assets/app-light.jpg" alt="Главный экран Tishora в светлой теме Minimal" width="1440" height="900" loading="lazy">
+              <picture><source type="image/webp" srcset="assets/app-light.webp"><img src="assets/app-light.jpg" alt="Главный экран Tishora в светлой теме Minimal" width="1440" height="900" loading="lazy" decoding="async"></picture>
             </div>
             <div class="shot-cap"><b>Светлая тема Minimal</b><span>Для дневного света и тех, кто любит посветлее</span></div>
           </div>
           <div class="shot-item reveal">
             <div class="shot">
-              <img src="assets/app-gate.jpg" alt="Экран подключения Tishora: «Подключите сервис, чтобы слушать музыку» и три карточки — Яндекс Музыка, VK Музыка и Spotify" width="1440" height="900" loading="lazy">
+              <picture><source type="image/webp" srcset="assets/app-gate.webp"><img src="assets/app-gate.jpg" alt="Экран подключения Tishora: «Подключите сервис, чтобы слушать музыку» и три карточки — Яндекс Музыка, VK Музыка и Spotify" width="1440" height="900" loading="lazy" decoding="async"></picture>
             </div>
             <div class="shot-cap"><b>Экран подключения</b><span>Пока сервис не подключён, плеер закрыт — демо-треков нет</span></div>
           </div>
           <div class="shot-item reveal" style="--d:.08s">
             <div class="shot">
-              <img src="assets/app-versions.jpg" alt="Страница «Что нового» в Tishora: версия 2.0.0 и история изменений простыми словами" width="1440" height="900" loading="lazy">
+              <picture><source type="image/webp" srcset="assets/app-versions.webp"><img src="assets/app-versions.jpg" alt="Страница «Что нового» в Tishora: версия 0.1.3 и история изменений простыми словами" width="1440" height="900" loading="lazy" decoding="async"></picture>
             </div>
             <div class="shot-cap"><b>«Что нового»</b><span>История версий простыми словами и кнопка скачивания приложения</span></div>
           </div>
@@ -293,7 +293,7 @@
               </a>
               <a class="btn btn-ghost btn-lg" href="../index.html">Открыть веб-версию</a>
             </div>
-            <p class="dl-meta">Windows 10/11 · x64 · ~30 МБ · версия 2.0.0 · бесплатно, лицензия MIT</p>
+            <p class="dl-meta">Windows 10/11 · x64 · ~8 МБ · версия 0.1.3 · бесплатно, лицензия MIT</p>
             <div class="dl-warn">
               <svg class="ico" aria-hidden="true"><use href="#i-info"/></svg>
               <span>Файл не подписан сертификатом, поэтому SmartScreen при первом запуске может спросить подтверждение: нажмите «Подробнее» → «Выполнить в любом случае».</span>
@@ -303,7 +303,7 @@
             <h3>Что внутри</h3>
             <ul>
               <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span><b>Портативный exe</b> — установка не нужна, рядом с файлом ничего не создаётся</span></li>
-              <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span><b>Встроенный локальный прокси</b> — Яндекс Музыка, VK Музыка и Spotify работают без настройки CORS</span></li>
+              <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span><b>Нативное приложение на Rust</b> — без WebView2: Яндекс Музыка, VK Музыка и Spotify работают сразу, без настройки CORS</span></li>
               <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span><b>«Что нового» и локальные файлы</b> — история версий простыми словами и MP3, WAV, FLAC, OGG, M4A с компьютера</span></li>
               <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span><b>Окно без рамки</b> — аккуратная шапка с кнопками окна и перетаскиванием за неё</span></li>
               <li><svg class="ico" aria-hidden="true"><use href="#i-check"/></svg><span><b>Тот же плеер в браузере</b> — веб-версия обновляется вместе с приложением</span></li>
@@ -328,11 +328,11 @@
           </details>
           <details>
             <summary><span>Нужно ли что-то устанавливать?</span><span class="plus" aria-hidden="true"></span></summary>
-            <div class="faq-body"><p>Нет. Tishora.exe — портативный файл: скачайте и запустите двойным кликом. Приложение работает в нативном окне через Microsoft Edge WebView2, который уже входит в Windows 10 и 11. Рядом с exe ничего не создаётся, настройки хранятся в профиле пользователя.</p></div>
+            <div class="faq-body"><p>Нет. Tishora.exe — портативный файл: скачайте и запустите двойным кликом. Приложение написано на Rust и работает в собственном нативном окне — без WebView2 и без установки. Рядом с exe ничего не создаётся, настройки хранятся в профиле пользователя.</p></div>
           </details>
           <details>
             <summary><span>Безопасно ли подключать сервисы?</span><span class="plus" aria-hidden="true"></span></summary>
-            <div class="faq-body"><p>Да. Tishora не запрашивает пароли от аккаунтов и не хранит их. Для Яндекса используется вход по коду на сайте Яндекса; для VK — окно входа VK прямо в приложении (или ссылка с <code>access_token</code> вручную); для Spotify — вход по протоколу PKCE в отдельном окне со своим Client ID приложения. Токены и ключи хранятся только в локальном хранилище на вашем устройстве и отправляются исключительно в API самих сервисов.</p></div>
+            <div class="faq-body"><p>Да. Tishora не запрашивает пароли от аккаунтов и не хранит их. Для Яндекса используется вход по коду на сайте Яндекса; для VK — страница входа VK в браузере, после которой ссылка с <code>access_token</code> вставляется в приложение; для Spotify — вход по протоколу PKCE в отдельном окне со своим Client ID приложения. Токены и ключи хранятся только в локальном хранилище на вашем устройстве и отправляются исключительно в API самих сервисов.</p></div>
           </details>
           <details>
             <summary><span>Почему Spotify требует Premium?</span><span class="plus" aria-hidden="true"></span></summary>
@@ -340,15 +340,15 @@
           </details>
           <details>
             <summary><span>Чем веб-версия отличается от приложения?</span><span class="plus" aria-hidden="true"></span></summary>
-            <div class="faq-body"><p>Интерфейс и возможности те же. Но браузер не пускает сайты к API музыкальных сервисов напрямую (CORS), поэтому в веб-версии для Яндекса и VK Музыки нужен свой CORS-прокси — готовый Cloudflare Worker лежит в папке <code>server/cloudflare-worker</code> репозитория. Spotify из браузера работает напрямую, без прокси. В Tishora.exe прокси уже встроен, и сервисы работают сразу. Локальные файлы, плейлисты и настройки одинаково работают везде.</p></div>
+            <div class="faq-body"><p>Возможности те же, а интерфейс похож: веб-версия работает в браузере, а Tishora.exe — нативное приложение на Rust (egui). Браузер не пускает сайты к API музыкальных сервисов напрямую (CORS), поэтому в веб-версии для Яндекса и VK Музыки нужен свой CORS-прокси — готовый Cloudflare Worker лежит в папке <code>server/cloudflare-worker</code> репозитория. Spotify из браузера работает напрямую, без прокси. Tishora.exe обращается к сервисам сам, поэтому прокси ему не нужен. Локальные файлы, плейлисты и настройки одинаково работают везде.</p></div>
           </details>
           <details>
             <summary><span>Куда делся демо-каталог?</span><span class="plus" aria-hidden="true"></span></summary>
-            <div class="faq-body"><p>В версии 1.1.0 мы убрали встроенные демо-треки: Tishora играет только вашу музыку. Подключите Яндекс Музыку, VK Музыку или Spotify — пока не подключён хотя бы один сервис, вместо плеера показывается экран подключения. Свои файлы можно добавить в библиотеку после входа.</p></div>
+            <div class="faq-body"><p>В версии 0.0.2-бета (бывшая 1.1.0) мы убрали встроенные демо-треки: Tishora играет только вашу музыку. Подключите Яндекс Музыку, VK Музыку или Spotify — пока не подключён хотя бы один сервис, вместо плеера показывается экран подключения. Свои файлы можно добавить в библиотеку после входа.</p></div>
           </details>
           <details>
             <summary><span>Куда делся SoundCloud?</span><span class="plus" aria-hidden="true"></span></summary>
-            <div class="faq-body"><p>В версии 1.3.0 мы убрали SoundCloud: сервис закрыл сторонним плеерам доступ к API, и воспроизведение перестало работать. Мы удалили нерабочую карточку, чтобы не тратить ваше время, и сосредоточились на трёх сервисах, которые подключаются по-настоящему: Яндекс Музыке, VK Музыке и Spotify. Старые данные SoundCloud на устройстве очищаются автоматически при обновлении.</p></div>
+            <div class="faq-body"><p>В версии 0.1.1-бета (бывшая 1.3.0) мы убрали SoundCloud: сервис закрыл сторонним плеерам доступ к API, и воспроизведение перестало работать. Мы удалили нерабочую карточку, чтобы не тратить ваше время, и сосредоточились на трёх сервисах, которые подключаются по-настоящему: Яндекс Музыке, VK Музыке и Spotify. Старые данные SoundCloud на устройстве очищаются автоматически при обновлении.</p></div>
           </details>
           <details>
             <summary><span>Почему часть треков не воспроизводится?</span><span class="plus" aria-hidden="true"></span></summary>
@@ -356,7 +356,7 @@
           </details>
           <details>
             <summary><span>Какие системные требования?</span><span class="plus" aria-hidden="true"></span></summary>
-            <div class="faq-body"><p>Для приложения — Windows 10 или 11 (x64) с Microsoft Edge WebView2. Для веб-версии подойдёт современный Chrome, Edge, Firefox или Safari. Экран от 360 пикселей в ширину: интерфейс адаптируется под узкие окна.</p></div>
+            <div class="faq-body"><p>Для приложения — Windows 10 или 11 (x64); WebView2 и установка не нужны. Для веб-версии подойдёт современный Chrome, Edge, Firefox или Safari. Экран от 360 пикселей в ширину: интерфейс адаптируется под узкие окна.</p></div>
           </details>
         </div>
       </div>

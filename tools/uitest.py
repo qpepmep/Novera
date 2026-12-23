@@ -176,14 +176,14 @@ def scenario_gate(s):
         current: ((document.querySelector('#view .release.current .release-ver b') || {}).innerText || '').trim(), changes: document.querySelectorAll('#view .release.current .release-list li').length,
         dl: [...document.querySelectorAll('#view a')].filter(a => /Скачать приложение/.test(a.innerText)).map(a => a.href), dlVisible: [...document.querySelectorAll('#view a')].some(a => /Скачать приложение/.test(a.innerText) && a.offsetParent) })""")
     print('  versions:', json.dumps(ver, ensure_ascii=False))
-    check(ver['title'] == 'Что нового' and '2.0.0' in ver['releases'] and '1.3.0' in ver['releases'] and '1.2.0' in ver['releases'] and '1.1.2' in ver['releases'] and '1.1.1' in ver['releases'] and '1.1.0' in ver['releases'] and '1.0.0' in ver['releases'] and ver['current'] == '2.0.0', 'versions page must list 2.0.0 (current), 1.3.0, 1.2.0, 1.1.2, 1.1.1, 1.1.0 and 1.0.0')
+    check(ver['title'] == 'Что нового' and all(v in ver['releases'] for v in ('0.1.3', '0.1.2-бета', '0.1.1-бета', '0.1.0-бета', '0.0.4-бета', '0.0.3-бета', '0.0.2-бета', '0.0.1-бета')) and ver['current'] == '0.1.3', 'versions page must list 0.1.3 (current), 0.1.2-бета, 0.1.1-бета, 0.1.0-бета, 0.0.4-бета, 0.0.3-бета, 0.0.2-бета and 0.0.1-бета')
     check(ver['changes'] >= 3 and ver['dlVisible'] and ver['dl'] and ver['dl'][0].endswith('/releases/latest/download/Tishora.exe'), 'web versions page must offer the exe download')
     s.shot('gate-versions')
 
     # Top bar download button with version (web only) + no native titlebar in browser.
     top = s.ev("() => { const a = document.querySelector('#topbar-download'); return { visible: !!(a && a.offsetParent), href: a && a.href, text: a ? a.innerText.replace(/\\n/g, ' ') : '', titlebar: !!document.querySelector('#titlebar').offsetParent, shellLocal: !!NP.providers.localShell }; }")
     print('  topbar:', json.dumps(top, ensure_ascii=False))
-    check(top['visible'] and top['href'].endswith('/releases/latest/download/Tishora.exe') and 'Скачать приложение' in top['text'] and '2.0.0' in top['text'], 'web top bar must show «Скачать приложение» with version')
+    check(top['visible'] and top['href'].endswith('/releases/latest/download/Tishora.exe') and 'Скачать приложение' in top['text'] and '0.1.3' in top['text'], 'web top bar must show «Скачать приложение» with version')
     check(not top['titlebar'] and not top['shellLocal'], 'native titlebar must be hidden in the web version')
 
     # Integrations: exactly 3 compact cards + «Как подключить» modal.

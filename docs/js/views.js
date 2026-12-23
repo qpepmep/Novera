@@ -85,7 +85,7 @@
       ? `<span class="svc-tile-state on">${icon('check')}Подключён</span>`
       : `<span class="svc-tile-state">${icon('plug')}Подключить</span>`;
     return `<button class="svc-tile reveal" data-action="open-integration" data-provider="${id}" style="--pc:${m.color};--pbg:${m.bg}">
-      <span class="svc-tile-logo">${esc(m.icon)}</span>
+      <img class="svc-tile-logo" src="assets/logo-${id}.svg?v=5" alt="" width="38" height="38" loading="lazy" decoding="async">
       <span class="svc-tile-main"><b>${esc(m.name)}</b><small>${esc(m.tag)}</small></span>
       ${btn}
     </button>`;
@@ -147,7 +147,7 @@
       <div class="hero-visual" aria-hidden="true">
         <div class="hero-orb orb-1"></div><div class="hero-orb orb-2"></div><div class="hero-orb orb-3"></div>
         <div class="hero-disc"><div class="hero-disc-ring"></div><img id="hero-disc-cover" src="${esc(heroCover)}" alt="" onerror="this.onerror=null;this.src='assets/logo.svg?v=4'"></div>
-        ${services.map((id) => { const m = NP.PROVIDERS_META[id]; return `<div class="hero-svc hero-svc-${id}" style="--pc:${m.color};--pbg:${m.bg}"><span>${esc(m.icon)}</span></div>`; }).join('')}
+        ${services.map((id) => { const m = NP.PROVIDERS_META[id]; return `<div class="hero-svc hero-svc-${id}" style="--pc:${m.color};--pbg:${m.bg}"><img src="assets/logo-${id}.svg?v=5" alt="" width="34" height="34" loading="lazy" decoding="async"></div>`; }).join('')}
       </div>
     </section>
     ${sections.join('')}
@@ -597,7 +597,7 @@
       </div>`;
     return `<article class="prov-card prov-${id} ${connected ? 'connected' : ''} reveal" id="prov-${id}" style="--pc:${m.color};--pbg:${m.bg}">
       <header class="prov-head">
-        <div class="prov-logo"><span>${esc(m.icon)}</span></div>
+        <div class="prov-logo"><img src="assets/logo-${id}.svg?v=5" alt="" width="48" height="48" loading="lazy" decoding="async"></div>
         <div class="prov-title"><h2>${esc(m.name)}</h2><span class="prov-tag">${esc(m.tag)}</span></div>
         <span class="prov-status ${status.connected ? (status.error ? 'err' : 'ok') : ''}"><i></i>${esc(status.label)}</span>
       </header>

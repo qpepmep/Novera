@@ -150,9 +150,14 @@
       timeEl.textContent = m + ':' + (s < 10 ? '0' + s : s);
     };
     paint();
+    var heroOnScreen = true;
+    var heroBox = bar.closest('.hero');
+    if (heroBox && 'IntersectionObserver' in window) {
+      new IntersectionObserver(function (entries) { heroOnScreen = entries[0].isIntersecting; }, { threshold: 0.01 }).observe(heroBox);
+    }
     if (!reduced) {
       setInterval(function () {
-        if (document.hidden) return;
+        if (document.hidden || !heroOnScreen) return;
         pos = (pos + 1) % (TOTAL + 1);
         paint();
       }, 1000);
