@@ -47,8 +47,8 @@ UPDATE_ALLOWED_SUFFIXES = ('.githubusercontent.com',)
 # после входа VK перенаправляет на https://oauth.vk.ru/blank.html#access_token=… — этот адрес
 # и ловит окно входа. Старый client_id 6287487 VK больше не пускает через страницу входа
 # («Unknown method passed [3]» на шаге ввода телефона/почты).
-VK_AUTH_URL = ('https://oauth.vk.com/authorize?client_id=6767438&scope=audio%2Coffline'
-               '&redirect_uri=https%3A%2F%2Foauth.vk.com%2Fblank.html&display=page&response_type=token&revoke=1')
+VK_AUTH_URL = ('https://oauth.vk.ru/authorize?client_id=6767438&scope=audio%2Coffline'
+               '&redirect_uri=https%3A%2F%2Foauth.vk.ru%2Fblank.html&display=page&response_type=token&revoke=1')
 VK_AUTH_HOSTS = {'oauth.vk.ru', 'oauth.vk.com', 'vk.com', 'm.vk.com', 'vk.ru', 'm.vk.ru'}
 VK_TEST_TOKEN = 'vk1.a.mock-token'
 # Вход в Spotify (Authorization Code + PKCE): после согласия Spotify перенаправляет на

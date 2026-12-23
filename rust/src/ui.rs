@@ -174,7 +174,7 @@ enum SyncCfg {
 
 enum Msg {
     Synced { provider: &'static str, result: Result<api::Imported, String>, cfg: Option<SyncCfg> },
-    Search(&'static str, Result<Vec<Track>, String>),
+    Search(String, &'static str, Result<Vec<Track>, String>),
     PlayReady(String, Result<Resolved, String>),
     Cover(String, Result<Vec<u8>, String>),
     YandexCode { user_code: String, url: String },
@@ -230,6 +230,7 @@ pub struct TishoraApp {
     last_query: String,
     search_pending: Option<Instant>,
     search: SearchUi,
+    catalog_tracks: HashMap<String, Track>,
     current_id: Option<String>,
     pending_play: Option<String>,
     queue: Vec<String>,
@@ -554,6 +555,7 @@ impl TishoraApp {
             last_query: String::new(),
             search_pending: None,
             search: SearchUi::default(),
+            catalog_tracks: HashMap::new(),
             current_id: None,
             pending_play: None,
             queue,
@@ -667,6 +669,7 @@ impl TishoraApp {
         for p in providers {
             let tx = self.tx.clone();
             let q = q.clone();
+            let query = q.clone();
             let mut ycfg = self.store.providers.yandex.clone();
             let vcfg = self.store.providers.vk.clone();
             let mut scfg = self.store.providers.spotify.clone();
@@ -676,7 +679,7 @@ impl TishoraApp {
                     "vk" => api::vk_search(&vcfg, &q),
                     _ => api::spotify_search(&mut scfg, &q),
                 };
-                let _ = tx.send(Msg::Search(p, res));
+                let _ = tx.send(Msg::Search(query, p, res));
             });
         }
     }
@@ -822,13 +825,19 @@ impl TishoraApp {
                     }
                 }
             }
-            Msg::Search(p, res) => {
+            Msg::Search(query, p, res) => {
+                if query != self.last_query {
+                    return;
+                }
                 self.search.in_flight = self.search.in_flight.saturating_sub(1);
                 if self.search.in_flight == 0 {
                     self.search.finished = true;
                 }
                 match res {
                     Ok(list) => {
+                        for track in &list {
+                            self.catalog_tracks.insert(track.id.clone(), track.clone());
+                        }
                         if !list.is_empty() || !self.search.groups.iter().any(|(id, _)| *id == p) {
                             self.search.groups.push((p, list));
                         }
@@ -843,7 +852,7 @@ impl TishoraApp {
                 self.pending_play = None;
                 match res {
                     Ok(Resolved::Url { cache_key, url, preview }) => {
-                        let Some(track) = self.store.find_track(&id) else { return };
+                        let Some(track) = self.find_track(&id) else { return };
                         let volume = if self.store.state.muted { 0.0 } else { self.store.state.volume };
                         self.audio.send(AudioCmd::PlayUrl {
                             id: id.clone(),
@@ -861,7 +870,7 @@ impl TishoraApp {
                         }
                     }
                     Ok(Resolved::File { path }) => {
-                        let Some(track) = self.store.find_track(&id) else { return };
+                        let Some(track) = self.find_track(&id) else { return };
                         let volume = if self.store.state.muted { 0.0 } else { self.store.state.volume };
                         self.audio.send(AudioCmd::PlayFile {
                             id: id.clone(),
@@ -1010,8 +1019,12 @@ impl TishoraApp {
         self.play = snap;
     }
 
+    fn find_track(&self, id: &str) -> Option<Track> {
+        self.store.find_track(id).or_else(|| self.catalog_tracks.get(id).cloned())
+    }
+
     fn now_track(&self) -> Option<Track> {
-        self.current_id.as_ref().and_then(|id| self.store.find_track(id))
+        self.current_id.as_ref().and_then(|id| self.find_track(id))
     }
 
     fn on_track_finished(&mut self) {
@@ -1036,8 +1049,8 @@ impl TishoraApp {
     }
 
     fn start_play_id(&mut self, id: String) {
-        let Some(track) = self.store.find_track(&id) else {
-            self.toast("Трек не найден в библиотеке. Синхронизируйте сервис ещё раз.");
+        let Some(track) = self.find_track(&id) else {
+            self.toast("Трек больше недоступен. Повторите поиск или синхронизируйте сервис.");
             return;
         };
         if track.provider == "spotify" && track.src.as_deref().unwrap_or("").is_empty() {
@@ -3155,17 +3168,64 @@ impl TishoraApp {
             self.store.state.wave_mood.clone()
         };
         let anchor = self.store.state.wave_anchor.clone();
+        let mut fingerprint = 0xcbf2_9ce4_8422_2325u64;
+        for track in self.store.providers.yandex_lib.tracks.iter()
+            .chain(self.store.providers.vk_lib.tracks.iter())
+            .chain(self.store.providers.spotify_lib.tracks.iter())
+            .chain(self.store.local.iter())
+        {
+            for part in [
+                track.id.as_str(),
+                track.title.as_str(),
+                track.artist.as_str(),
+                track.album.as_str(),
+                track.provider.as_str(),
+                track.genre.as_deref().unwrap_or(""),
+                track.src.as_deref().unwrap_or(""),
+                track.path.as_deref().unwrap_or(""),
+                track.cover.as_str(),
+            ] {
+                for byte in part.bytes().chain(std::iter::once(0)) {
+                    fingerprint ^= byte as u64;
+                    fingerprint = fingerprint.wrapping_mul(0x0000_0100_0000_01b3);
+                }
+            }
+            for byte in track.duration.to_bits().to_le_bytes()
+                .into_iter()
+                .chain([track.playable.map(|v| if v { 2 } else { 1 }).unwrap_or(0)])
+            {
+                fingerprint ^= byte as u64;
+                fingerprint = fingerprint.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        }
+        for id in &self.store.state.liked {
+            for byte in id.bytes().chain(std::iter::once(0xff)) {
+                fingerprint ^= byte as u64;
+                fingerprint = fingerprint.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        }
+        for entry in &self.store.state.history {
+            let id = entry.get("id").and_then(|v| v.as_str()).unwrap_or("");
+            for byte in id.bytes().chain(std::iter::once(0xfe)) {
+                fingerprint ^= byte as u64;
+                fingerprint = fingerprint.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        }
+        for playlist in self.store.providers.yandex_lib.playlists.iter()
+            .chain(self.store.providers.vk_lib.playlists.iter())
+            .chain(self.store.providers.spotify_lib.playlists.iter())
+        {
+            for byte in playlist.id.bytes()
+                .chain(std::iter::once(0xfd))
+                .chain(playlist.track_ids.iter().flat_map(|id| id.bytes().chain(std::iter::once(0xfc))))
+            {
+                fingerprint ^= byte as u64;
+                fingerprint = fingerprint.wrapping_mul(0x0000_0100_0000_01b3);
+            }
+        }
         let key = format!(
-            "{}|{}|{}|{}|{}|{}|{}|{}|{}",
-            mood_id,
-            anchor,
-            self.wave_seed,
-            tracks_len,
-            playlists_len,
-            self.store.state.liked.len(),
-            self.store.state.history.len(),
-            self.store.providers.yandex_lib.tracks.len(),
-            self.store.providers.vk_lib.tracks.len() + self.store.providers.spotify_lib.tracks.len(),
+            "{}|{}|{}|{}|{}|{}",
+            mood_id, anchor, self.wave_seed, tracks_len, playlists_len, fingerprint,
         );
         if self.wave.is_none() || self.wave_key != key {
             self.wave = Some(wave::build_wave(&self.store, &mood_id, &anchor, self.wave_seed));
@@ -5431,7 +5491,7 @@ impl TishoraApp {
                         return;
                     }
                     for (qi, qid) in queue_ids.iter().enumerate() {
-                        let Some(t) = self.store.find_track(qid) else { continue };
+                        let Some(t) = self.find_track(qid) else { continue };
                         let (r, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 46.0), Sense::click());
                         if !ui.is_rect_visible(r) {
                             continue;

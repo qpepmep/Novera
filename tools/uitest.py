@@ -163,7 +163,7 @@ def scenario_gate(s):
                  vkLink: a ? { href: a.getAttribute('href'), target: a.getAttribute('target'), rel: a.getAttribute('rel') || '', text: a.innerText.trim() } : null }; }""")
     print('  gate modal:', modal)
     check(modal and modal['card'] and modal['token'] and modal['steps'], 'gate card must open working provider form')
-    check(modal['vkLink'] and 'oauth.vk.com/authorize' in modal['vkLink']['href'] and 'client_id=6767438' in modal['vkLink']['href']
+    check(modal['vkLink'] and 'oauth.vk.ru/authorize' in modal['vkLink']['href'] and 'client_id=6767438' in modal['vkLink']['href']
           and modal['vkLink']['target'] == '_blank' and 'noopener' in modal['vkLink']['rel'] and 'Войти через VK' in modal['vkLink']['text'],
           'VK card must offer a «Войти через VK» OAuth link in the web version: %r' % (modal.get('vkLink'),))
     pg.keyboard.press('Escape')
@@ -314,7 +314,7 @@ def scenario_vk(s):
     s.clear_toasts()
     # Token link -> sync -> gate opens.
     s.ev("""() => { const i = document.querySelector('.gate-setup-modal #prov-vk [data-provider-field="token"]');
-        i.value = 'https://oauth.vk.com/blank.html#access_token=vk1.a.mock-token&expires_in=0&user_id=777';
+        i.value = 'https://oauth.vk.ru/blank.html#access_token=vk1.a.mock-token&expires_in=0&user_id=777';
         i.dispatchEvent(new Event('input', { bubbles: true }));
         document.querySelector('.gate-setup-modal #prov-vk [data-action="connect-provider"]').click(); return 1; }""")
     pg.wait_for_function("() => NP.providers.state.vk.live && !document.querySelector('.gate-setup-modal #prov-vk .is-loading')", timeout=12000)

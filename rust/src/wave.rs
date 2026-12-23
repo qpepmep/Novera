@@ -367,11 +367,12 @@ fn normalize(s: &str) -> String {
 }
 
 fn contains_kw(text: &str, kw: &str) -> bool {
+    let kw = normalize(kw);
     if kw.chars().count() <= 2 {
         // Короткие слова ищем только целиком, чтобы не ловить случайные совпадения.
         text.split_whitespace().any(|w| w == kw)
     } else {
-        text.contains(kw)
+        text.contains(&kw)
     }
 }
 
@@ -380,9 +381,8 @@ fn album_key(s: &str) -> String {
 }
 
 fn artist_key(s: &str) -> String {
-    let n = normalize(s);
     // «Исполнитель A, Исполнитель B» — берём первого, чтобы не плодить сущности.
-    n.split(&[',', '&', '/'][..]).next().unwrap_or("").trim().to_string()
+    normalize(s.split(&[',', '&', '/'][..]).next().unwrap_or(""))
 }
 
 /// Жанр трека: явный (если пришёл из API) или определённый по словам в названии, исполнителе и альбоме.
@@ -398,7 +398,7 @@ pub fn genre_of(track: &Track) -> Option<&'static str> {
         for w in rule.words {
             // Составные названия («daft punk», «taylor swift») точнее одиночных слов.
             let mult = if w.contains(' ') { 1.6 } else { 1.0 };
-            if !explicit.is_empty() && explicit.contains(w) {
+            if !explicit.is_empty() && contains_kw(&explicit, w) {
                 score += 8.0 * mult;
             }
             if !artist.is_empty() && contains_kw(&artist, w) {
@@ -539,7 +539,7 @@ fn wave_playable(t: &Track) -> bool {
         "spotify" => t.src.as_deref().map(|s| !s.trim().is_empty()).unwrap_or(false),
         "local" => t.path.as_deref().map(|s| !s.trim().is_empty()).unwrap_or(false),
         "yandex" | "vk" => t.playable != Some(false),
-        _ => true,
+        _ => t.playable != Some(false),
     }
 }
 
@@ -583,9 +583,24 @@ pub fn build_wave(store: &Store, mood_id: &str, anchor_album: &str, seed: u64) -
     let mood = Mood::from_id(mood_id);
     let all = store.all_tracks();
     let library_size = all.len();
-    let playable: Vec<Track> = all.iter().filter(|t| wave_playable(t)).cloned().collect();
-    let pool: Vec<Track> = if playable.is_empty() { all.clone() } else { playable };
+    let mut seen = HashSet::new();
+    let pool: Vec<Track> = all
+        .into_iter()
+        .filter(wave_playable)
+        .filter(|t| seen.insert(t.id.clone()))
+        .collect();
     let taste = Taste::build(store);
+    if pool.is_empty() {
+        return WaveResult {
+            mood,
+            tracks: Vec::new(),
+            anchor_album: None,
+            anchor_auto: anchor_album.trim().is_empty(),
+            genres: Vec::new(),
+            library_size,
+            albums: albums_from_taste(store, &taste),
+        };
+    }
 
     let anchor_req = album_key(anchor_album);
     let user_anchor = if !anchor_req.is_empty() && pool.iter().any(|t| album_key(&t.album) == anchor_req) {
@@ -595,11 +610,15 @@ pub fn build_wave(store: &Store, mood_id: &str, anchor_album: &str, seed: u64) -
     };
     let auto_album = {
         let mut best: Option<(String, f32)> = None;
-        for (k, v) in &taste.album_taste {
+        let mut albums: Vec<_> = taste.album_taste.iter().collect();
+        albums.sort_by(|(ka, va), (kb, vb)| {
+            vb.partial_cmp(va).unwrap_or(std::cmp::Ordering::Equal).then_with(|| ka.cmp(kb))
+        });
+        for (k, v) in albums {
             if k.is_empty() || !pool.iter().any(|t| album_key(&t.album) == *k) {
                 continue;
             }
-            if best.as_ref().map(|(_, b)| v > b).unwrap_or(true) {
+            if best.as_ref().map(|(bk, b)| v > b || (v == b && k < bk)).unwrap_or(true) {
                 best = Some((k.clone(), *v));
             }
         }
@@ -690,8 +709,13 @@ pub fn build_wave(store: &Store, mood_id: &str, anchor_album: &str, seed: u64) -
         for (i, (t, sc)) in scored.iter().enumerate() {
             let ar = artist_key(&t.artist);
             let ac = artist_counts.get(&ar).copied().unwrap_or(0) as f32;
-            let penalty = if ac <= 0.0 { 0.0 } else { (0.5 * ac).min(1.8) };
-            let v = *sc - penalty;
+            let penalty = if ac <= 0.0 { 0.0 } else { (1.8 * ac).min(5.4) };
+            let g = genre_of(t).unwrap_or("");
+            let genre_count = picked.iter().filter(|picked| genre_of(picked).unwrap_or("") == g).count();
+            let album = album_key(&t.album);
+            let album_count = picked.iter().filter(|picked| album_key(&picked.album) == album).count();
+            let diversity_penalty = genre_count as f32 * 0.12 + album_count as f32 * 0.35;
+            let v = *sc - penalty - diversity_penalty;
             if v > best_v {
                 best_v = v;
                 best_i = Some(i);
@@ -780,7 +804,8 @@ mod tests {
         let w = build_wave(&st, "calm", "Ночной альбом", 1);
         assert_eq!(w.anchor_album.as_deref(), Some("Ночной альбом"));
         assert!(!w.anchor_auto);
-        assert!(w.tracks.iter().take(4).all(|t| t.album == "Ночной альбом"));
+        assert!(w.tracks.iter().take(2).all(|t| t.album == "Ночной альбом"));
+        assert!(w.tracks.iter().any(|t| t.album == "Другой альбом"));
     }
 
     #[test]
@@ -805,6 +830,62 @@ mod tests {
         let w = build_wave(&st, "sad", "", 3);
         assert_eq!(w.tracks.len(), 1);
         assert_eq!(w.tracks[0].id, "y");
+    }
+
+    #[test]
+    fn no_playable_tracks_produces_an_empty_wave() {
+        let mut spotify = tr("sp", "Грустный дождь", "Осень", "Тишина", "spotify");
+        spotify.src = None;
+        spotify.playable = Some(false);
+        let st = store_with(vec![spotify], &[]);
+        let w = build_wave(&st, "sad", "", 1);
+        assert!(w.tracks.is_empty());
+        assert_eq!(w.library_size, 1);
+    }
+
+    #[test]
+    fn duplicate_track_ids_are_only_included_once() {
+        let a = tr("same", "Тихий вечер", "А", "Первый", "yandex");
+        let b = tr("same", "Тихий вечер", "А", "Второй", "yandex");
+        let st = store_with(vec![a, b], &[]);
+        let w = build_wave(&st, "calm", "", 1);
+        assert_eq!(w.tracks.len(), 1);
+    }
+
+    #[test]
+    fn keyword_normalization_matches_hyphens_and_yo() {
+        let lofi = tr("lofi", "lo-fi dreams", "Artist", "Album", "yandex");
+        let star = tr("star", "Песня о звёздах", "Artist", "Album", "yandex");
+        assert!(mood_keyword_score(&lofi, Mood::Calm) > 0.0);
+        assert!(mood_keyword_score(&star, Mood::Sleep) > 0.0);
+    }
+
+    #[test]
+    fn artist_key_uses_first_credit_before_normalizing() {
+        assert_eq!(artist_key("First Artist, Second Artist"), "first artist");
+        assert_eq!(artist_key("First Artist & Second Artist"), "first artist");
+    }
+
+    #[test]
+    fn explicitly_unplayable_unknown_provider_is_excluded() {
+        let mut track = tr("unknown", "Обычный трек", "Artist", "Album", "other");
+        track.playable = Some(false);
+        let st = store_with(vec![track], &[]);
+        assert!(build_wave(&st, "calm", "", 4).tracks.is_empty());
+    }
+
+    #[test]
+    fn generated_wave_is_stable_for_same_seed_and_varies_for_new_seed() {
+        let tracks = (0..12)
+            .map(|i| tr(&format!("t{i}"), &format!("Тихая песня {i}"), &format!("Artist {}", i % 4), &format!("Album {}", i % 3), "yandex"))
+            .collect();
+        let st = store_with(tracks, &[]);
+        let a = build_wave(&st, "calm", "", 11);
+        let b = build_wave(&st, "calm", "", 11);
+        let c = build_wave(&st, "calm", "", 12);
+        let ids = |wave: &WaveResult| wave.tracks.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&a), ids(&b));
+        assert_ne!(ids(&a), ids(&c));
     }
 
     #[test]

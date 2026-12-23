@@ -23,7 +23,7 @@ const YANDEX_SIGN_SALT: &str = "XGRlBW9FXlekgbPrRHuSiA";
 const YANDEX_API: &str = "https://api.music.yandex.net";
 
 const VK_MOBILE_CLIENT_ID: &str = "6767438";
-pub const VK_AUTH_URL: &str = "https://oauth.vk.com/authorize?client_id=6767438&scope=audio%2Coffline&redirect_uri=https%3A%2F%2Foauth.vk.com%2Fblank.html&display=page&response_type=token&revoke=1";
+pub const VK_AUTH_URL: &str = "https://oauth.vk.ru/authorize?client_id=6767438&scope=audio%2Coffline&redirect_uri=https%3A%2F%2Foauth.vk.ru%2Fblank.html&display=page&response_type=token&revoke=1";
 
 pub const SPOTIFY_SCOPES: &str = "user-read-private playlist-read-private playlist-read-collaborative user-library-read";
 const SPOTIFY_TOKEN: &str = "https://accounts.spotify.com/api/token";
@@ -888,6 +888,33 @@ pub fn yandex_device_poll(device_code: &str) -> DevicePoll {
 
 // ================================================================== VK МУЗЫКА
 
+#[cfg(test)]
+mod vk_token_tests {
+    use super::{parse_vk_token, VK_AUTH_URL};
+
+    #[test]
+    fn vk_authorization_uses_current_vk_ru_oauth_domain() {
+        assert!(VK_AUTH_URL.starts_with("https://oauth.vk.ru/authorize?"));
+        assert!(VK_AUTH_URL.contains("redirect_uri=https%3A%2F%2Foauth.vk.ru%2Fblank.html"));
+    }
+
+    #[test]
+    fn parses_vk_tokens_from_callback_urls_and_bearer_values() {
+        assert_eq!(parse_vk_token("vk1.example"), "vk1.example");
+        assert_eq!(parse_vk_token("Bearer vk1.example"), "vk1.example");
+        assert_eq!(
+            parse_vk_token("https://oauth.vk.ru/blank.html#access_token=vk1.example&expires_in=0"),
+            "vk1.example",
+        );
+    }
+
+    #[test]
+    fn does_not_treat_oauth_fragments_without_tokens_as_tokens() {
+        assert!(parse_vk_token("https://oauth.vk.ru/blank.html#error=access_denied").is_empty());
+        assert!(parse_vk_token("#expires_in=0&user_id=123").is_empty());
+    }
+}
+
 pub fn parse_vk_token(input: &str) -> String {
     let mut text = input.trim().to_string();
     if text.is_empty() {
@@ -898,6 +925,8 @@ pub fn parse_vk_token(input: &str) -> String {
         let end = tail.find(|c: char| c == '&' || c == '#' || c.is_whitespace()).unwrap_or(tail.len());
         let raw = &tail[..end];
         text = urlencoding::decode(raw).map(|s| s.into_owned()).unwrap_or_else(|_| raw.to_string());
+    } else if text.contains("oauth.vk.") || text.starts_with('#') || text.starts_with('?') {
+        return String::new();
     }
     let lower = text.to_lowercase();
     if lower.starts_with("bearer ") {
@@ -1236,7 +1265,9 @@ pub fn vk_search(cfg: &VkCfg, q: &str) -> Result<Vec<Track>, String> {
     let token = parse_vk_token(&cfg.token);
     let params = vec![("q", q.to_string()), ("count", "30".into()), ("offset", "0".into()), ("sort", "0".into()), ("autocomplete", "1".into())];
     let data = vk_api(&ag, &token, "audio.search", &params)?;
-    Ok(vk_pick_items(&data).iter().filter_map(map_vk_track).filter(|t| t.playable.unwrap_or(false)).collect())
+    // audio.search часто возвращает метаданные без прямой ссылки; resolve_vk_stream
+    // получает актуальный URL по audio.getById при нажатии Play.
+    Ok(vk_pick_items(&data).iter().filter_map(map_vk_track).collect())
 }
 
 pub fn resolve_vk_stream(cfg: &VkCfg, track: &Track) -> Result<String, String> {

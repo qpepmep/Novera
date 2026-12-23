@@ -14,7 +14,7 @@
   /* Страница входа VK (implicit flow официального приложения «VK Музыка», client_id 6767438):
      после входа VK перенаправляет на oauth.vk.ru/blank.html#access_token=… — этот адрес
      и разбирает Tishora. */
-  NP.VK_AUTH_URL = 'https://oauth.vk.com/authorize?client_id=6767438&scope=audio%2Coffline&redirect_uri=https%3A%2F%2Foauth.vk.com%2Fblank.html&display=page&response_type=token&revoke=1';
+  NP.VK_AUTH_URL = 'https://oauth.vk.ru/authorize?client_id=6767438&scope=audio%2Coffline&redirect_uri=https%3A%2F%2Foauth.vk.ru%2Fblank.html&display=page&response_type=token&revoke=1';
 
   /* История версий — простыми словами, без технических подробностей. */
   NP.CHANGELOG = [
@@ -32,7 +32,7 @@
       ],
     },
     {
-      version: '0.1.2-бета', date: '22 декабря 2026', title: 'Новое имя и логотип — Tishora', current: true,
+      version: '0.1.2-бета', date: '22 декабря 2026', title: 'Новое имя и логотип — Tishora', current: false,
       summary: 'Плеер сменил имя на Tishora и получил новый логотип: белая буква «T» с двумя орбитальными росчерками вокруг на тёмном фоне. Всё сохранённое — сервисы, плейлисты, настройки и локальные файлы — переезжает автоматически.',
       changes: [
         { icon: 'sparkles', text: 'Tishora — новое имя плеера: «тишина» и «аврора» в одном слове. Новый логотип — строгая белая буква «T» с двумя орбитальными росчерками вокруг, как у наклонной орбиты, на тёмном скруглённом квадрате.' },
