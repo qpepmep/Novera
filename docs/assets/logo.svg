@@ -4,9 +4,34 @@
       <stop offset="0" stop-color="#101216"/>
       <stop offset="1" stop-color="#07080b"/>
     </linearGradient>
+    <filter id="greenGlow" x="-60%" y="-60%" width="220%" height="220%">
+      <feGaussianBlur stdDeviation="7" result="blur"/>
+      <feColorMatrix in="blur" type="matrix"
+        values="0 0 0 0 0.30
+                0 0 0 0 1.00
+                0 0 0 0 0.20
+                0 0 0 0.95 0" result="greenBlur"/>
+      <feMerge>
+        <feMergeNode in="greenBlur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <filter id="greenCore" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="2.2" result="blur"/>
+      <feColorMatrix in="blur" type="matrix"
+        values="0 0 0 0 0.35
+                0 0 0 0 1.00
+                0 0 0 0 0.25
+                0 0 0 0 0.75"/>
+    </filter>
   </defs>
   <rect width="256" height="256" rx="56" fill="url(#bg)"/>
   <rect x="1" y="1" width="254" height="254" rx="55" fill="none" stroke="#ffffff" stroke-opacity=".1" stroke-width="2"/>
+  <g fill="#9cff78" opacity=".9" filter="url(#greenGlow)">
+    <path d="M84 80H188L168 98H139V153L113 165V98H62Z"/>
+    <path d="M126 70C141 60 163 53 186 54C207 55 220 69 215 89C210 107 190 119 158 128C181 113 197 99 199 86C201 73 190 66 174 68C157 70 141 71 126 70Z"/>
+    <path d="M92 120C80 134 64 148 54 161C43 176 57 187 84 185C109 183 131 172 143 155C131 164 112 170 92 171C72 171 63 165 71 155C79 145 86 133 92 120Z"/>
+  </g>
   <g fill="#ffffff">
     <path d="M84 80H188L168 98H139V153L113 165V98H62Z"/>
     <path d="M126 70C141 60 163 53 186 54C207 55 220 69 215 89C210 107 190 119 158 128C181 113 197 99 199 86C201 73 190 66 174 68C157 70 141 71 126 70Z"/>
