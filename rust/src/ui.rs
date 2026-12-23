@@ -962,7 +962,7 @@ impl TishoraApp {
                 self.next_update_check = Instant::now() + Duration::from_secs(4 * 3600);
                 match res {
                     Ok(Some(info)) => {
-                        self.toast(format!("Доступна версия {}", info.version));
+                        self.toast(format!("Обновить до {}", info.version));
                         self.update.info = Some(info);
                         self.update.error = None;
                     }
