@@ -130,7 +130,7 @@
         const m = NP.PROVIDERS_META[id];
         const on = connected.indexOf(id) >= 0;
         return `<button class="gate-card ${on ? 'on' : ''}" data-gate="${id}" type="button" style="--pc:${m.color};--pbg:${m.bg}">
-          <span class="gate-card-logo">${esc(m.icon)}</span>
+          <span class="gate-card-logo"><img src="assets/logo-${id}.svg?v=5" alt=""></span>
           <span class="gate-card-main"><b>${esc(m.name)}</b><small>${on ? 'Подключён' : esc(m.tag)}</small></span>
           <span class="gate-card-go">${on ? icon('check') : icon('chevron-right')}</span>
         </button>`;

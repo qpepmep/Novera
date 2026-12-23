@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Проверка опубликованной Tishora 2.0.x (GitHub Pages + лендинг + exe) в headless Chrome.
+"""Проверка опубликованной Tishora 0.1.x (GitHub Pages + лендинг + exe) в headless Chrome.
 
 Использование:  python -X utf8 tools/smoke_live.py [url]
 По умолчанию проверяется https://qpepmep.github.io/Tishora/.
@@ -127,7 +127,7 @@ def main():
             services: [...document.querySelectorAll('#services .svc-card')].map(c => ((c.querySelector('.svc-name b') || {}).innerText || '').trim()),
             imgs: [...document.querySelectorAll('img')].map(i => ({ src: i.getAttribute('src'), ok: i.complete && i.naturalWidth > 0 })),
             exeLinks: [...document.querySelectorAll('a')].filter(a => /releases\\/latest\\/download\\/Tishora\\.exe/.test(a.href)).length,
-            hasFaq: /Куда делся демо-каталог/.test(document.body.innerText), hasNew: /2\\.0\\.0/.test(document.body.innerText), hasVk: /Войти через VK/.test(document.body.innerText),
+            hasFaq: /Куда делся демо-каталог/.test(document.body.innerText), hasNew: /0\\.1\\.3/.test(document.body.innerText), hasVk: /Войти через VK/.test(document.body.innerText),
             hasSoundcloudFaq: /Куда делся SoundCloud/.test(document.body.innerText), hasSpotifyPremiumFaq: /Почему Spotify требует Premium/.test(document.body.innerText), text: document.body.innerText.replace(/\\s+/g, ' '),
         })""")
         bad_imgs = [i for i in site['imgs'] if not i['ok']]
@@ -136,7 +136,7 @@ def main():
         assert site['services'] == ['Яндекс Музыка', 'VK Музыка', 'Spotify'], 'landing services wrong: %r' % (site['services'],)
         assert not bad_imgs, 'broken landing images: %r' % (bad_imgs,)
         assert site['exeLinks'] >= 3 and site['hasFaq'] and site['hasNew'] and site['hasVk'] and site['hasSoundcloudFaq'] and site['hasSpotifyPremiumFaq'], 'landing content outdated'
-        assert '3 сервиса музыки' in site['text'] and 'версия 2.0.0' in site['text'] and 'четыре компактные' not in site['text'] and 'Spotify Premium' in site['text'], 'landing stats/version/cards text outdated'
+        assert '3 сервиса музыки' in site['text'] and 'версия 0.1.3' in site['text'] and 'четыре компактные' not in site['text'] and 'Spotify Premium' in site['text'], 'landing stats/version/cards text outdated'
 
         print('console errors:', json.dumps(errors, ensure_ascii=False))
         print('console warnings:', json.dumps(warnings[:10], ensure_ascii=False))
