@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const APP_NAME: &str = "Tishora";
-pub const APP_VERSION: &str = "0.1.4";
+pub const APP_VERSION: &str = "0.1.5";
 pub const UPDATE_API_URL: &str = "https://api.github.com/repos/qpepmep/Tishora/releases/latest";
 pub const UPDATE_RELEASES_URL: &str = "https://github.com/qpepmep/Tishora/releases";
 
@@ -152,6 +152,21 @@ pub struct UserInfo {
 pub struct AppState {
     #[serde(default = "default_theme")]
     pub theme: String,
+    /// Принудительно использовать тёмную основу в обычном и Liquid Glass режимах.
+    #[serde(default)]
+    pub dark_mode: bool,
+    /// Использовать полупрозрачное оформление Liquid Glass.
+    #[serde(default)]
+    pub liquid_glass: bool,
+    /// Индекс цветового акцента Liquid Glass (0..10; 10 — «Стандарт» — акцент темы).
+    #[serde(default = "default_glass_color")]
+    pub glass_color: u8,
+    /// Матовость Liquid Glass: 0 — прозрачнее, 100 — плотнее.
+    #[serde(default = "default_glass_matte")]
+    pub glass_matte: u8,
+    /// Насколько заметен эффект системного размытия за стеклом.
+    #[serde(default = "default_glass_blur")]
+    pub glass_blur: u8,
     #[serde(default = "default_volume")]
     pub volume: f32,
     #[serde(default)]
@@ -179,6 +194,9 @@ pub struct AppState {
 }
 
 fn default_theme() -> String { "aurora".into() }
+fn default_glass_color() -> u8 { 10 }
+fn default_glass_matte() -> u8 { 0 }
+fn default_glass_blur() -> u8 { 18 }
 fn default_volume() -> f32 { 0.7 }
 fn default_repeat() -> String { "off".into() }
 
@@ -286,6 +304,9 @@ impl Store {
         let mut st = migrate_from_webview().unwrap_or_default();
         st.version = 3;
         st.migration_done = true;
+        st.state.glass_color = default_glass_color();
+        st.state.glass_matte = default_glass_matte();
+        st.state.glass_blur = default_glass_blur();
         if st.yandex_device_id.is_empty() {
             st.yandex_device_id = format!("tishora-{}", random_hex(12));
         }

@@ -358,21 +358,52 @@ const GENRE_RULES: &[GenreRule] = &[
 ];
 
 fn normalize(s: &str) -> String {
-    s.to_lowercase()
-        .replace('ё', "е")
-        .replace(['«', '»', '“', '”', '"', '\'', '(', ')', '[', ']', ',', '.', '!', '?', ';', ':', '—', '–', '-'], " ")
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    let mut out = String::with_capacity(s.len());
+    let mut pending_space = false;
+    for ch in s.chars() {
+        let lower = ch.to_lowercase().next().unwrap_or(ch);
+        let mapped = match if lower == 'ё' { 'е' } else { lower } {
+            '«' | '»' | '“' | '”' | '"' | '\'' | '(' | ')' | '[' | ']' | ',' | '.' | '!' | '?'
+            | ';' | ':' | '—' | '–' | '-' => ' ',
+            other => other,
+        };
+        if mapped.is_whitespace() {
+            if !out.is_empty() {
+                pending_space = true;
+            }
+        } else {
+            if pending_space {
+                out.push(' ');
+                pending_space = false;
+            }
+            out.push(mapped);
+        }
+    }
+    out
 }
 
-fn contains_kw(text: &str, kw: &str) -> bool {
-    let kw = normalize(kw);
+/// Нормализованный вид ключевого слова. Словарей много, а треков — тысячи,
+/// поэтому нормализуем каждое слово один раз, а не для каждого поля каждого трека.
+fn normalized_kw(kw: &'static str) -> &'static str {
+    use std::collections::HashMap;
+    use std::sync::{Mutex, OnceLock};
+    static CACHE: OnceLock<Mutex<HashMap<&'static str, &'static str>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    if let Some(found) = cache.lock().unwrap().get(kw).copied() {
+        return found;
+    }
+    let norm: &'static str = Box::leak(normalize(kw).into_boxed_str());
+    cache.lock().unwrap().insert(kw, norm);
+    norm
+}
+
+fn contains_kw(text: &str, kw: &'static str) -> bool {
+    let kw = normalized_kw(kw);
     if kw.chars().count() <= 2 {
         // Короткие слова ищем только целиком, чтобы не ловить случайные совпадения.
         text.split_whitespace().any(|w| w == kw)
     } else {
-        text.contains(&kw)
+        text.contains(kw)
     }
 }
 
@@ -602,8 +633,23 @@ pub fn build_wave(store: &Store, mood_id: &str, anchor_album: &str, seed: u64) -
         };
     }
 
+    struct Candidate {
+        track: Track,
+        artist: String,
+        album: String,
+        genre: Option<&'static str>,
+        score: f32,
+    }
+    // Метаданные каждого трека считаем один раз. Раньше genre_of()/album_key()/
+    // artist_key() вызывались заново внутри жадного отбора (O(limit * N * limit)),
+    // и на большой синхронизированной библиотеке «Главная» зависала.
+    let mut meta: Vec<(String, String, Option<&'static str>)> = Vec::with_capacity(pool.len());
+    for t in &pool {
+        meta.push((artist_key(&t.artist), album_key(&t.album), genre_of(t)));
+    }
+
     let anchor_req = album_key(anchor_album);
-    let user_anchor = if !anchor_req.is_empty() && pool.iter().any(|t| album_key(&t.album) == anchor_req) {
+    let user_anchor = if !anchor_req.is_empty() && meta.iter().any(|(_, a, _)| *a == anchor_req) {
         Some(anchor_req.clone())
     } else {
         None
@@ -615,7 +661,7 @@ pub fn build_wave(store: &Store, mood_id: &str, anchor_album: &str, seed: u64) -
             vb.partial_cmp(va).unwrap_or(std::cmp::Ordering::Equal).then_with(|| ka.cmp(kb))
         });
         for (k, v) in albums {
-            if k.is_empty() || !pool.iter().any(|t| album_key(&t.album) == *k) {
+            if k.is_empty() || !meta.iter().any(|(_, a, _)| a == k) {
                 continue;
             }
             if best.as_ref().map(|(bk, b)| v > b || (v == b && k < bk)).unwrap_or(true) {
@@ -627,21 +673,20 @@ pub fn build_wave(store: &Store, mood_id: &str, anchor_album: &str, seed: u64) -
     let anchor_auto = user_anchor.is_none();
     let anchor_key = user_anchor.clone().or_else(|| auto_album.clone());
     let anchor_orig: Option<String> = anchor_key.as_ref().and_then(|k| {
-        pool.iter()
-            .find(|t| album_key(&t.album) == *k)
-            .map(|t| t.album.trim().to_string())
+        meta.iter()
+            .position(|(_, a, _)| a == k)
+            .map(|i| pool[i].album.trim().to_string())
     });
 
     let mut anchor_artists: HashSet<String> = HashSet::new();
     let mut anchor_genres: HashMap<&'static str, usize> = HashMap::new();
     if let Some(ak) = &anchor_key {
-        for t in &pool {
-            if album_key(&t.album) == *ak {
-                let ar = artist_key(&t.artist);
+        for (ar, akey, genre) in &meta {
+            if akey == ak {
                 if !ar.is_empty() {
-                    anchor_artists.insert(ar);
+                    anchor_artists.insert(ar.clone());
                 }
-                if let Some(g) = genre_of(t) {
+                if let Some(g) = *genre {
                     *anchor_genres.entry(g).or_insert(0) += 1;
                 }
             }
@@ -652,14 +697,14 @@ pub fn build_wave(store: &Store, mood_id: &str, anchor_album: &str, seed: u64) -
         .max_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(b.0)))
         .map(|(g, _)| g);
 
-    let mut scored: Vec<(Track, f32)> = Vec::with_capacity(pool.len());
-    for t in &pool {
+    let mut candidates: Vec<Candidate> = Vec::with_capacity(pool.len());
+    for (i, t) in pool.iter().enumerate() {
+        let (ar, akey, genre) = &meta[i];
         let mut score = 0.0f32;
         // 1. Настроение: ключевые слова в названии, исполнителе, альбоме.
         score += mood_keyword_score(t, mood);
         // 2. Жанр трека и жанр альбома-опоры.
-        let genre = genre_of(t);
-        if let Some(g) = genre {
+        if let Some(g) = *genre {
             score += mood.genre_weight(g) * 1.7;
             if anchor_genre == Some(g) {
                 score += 0.9;
@@ -667,13 +712,10 @@ pub fn build_wave(store: &Store, mood_id: &str, anchor_album: &str, seed: u64) -
         }
         // 3. Опора на альбом: сам альбом и его исполнители.
         if let Some(ak) = &anchor_key {
-            if album_key(&t.album) == *ak {
+            if akey == ak {
                 score += if anchor_auto { 2.7 } else { 5.2 };
-            } else {
-                let ar = artist_key(&t.artist);
-                if !ar.is_empty() && anchor_artists.contains(&ar) {
-                    score += if anchor_auto { 0.7 } else { 1.8 };
-                }
+            } else if !ar.is_empty() && anchor_artists.contains(ar) {
+                score += if anchor_auto { 0.7 } else { 1.8 };
             }
         }
         // 4. Вкусы: лайки, история, плейлисты.
@@ -686,56 +728,61 @@ pub fn build_wave(store: &Store, mood_id: &str, anchor_album: &str, seed: u64) -
         if taste.playlist_ids.contains(&t.id) {
             score += 0.3;
         }
-        let akey = album_key(&t.album);
         if !akey.is_empty() {
-            let at = taste.album_taste.get(&akey).copied().unwrap_or(0.0);
+            let at = taste.album_taste.get(akey).copied().unwrap_or(0.0);
             score += at.min(3.0) * 0.12;
         }
         // 5. Длительность под настроение.
         score += mood.duration_bonus(t.duration);
         // 6. Немного случайности, чтобы «Другая волна» давала новый порядок.
         score += jitter(&t.id, seed, mood.id()) * 1.15;
-        scored.push((t.clone(), score));
+        candidates.push(Candidate {
+            track: t.clone(),
+            artist: ar.clone(),
+            album: akey.clone(),
+            genre: *genre,
+            score,
+        });
     }
 
-    let total = scored.len();
-    let limit = total.min(32);
+    let limit = candidates.len().min(32);
     // Жадный выбор с мягким штрафом за повтор исполнителя — волна не превращается в один альбом.
+    // Счётчики уже выбранных треков обновляем инкрементально, а не пересканируем picked
+    // и не пересчитываем жанры/альбомы заново на каждой итерации.
     let mut artist_counts: HashMap<String, usize> = HashMap::new();
+    let mut genre_counts: HashMap<&'static str, usize> = HashMap::new();
+    let mut album_counts: HashMap<String, usize> = HashMap::new();
     let mut picked: Vec<Track> = Vec::with_capacity(limit);
     for _ in 0..limit {
         let mut best_i: Option<usize> = None;
         let mut best_v = f32::NEG_INFINITY;
-        for (i, (t, sc)) in scored.iter().enumerate() {
-            let ar = artist_key(&t.artist);
-            let ac = artist_counts.get(&ar).copied().unwrap_or(0) as f32;
+        for (i, c) in candidates.iter().enumerate() {
+            let ac = artist_counts.get(&c.artist).copied().unwrap_or(0) as f32;
             let penalty = if ac <= 0.0 { 0.0 } else { (1.8 * ac).min(5.4) };
-            let g = genre_of(t).unwrap_or("");
-            let genre_count = picked.iter().filter(|picked| genre_of(picked).unwrap_or("") == g).count();
-            let album = album_key(&t.album);
-            let album_count = picked.iter().filter(|picked| album_key(&picked.album) == album).count();
+            let g = c.genre.unwrap_or("");
+            let genre_count = genre_counts.get(g).copied().unwrap_or(0);
+            let album_count = album_counts.get(&c.album).copied().unwrap_or(0);
             let diversity_penalty = genre_count as f32 * 0.12 + album_count as f32 * 0.35;
-            let v = *sc - penalty - diversity_penalty;
+            let v = c.score - penalty - diversity_penalty;
             if v > best_v {
                 best_v = v;
                 best_i = Some(i);
             }
         }
         let Some(i) = best_i else { break };
-        let (t, _) = scored.swap_remove(i);
-        let ar = artist_key(&t.artist);
-        *artist_counts.entry(ar).or_insert(0) += 1;
-        picked.push(t);
+        let chosen = candidates.swap_remove(i);
+        *artist_counts.entry(chosen.artist).or_insert(0) += 1;
+        *genre_counts.entry(chosen.genre.unwrap_or("")).or_insert(0) += 1;
+        *album_counts.entry(chosen.album).or_insert(0) += 1;
+        picked.push(chosen.track);
     }
 
     // Жанры подобранных треков — для подписи «Жанр: …».
-    let mut gcounts: HashMap<&'static str, usize> = HashMap::new();
-    for t in &picked {
-        if let Some(g) = genre_of(t) {
-            *gcounts.entry(g).or_insert(0) += 1;
-        }
-    }
-    let mut genres: Vec<(String, usize)> = gcounts.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+    let mut genres: Vec<(String, usize)> = genre_counts
+        .into_iter()
+        .filter(|(k, _)| !k.is_empty())
+        .map(|(k, v)| (k.to_string(), v))
+        .collect();
     genres.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
 
     WaveResult {
@@ -902,5 +949,28 @@ mod tests {
         assert_eq!(w1.tracks.len(), 6);
         assert_eq!(w2.tracks.len(), 6);
         assert!(w1.tracks.iter().filter(|t| t.album == "Любимый альбом").count() >= 2);
+    }
+
+    #[test]
+    fn large_synced_library_builds_wave_without_slowing_down() {
+        // Регрессия: раньше genre_of() пересчитывался внутри O(limit * N * limit)
+        // и «Главная» зависала после синхронизации большой библиотеки.
+        let tracks = (0..400)
+            .map(|i| {
+                tr(
+                    &format!("big{i}"),
+                    &format!("Ночной город и звёзды {}", i),
+                    &format!("Исполнитель {}", i % 37),
+                    &format!("Альбом {}", i % 53),
+                    "yandex",
+                )
+            })
+            .collect();
+        let st = store_with(tracks, &[]);
+        let started = std::time::Instant::now();
+        let w = build_wave(&st, "calm", "", 7);
+        let elapsed = started.elapsed();
+        assert_eq!(w.tracks.len(), 32);
+        assert!(elapsed.as_secs_f32() < 5.0, "build_wave took {:?}", elapsed);
     }
 }

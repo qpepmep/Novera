@@ -37,6 +37,24 @@ pub struct Imported {
     pub playlists: Vec<Playlist>,
 }
 
+/// Нестримовые результаты каталожного поиска. Треки остаются `Track`,
+/// чтобы ими можно было сразу управлять очередью и плеером.
+#[derive(Clone, Debug, Default)]
+pub struct CatalogSearch {
+    pub tracks: Vec<Track>,
+    pub artists: Vec<SearchEntity>,
+    pub albums: Vec<SearchEntity>,
+    pub playlists: Vec<SearchEntity>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct SearchEntity {
+    pub title: String,
+    pub subtitle: String,
+    pub cover: String,
+    pub url: String,
+}
+
 // ------------------------------------------------------------------ HTTP-помощники
 
 fn agent(timeout_secs: u64) -> ureq::Agent {
@@ -288,6 +306,7 @@ pub fn sync_spotify(cfg: &mut SpotifyCfg) -> Result<Imported, String> {
         let mut tracks: Vec<Track> = Vec::new();
         let mut playlists: Vec<Playlist> = Vec::new();
         let mut seen = std::collections::HashSet::new();
+        let mut liked_track_ids = Vec::new();
         let mut add = |t: Option<Track>, tracks: &mut Vec<Track>| {
             if let Some(t) = t {
                 if seen.insert(t.id.clone()) {
@@ -297,16 +316,19 @@ pub fn sync_spotify(cfg: &mut SpotifyCfg) -> Result<Imported, String> {
         };
         let mut first_err: Option<String> = None;
 
-        // Любимые треки: до 6 страниц по 50 = 300 треков.
+        // Любимые треки: до 20 страниц по 50 = 1000 треков.
         let mut url = "/me/tracks?limit=50".to_string();
         let mut pages = 0;
-        while !url.is_empty() && pages < 6 {
+        while !url.is_empty() && pages < 20 {
             match spotify_get(cfg, &url) {
                 Ok(page) => {
                     if let Some(items) = page.get("items").and_then(|x| x.as_array()) {
                         for it in items {
                             if let Some(t) = it.get("track") {
-                                add(map_spotify_track(t), &mut tracks);
+                                if let Some(mapped) = map_spotify_track(t) {
+                                    liked_track_ids.push(mapped.id.clone());
+                                    add(Some(mapped), &mut tracks);
+                                }
                             }
                         }
                     }
@@ -322,11 +344,12 @@ pub fn sync_spotify(cfg: &mut SpotifyCfg) -> Result<Imported, String> {
             pages += 1;
         }
 
-        // Плейлисты: до 100 в списке, у первых 12 импортируем до 200 треков.
+        // Плейлисты: загружаем все страницы списка; содержимое плейлиста читаем
+        // постранично с верхним пределом 1000 треков на один запуск синхронизации.
         let mut pls: Vec<Value> = Vec::new();
         let mut url = "/me/playlists?limit=50".to_string();
         let mut pages = 0;
-        while !url.is_empty() && pages < 2 {
+        while !url.is_empty() && pages < 20 && pls.len() < 1000 {
             match spotify_get(cfg, &url) {
                 Ok(page) => {
                     if let Some(items) = page.get("items").and_then(|x| x.as_array()) {
@@ -343,7 +366,7 @@ pub fn sync_spotify(cfg: &mut SpotifyCfg) -> Result<Imported, String> {
             }
             pages += 1;
         }
-        for pl in pls.iter().take(12) {
+        for pl in &pls {
             let pl_id = field(pl, "id");
             if pl_id.is_empty() {
                 continue;
@@ -352,7 +375,7 @@ pub fn sync_spotify(cfg: &mut SpotifyCfg) -> Result<Imported, String> {
             let mut url = format!("/playlists/{}/tracks?limit=100", urlencoding::encode(&pl_id));
             let mut pages = 0;
             let mut ok_any = true;
-            while !url.is_empty() && pages < 2 {
+            while !url.is_empty() && pages < 10 && pl_tracks.len() < 1000 {
                 match spotify_get(cfg, &url) {
                     Ok(full) => {
                         if let Some(items) = full.get("items").and_then(|x| x.as_array()) {
@@ -392,6 +415,19 @@ pub fn sync_spotify(cfg: &mut SpotifyCfg) -> Result<Imported, String> {
                 ..Default::default()
             });
         }
+        liked_track_ids.truncate(1000);
+        if !liked_track_ids.is_empty() {
+            playlists.push(Playlist {
+                id: "spotify:pl:liked".into(),
+                provider: "spotify".into(),
+                title: "Понравилось".into(),
+                description: "Треки, сохранённые в Spotify".into(),
+                track_ids: liked_track_ids,
+                external_url: Some("https://open.spotify.com/collection/tracks".into()),
+                count: Some(tracks.len() as i64),
+                ..Default::default()
+            });
+        }
         if tracks.is_empty() {
             if let Some(e) = first_err {
                 return Err(spotify_friendly_error(&e));
@@ -408,6 +444,153 @@ pub fn spotify_search(cfg: &mut SpotifyCfg, q: &str) -> Result<Vec<Track>, Strin
     Ok(data.get("tracks").and_then(|t| t.get("items")).and_then(|x| x.as_array())
         .map(|a| a.iter().filter_map(map_spotify_track).collect())
         .unwrap_or_default())
+}
+
+/// Поиск по нескольким типам каталога. Пагинация ограничена двумя страницами,
+/// чтобы длинные запросы не создавать лишнюю нагрузку на сервисы.
+pub fn spotify_catalog_search(cfg: &mut SpotifyCfg, q: &str) -> Result<CatalogSearch, String> {
+    let mut out = CatalogSearch::default();
+    let mut seen = std::collections::HashSet::new();
+    for offset in [0, 10] {
+        let path = format!(
+            "/search?type=track,artist,album,playlist&limit=10&offset={}&q={}",
+            offset,
+            urlencoding::encode(q)
+        );
+        let data = spotify_get(cfg, &path).map_err(|e| spotify_friendly_error(&e))?;
+        if let Some(items) = data.get("tracks").and_then(|v| v.get("items")).and_then(Value::as_array) {
+            for raw in items {
+                if let Some(t) = map_spotify_track(raw) {
+                    if seen.insert(t.id.clone()) { out.tracks.push(t); }
+                }
+            }
+        }
+        for (key, target) in [
+            ("artists", &mut out.artists),
+            ("albums", &mut out.albums),
+            ("playlists", &mut out.playlists),
+        ] {
+            if let Some(items) = data.get(key).and_then(|v| v.get("items")).and_then(Value::as_array) {
+                for raw in items {
+                    let title = field(raw, "name");
+                    if title.is_empty() { continue; }
+                    let cover = raw.get("images").and_then(Value::as_array)
+                        .and_then(|a| a.first()).map(|v| field(v, "url")).unwrap_or_default();
+                    let subtitle = if key == "artists" {
+                        field(raw, "type")
+                    } else if key == "albums" {
+                        raw.get("artists").and_then(Value::as_array)
+                            .map(|a| a.iter().map(|x| field(x, "name")).filter(|s| !s.is_empty()).collect::<Vec<_>>().join(", "))
+                            .unwrap_or_default()
+                    } else {
+                        field(raw.get("owner").unwrap_or(&Value::Null), "display_name")
+                    };
+                    let url = raw.get("external_urls").map(|v| field(v, "spotify")).unwrap_or_default();
+                    if !target.iter().any(|e| e.title == title && e.url == url) {
+                        target.push(SearchEntity { title, subtitle, cover, url });
+                    }
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Яндекс отдаёт сразу несколько типов каталога в `/search?type=all`.
+pub fn yandex_catalog_search(cfg: &mut YandexCfg, q: &str) -> Result<CatalogSearch, String> {
+    let ag = agent(20);
+    let mut out = CatalogSearch::default();
+    let mut seen = std::collections::HashSet::new();
+    for page in 0..2 {
+        let path = format!("/search?text={}&type=all&page={}&nocorrect=false", urlencoding::encode(q), page);
+        let data = yandex_get(&ag, cfg, &path).map_err(|e| yandex_friendly_error(&e))?;
+        let result = data.get("result").unwrap_or(&Value::Null);
+        let tracks = result.get("tracks").and_then(|v| v.get("results")).and_then(Value::as_array);
+        if let Some(items) = tracks {
+            for raw in items {
+                if let Some(t) = map_yandex_track(raw) {
+                    if seen.insert(t.id.clone()) { out.tracks.push(t); }
+                }
+            }
+        }
+        for (key, dest) in [
+            ("artists", &mut out.artists),
+            ("albums", &mut out.albums),
+            ("playlists", &mut out.playlists),
+        ] {
+            let items = result.get(key).and_then(|v| v.get("results")).and_then(Value::as_array);
+            if let Some(items) = items {
+                for raw in items {
+                    let title = field(raw, "name");
+                    let title = if title.is_empty() { field(raw, "title") } else { title };
+                    if title.is_empty() { continue; }
+                    let cover_uri = field(raw, "coverUri");
+                    let cover = if cover_uri.is_empty() { String::new() } else {
+                        format!("https://{}", cover_uri.replace("%%", "400x400"))
+                    };
+                    let subtitle = field(raw, "description");
+                    let url = field(raw, "url");
+                    if !dest.iter().any(|e| e.title == title && e.url == url) {
+                        dest.push(SearchEntity { title, subtitle, cover, url });
+                    }
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Рекомендации Яндекс Музыки через Rotor. На каждой сессии ограничиваемся
+/// одной короткой порцией и оставляем Rotor queue в памяти только на время запроса.
+pub fn yandex_wave(cfg: &mut YandexCfg) -> Result<Vec<Track>, String> {
+    let ag = agent(20);
+    let status = yandex_get(&ag, cfg, "/account/status").map_err(|e| yandex_friendly_error(&e))?;
+    let uid = status.get("result").and_then(|r| r.get("account")).map(|a| field(a, "uid")).unwrap_or_default();
+    if uid.is_empty() { return Err("Яндекс не вернул ID аккаунта для «Моей волны».".into()); }
+    let path = format!("/rotor/station/user:{}/tracks", urlencoding::encode(&uid));
+    let data = yandex_get(&ag, cfg, &path).map_err(|e| yandex_friendly_error(&e))?;
+    let mut out = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    if let Some(items) = data.get("result").and_then(Value::as_array) {
+        for raw in items.iter().take(50) {
+            let raw = raw.get("track").unwrap_or(raw);
+            if let Some(t) = map_yandex_track(raw) {
+                if seen.insert(t.id.clone()) { out.push(t); }
+            }
+        }
+    }
+    if out.is_empty() { return Err("Яндекс Rotor пока не вернул рекомендации. Попробуйте позже.".into()); }
+    Ok(out)
+}
+
+/// Рекомендации VK Audio; API может запрещать метод отдельным типам токена.
+pub fn vk_wave(cfg: &VkCfg) -> Result<Vec<Track>, String> {
+    let ag = agent(20);
+    let token = parse_vk_token(&cfg.token);
+    let data = vk_api(&ag, &token, "audio.getRecommendations", &[
+        ("count", "50".into()),
+        ("shuffle", "1".into()),
+    ])?;
+    let mut seen = std::collections::HashSet::new();
+    let tracks: Vec<_> = vk_pick_items(&data).iter().filter_map(map_vk_track)
+        .filter(|t| seen.insert(t.id.clone())).collect();
+    if tracks.is_empty() { return Err("VK не вернул рекомендации. Проверьте доступ токена к VK Музыке.".into()); }
+    Ok(tracks)
+}
+
+/// Spotify Recommendations API, seeded by liked/recent tracks known to this profile.
+pub fn spotify_wave(cfg: &mut SpotifyCfg, seed_ids: &[String]) -> Result<Vec<Track>, String> {
+    let seeds = seed_ids.iter().filter_map(|id| id.strip_prefix("spotify:"))
+        .take(5).collect::<Vec<_>>().join(",");
+    if seeds.is_empty() {
+        return Err("Для рекомендаций Spotify сначала сохраните или включите несколько треков Spotify.".into());
+    }
+    let path = format!("/recommendations?limit=50&seed_tracks={}", urlencoding::encode(&seeds));
+    let data = spotify_get(cfg, &path).map_err(|e| spotify_friendly_error(&e))?;
+    let tracks: Vec<_> = data.get("tracks").and_then(Value::as_array)
+        .map(|a| a.iter().filter_map(map_spotify_track).collect()).unwrap_or_default();
+    if tracks.is_empty() { return Err("Spotify не вернул рекомендации для выбранных треков.".into()); }
+    Ok(tracks)
 }
 
 /// Вход Spotify (Authorization Code + PKCE): поднимает loopback-сервер, открывает браузер,
@@ -681,7 +864,7 @@ pub fn sync_yandex(cfg: &mut YandexCfg) -> Result<Imported, String> {
     let list = yandex_get(&ag, cfg, &format!("/users/{}/playlists/list", urlencoding::encode(&uid)))
         .map_err(|e| yandex_friendly_error(&e))?;
     let pls = list.get("result").and_then(|x| x.as_array()).cloned().unwrap_or_default();
-    for p in pls.iter().take(8) {
+    for p in &pls {
         let kind = sv(p.get("kind").unwrap_or(&Value::Null));
         let full = match yandex_get(&ag, cfg, &format!("/users/{}/playlists/{}?rich=false", urlencoding::encode(&uid), urlencoding::encode(&kind))) {
             Ok(v) => v,
@@ -715,6 +898,49 @@ pub fn sync_yandex(cfg: &mut YandexCfg) -> Result<Imported, String> {
                 if user.login.is_empty() { uid.as_str() } else { user.login.as_str() }, kind)),
             ..Default::default()
         });
+    }
+    // У Яндекса «Мне нравится» — отдельная коллекция, а не пользовательский
+    // плейлист. Загружаем IDs и метаданные напрямую, чтобы она работала и без
+    // предварительного импорта песен из обычных плейлистов.
+    if let Ok(likes) = yandex_get(
+        &ag,
+        cfg,
+        &format!("/users/{}/likes/tracks", urlencoding::encode(&uid)),
+    ) {
+        let like_rows = likes.get("result").and_then(|r| r.get("tracks")).and_then(Value::as_array)
+            .cloned().unwrap_or_default();
+        let like_keys: Vec<String> = like_rows.iter().filter_map(|row| {
+            let id = field(row, "id");
+            if id.is_empty() { return None; }
+            let album = field(row, "albumId");
+            Some(if album.is_empty() { id } else { format!("{}:{}", album, id) })
+        }).take(1000).collect();
+        if !like_keys.is_empty() {
+            let mut liked_tracks = Vec::new();
+            for batch in like_keys.chunks(100) {
+                let path = format!("/tracks?trackIds={}", urlencoding::encode(&batch.join(",")));
+                if let Ok(data) = yandex_get(&ag, cfg, &path) {
+                    if let Some(items) = data.get("result").and_then(Value::as_array) {
+                        for raw in items {
+                            if let Some(track) = map_yandex_track(raw) {
+                                if seen.insert(track.id.clone()) { tracks.push(track.clone()); }
+                                liked_tracks.push(track);
+                            }
+                        }
+                    }
+                }
+            }
+            playlists.push(Playlist {
+                id: "yandex:pl:liked".into(),
+                provider: "yandex".into(),
+                title: "Понравилось".into(),
+                description: "Треки, отмеченные в Яндекс Музыке".into(),
+                track_ids: liked_tracks.iter().map(|t| t.id.clone()).collect(),
+                external_url: Some(format!("https://music.yandex.ru/users/{}/likes", user.login)),
+                count: Some(like_keys.len() as i64),
+                ..Default::default()
+            });
+        }
     }
     Ok(Imported { user: Some(user), tracks, playlists })
 }
@@ -1134,6 +1360,7 @@ pub fn sync_vk(cfg: &VkCfg) -> Result<Imported, String> {
         product: String::new(),
     };
     let mut tracks: Vec<Track> = Vec::new();
+    let mut vk_liked_ids = Vec::new();
     let mut playlists_map: std::collections::HashMap<String, Playlist> = std::collections::HashMap::new();
     let mut order: Vec<String> = Vec::new();
     let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -1190,57 +1417,89 @@ pub fn sync_vk(cfg: &VkCfg) -> Result<Imported, String> {
             }
         }
     }
-    if !modern || tracks.is_empty() {
-        let mut params: Vec<(&str, String)> = vec![("count", "100".into()), ("offset", "0".into())];
-        if uid != 0 { params.push(("owner_id", uid.to_string())); }
-        match vk_api(&ag, &token, "audio.get", &params) {
-            Ok(mine) => {
-                for raw in vk_pick_items(&mine) {
-                    if let Some(t) = map_vk_track(&raw) {
-                        if seen.insert(t.id.clone()) { tracks.push(t); }
+    {
+        let mut failed = None;
+        for page in 0..10 {
+            let mut params: Vec<(&str, String)> = vec![("count", "100".into()), ("offset", (page * 100).to_string())];
+            if uid != 0 { params.push(("owner_id", uid.to_string())); }
+            match vk_api(&ag, &token, "audio.get", &params) {
+                Ok(mine) => {
+                    let items = vk_pick_items(&mine);
+                    let count = items.len();
+                    for raw in items {
+                        if let Some(t) = map_vk_track(&raw) {
+                            vk_liked_ids.push(t.id.clone());
+                            if seen.insert(t.id.clone()) { tracks.push(t); }
+                        }
                     }
+                    if count < 100 { break; }
                 }
-            }
-            Err(e) => {
-                if !got_catalog {
-                    return Err(e);
-                }
+                Err(e) => { failed = Some(e); break; }
             }
         }
+        if tracks.is_empty() && !got_catalog {
+            if let Some(e) = failed { return Err(e); }
+        }
     }
-    if !modern {
-        let mut params: Vec<(&str, String)> = vec![("count", "50".into())];
-        if uid != 0 { params.push(("owner_id", uid.to_string())); }
-        if let Ok(pls) = vk_api(&ag, &token, "audio.getPlaylists", &params) {
-            for raw in vk_pick_playlists(&pls) {
+    if !vk_liked_ids.is_empty() {
+        playlists_map.insert("vk:pl:liked".into(), Playlist {
+            id: "vk:pl:liked".into(),
+            provider: "vk".into(),
+            title: "Понравилось".into(),
+            description: "Аудиозаписи из вашей коллекции VK".into(),
+            track_ids: vk_liked_ids.clone(),
+            external_url: Some("https://vk.com/audios".into()),
+            count: Some(vk_liked_ids.len() as i64),
+            ..Default::default()
+        });
+        order.insert(0, "vk:pl:liked".into());
+    }
+    {
+        for page in 0..10 {
+            let mut params: Vec<(&str, String)> = vec![("count", "50".into()), ("offset", (page * 50).to_string())];
+            if uid != 0 { params.push(("owner_id", uid.to_string())); }
+            let Ok(pls) = vk_api(&ag, &token, "audio.getPlaylists", &params) else { break };
+            let items = vk_pick_playlists(&pls);
+            let count = items.len();
+            for raw in items {
                 add_playlist(&raw, &mut playlists_map, &mut order);
             }
+            if count < 50 { break; }
         }
     }
-    // Треки первых 8 плейлистов.
-    for key in order.iter().take(8) {
+    // Загружаем содержимое каждого найденного плейлиста, а не только первых
+    // нескольких элементов списка; серверные смещения ограничены защитным максимумом.
+    for key in &order {
         let pl = match playlists_map.get(key) { Some(p) => p.clone(), None => continue };
         let (pid, powner, akey) = (pl.pl_id.unwrap_or(0), pl.pl_owner.unwrap_or(0), pl.access_key.clone().unwrap_or_default());
         let mut raws: Vec<Value> = Vec::new();
         if modern {
-            let mut params: Vec<(&str, String)> = vec![
-                ("id", pid.to_string()), ("owner_id", powner.to_string()),
-                ("audio_count", "100".into()), ("audio_offset", "0".into()),
-                ("need_playlist", "0".into()), ("need_owner", "0".into()),
-            ];
-            if !akey.is_empty() { params.push(("access_key", akey.clone())); }
-            if let Ok(d) = vk_api(&ag, &token, "execute.getPlaylist", &params) {
-                raws = vk_pick_items(&d);
+            for page in 0..10 {
+                let mut params: Vec<(&str, String)> = vec![
+                    ("id", pid.to_string()), ("owner_id", powner.to_string()),
+                    ("audio_count", "100".into()), ("audio_offset", (page * 100).to_string()),
+                    ("need_playlist", "0".into()), ("need_owner", "0".into()),
+                ];
+                if !akey.is_empty() { params.push(("access_key", akey.clone())); }
+                let Ok(d) = vk_api(&ag, &token, "execute.getPlaylist", &params) else { break };
+                let part = vk_pick_items(&d);
+                let count = part.len();
+                raws.extend(part);
+                if count < 100 { break; }
             }
         }
         if raws.is_empty() {
-            let mut params: Vec<(&str, String)> = vec![
-                ("owner_id", powner.to_string()), ("album_id", pid.to_string()),
-                ("count", "100".into()), ("offset", "0".into()),
-            ];
-            if !akey.is_empty() { params.push(("access_key", akey.clone())); }
-            if let Ok(d) = vk_api(&ag, &token, "audio.get", &params) {
-                raws = vk_pick_items(&d);
+            for page in 0..10 {
+                let mut params: Vec<(&str, String)> = vec![
+                    ("owner_id", powner.to_string()), ("album_id", pid.to_string()),
+                    ("count", "100".into()), ("offset", (page * 100).to_string()),
+                ];
+                if !akey.is_empty() { params.push(("access_key", akey.clone())); }
+                let Ok(d) = vk_api(&ag, &token, "audio.get", &params) else { break };
+                let part = vk_pick_items(&d);
+                let count = part.len();
+                raws.extend(part);
+                if count < 100 { break; }
             }
         }
         let mut ids = Vec::new();
@@ -1268,6 +1527,50 @@ pub fn vk_search(cfg: &VkCfg, q: &str) -> Result<Vec<Track>, String> {
     // audio.search часто возвращает метаданные без прямой ссылки; resolve_vk_stream
     // получает актуальный URL по audio.getById при нажатии Play.
     Ok(vk_pick_items(&data).iter().filter_map(map_vk_track).collect())
+}
+
+pub fn vk_catalog_search(cfg: &VkCfg, q: &str) -> Result<CatalogSearch, String> {
+    let ag = agent(20);
+    let token = parse_vk_token(&cfg.token);
+    let mut out = CatalogSearch::default();
+    // Modern catalog endpoint returns typed blocks. If a token only supports the
+    // legacy audio method, keep track search usable and report no fake categories.
+    let catalog = vk_api(&ag, &token, "catalog.search", &[
+        ("query", q.to_string()), ("q", q.to_string()), ("count", "30".into()),
+    ]);
+    match catalog {
+        Ok(data) => {
+            let items = data.get("items").and_then(Value::as_array).cloned().unwrap_or_default();
+            for raw in items {
+                let kind = field(&raw, "type");
+                let object = raw.get("item").or_else(|| raw.get("object")).unwrap_or(&raw);
+                match kind.as_str() {
+                    "audio" | "track" => if let Some(t) = map_vk_track(object) { out.tracks.push(t); },
+                    "artist" => out.artists.push(SearchEntity {
+                        title: field(object, "name"),
+                        subtitle: "Исполнитель".into(),
+                        cover: vk_photo(object.get("photo").unwrap_or(&Value::Null)).unwrap_or_default(),
+                        url: field(object, "url"),
+                    }),
+                    "album" => out.albums.push(SearchEntity {
+                        title: field(object, "title"),
+                        subtitle: field(object, "artist"),
+                        cover: vk_photo(object.get("thumb").unwrap_or(&Value::Null)).unwrap_or_default(),
+                        url: field(object, "url"),
+                    }),
+                    "playlist" => if let Some(pl) = map_vk_playlist(object) {
+                        out.playlists.push(SearchEntity { title: pl.title, subtitle: pl.description, cover: pl.cover.unwrap_or_default(), url: pl.external_url.unwrap_or_default() });
+                    },
+                    _ => {}
+                }
+            }
+        }
+        Err(_) => out.tracks = vk_search(cfg, q)?,
+    }
+    if out.tracks.is_empty() && out.artists.is_empty() && out.albums.is_empty() && out.playlists.is_empty() {
+        out.tracks = vk_search(cfg, q)?;
+    }
+    Ok(out)
 }
 
 pub fn resolve_vk_stream(cfg: &VkCfg, track: &Track) -> Result<String, String> {

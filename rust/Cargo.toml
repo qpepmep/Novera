@@ -1,6 +1,6 @@
 [package]
 name = "tishora"
-version = "0.1.4"
+version = "0.1.5"
 edition = "2021"
 description = "Tishora — нативный музыкальный плеер (Rust, egui)"
 license = "MIT"
