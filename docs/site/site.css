@@ -363,10 +363,51 @@ ul, ol { padding: 0; list-style: none; }
 }
 
 body {
+  position: relative;
+  isolation: isolate;
   background:
     radial-gradient(ellipse at 82% 7%, rgba(80, 146, 119, .12), transparent 32rem),
     radial-gradient(ellipse at 8% 32%, rgba(57, 91, 77, .08), transparent 28rem),
     var(--bg);
+}
+body::before,
+body::after {
+  position: fixed;
+  inset: -24%;
+  z-index: -1;
+  content: "";
+  pointer-events: none;
+  transform: translate3d(0, 0, 0);
+  will-change: transform, opacity;
+}
+body::before {
+  opacity: .62;
+  background:
+    radial-gradient(ellipse at 20% 28%, rgba(57, 137, 108, .22), transparent 23%),
+    radial-gradient(ellipse at 75% 16%, rgba(105, 166, 125, .17), transparent 25%),
+    radial-gradient(ellipse at 80% 75%, rgba(57, 116, 100, .18), transparent 26%),
+    radial-gradient(ellipse at 30% 82%, rgba(71, 130, 103, .14), transparent 22%);
+  filter: blur(38px);
+  animation: ambient-drift 34s ease-in-out infinite alternate;
+}
+body::after {
+  opacity: .28;
+  background:
+    radial-gradient(ellipse at 48% 42%, rgba(148, 224, 187, .13), transparent 18%),
+    radial-gradient(ellipse at 9% 66%, rgba(66, 131, 118, .14), transparent 21%),
+    radial-gradient(ellipse at 93% 39%, rgba(112, 165, 126, .12), transparent 20%);
+  filter: blur(58px);
+  animation: ambient-breathe 22s ease-in-out infinite alternate;
+}
+@keyframes ambient-drift {
+  0% { transform: translate3d(-2%, -1%, 0) scale(.98) rotate(-2deg); }
+  48% { transform: translate3d(2%, 1.5%, 0) scale(1.04) rotate(1deg); }
+  100% { transform: translate3d(-1%, 2%, 0) scale(1.01) rotate(3deg); }
+}
+@keyframes ambient-breathe {
+  0% { transform: translate3d(1%, 1%, 0) scale(.96); opacity: .18; }
+  50% { transform: translate3d(-1.5%, -1%, 0) scale(1.05); opacity: .34; }
+  100% { transform: translate3d(1%, -1.5%, 0) scale(1); opacity: .22; }
 }
 .site-head {
   background: rgba(9, 14, 13, .82);
@@ -577,6 +618,6 @@ body {
   .faq .faq-body { padding: 0 16px 18px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .hero-float-wave { animation: none; }
+  body::before, body::after, .hero-float-wave { animation: none; }
   .hero-screen, .hero-art:hover .hero-screen { transform: none; }
 }
