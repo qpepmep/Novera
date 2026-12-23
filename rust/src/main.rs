@@ -12,6 +12,7 @@ mod player;
 mod store;
 mod theme;
 mod ui;
+mod wave;
 
 use std::time::Duration;
 

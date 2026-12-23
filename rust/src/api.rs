@@ -124,6 +124,15 @@ fn field(v: &Value, key: &str) -> String {
     v.get(key).map(sv).unwrap_or_default()
 }
 
+/// Жанр из ответа API: строка или первый непустой элемент массива.
+fn genre_value(v: Option<&Value>) -> Option<String> {
+    match v? {
+        Value::String(s) if !s.trim().is_empty() => Some(s.trim().to_string()),
+        Value::Array(a) => a.iter().filter_map(|x| x.as_str()).map(str::trim).find(|s| !s.is_empty()).map(String::from),
+        _ => None,
+    }
+}
+
 fn md5_hex(input: &str) -> String {
     use sha2::Digest as _;
     let mut h = Md5::new();
@@ -200,6 +209,7 @@ fn map_spotify_track(t: &Value) -> Option<Track> {
         src: preview,
         external_url: t.get("external_urls").and_then(|e| e.get("spotify")).and_then(|x| x.as_str()).map(String::from),
         year: album.get("release_date").and_then(|x| x.as_str()).and_then(|s| s.get(..4)).and_then(|s| s.parse::<i64>().ok()),
+        genre: genre_value(album.get("genres")),
         ..Default::default()
     })
 }
@@ -635,6 +645,7 @@ fn map_yandex_track(t: &Value) -> Option<Track> {
         duration: t.get("durationMs").and_then(|x| x.as_f64()).unwrap_or(0.0) / 1000.0,
         external_url: Some(format!("https://music.yandex.ru/album/{}/track/{}", album_id, id_str)),
         year: t.get("year").and_then(|x| x.as_i64()),
+        genre: genre_value(t.get("genre")).or_else(|| genre_value(album0.get("genre"))),
         playable: Some(true),
         ..Default::default()
     })
@@ -1010,6 +1021,7 @@ fn map_vk_track(raw: &Value) -> Option<Track> {
         duration: raw.get("duration").and_then(|x| x.as_f64()).unwrap_or(0.0),
         src: if playable { Some(url.clone()) } else { None },
         external_url: Some(format!("https://vk.com/audio?z=audio_{}", full_id)),
+        genre: genre_value(raw.get("genre")).or_else(|| genre_value(album.get("genre"))),
         playable: Some(playable),
         ..Default::default()
     })

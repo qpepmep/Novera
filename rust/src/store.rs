@@ -100,6 +100,9 @@ pub struct Track {
     pub path: Option<String>,
     #[serde(default)]
     pub year: Option<i64>,
+    /// Жанр, если его вернул сервис (необязательно; «Моя волна» умеет определять жанр и без него).
+    #[serde(default)]
+    pub genre: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
@@ -167,6 +170,12 @@ pub struct AppState {
     pub visualizer: String,
     #[serde(default)]
     pub bg_anim: bool,
+    /// Настроение «Моей волны» (calm, sad, happy, energetic, sleep, drive, romantic, focus).
+    #[serde(default)]
+    pub wave_mood: String,
+    /// Альбом-опора для «Моей волны»; пусто — выбрать самый близкий альбом автоматически.
+    #[serde(default)]
+    pub wave_anchor: String,
 }
 
 fn default_theme() -> String { "aurora".into() }
