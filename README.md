@@ -1,19 +1,17 @@
 <div align="center">
 
-<img src="docs/assets/logo.svg" alt="Tishora" width="72" height="72">
+<img src="assets/logo.svg" alt="Tishora" width="72" height="72">
 
 # Tishora
 
-**Спокойный музыкальный плеер для Windows и браузера.**  
+**Спокойный музыкальный плеер для Windows.**  
 Яндекс Музыка, VK Музыка, Spotify и локальные файлы — в одном тихом интерфейсе.
 
 Раньше плеер назывался Novera; в версии 0.1.2-бета он сменил имя на Tishora и получил новый логотип. Текущая версия — **0.1.7**: приложение для Windows переписано на Rust и работает без WebView2, а сохранённые данные переезжают автоматически.
 
-[![Сайт Tishora](https://img.shields.io/badge/сайт-Tishora-9ad1c3?style=flat-square&labelColor=0b0c0e)](https://qpepmep.github.io/Tishora/site/)
-[![Веб-версия](https://img.shields.io/badge/веб--версия-открыть-9ad1c3?style=flat-square&labelColor=0b0c0e)](https://qpepmep.github.io/Tishora/)
 [![Скачать Tishora.exe](https://img.shields.io/badge/скачать-Tishora.exe-9ad1c3?style=flat-square&labelColor=0b0c0e&logo=windows&logoColor=9ad1c3)](https://github.com/qpepmep/Tishora/releases/latest/download/Tishora.exe)
 
-[Сайт](https://qpepmep.github.io/Tishora/site/) · [Веб-версия](https://qpepmep.github.io/Tishora/) · [Скачать для Windows](https://github.com/qpepmep/Tishora/releases/latest) · [VK Музыка](#vk-музыка) · [Яндекс Музыка](#яндекс-музыка-вход-по-коду-и-воспроизведение) · [Spotify](#spotify) · [CORS-прокси](#cors-прокси-для-веб-версии)
+[Скачать для Windows](https://github.com/qpepmep/Tishora/releases/latest) · [VK Музыка](#vk-музыка) · [Яндекс Музыка](#яндекс-музыка-вход-по-коду-и-воспроизведение) · [Spotify](#spotify)
 
 </div>
 
@@ -30,11 +28,11 @@ Tishora — лёгкий музыкальный плеер с одним акц�
 - **4 спокойных визуализатора** — «Столбцы», «Горизонт», «Точки» и «Зеркало». Двигаются в такт треку, на паузе затихают.
 - **Полноценный плеер** — очередь, перемешивание, повтор, громкость, кроссфейд, таймер сна, скорость, эквалайзер с восемью пресетами, избранное, недавно прослушанное.
 - **Синхронизированные тексты**, полноэкранный режим «Сейчас играет», боковая панель с очередью, текстом и звуком, адаптивная вёрстка для узких окон.
-- **Библиотека** — свои плейлисты, лайки, локальные MP3/WAV/FLAC/OGG/M4A-файлы (хранятся в IndexedDB на устройстве), история.
+- **Библиотека** — свои плейлисты, лайки, локальные MP3/WAV/FLAC/OGG/M4A-файлы (хранятся локально на устройстве), история.
 - **Поиск и командная палитра** (`Ctrl+K`), горячие клавиши, контекстные меню, уведомления.
-- **Интеграции**: Яндекс Музыка (вход через Яндекс ID по коду и воспроизведение), VK Музыка (вход через VK: в приложении открывается страница входа VK в браузере, после чего ссылка или токен вставляются в Tishora; на сайте — так же), Spotify (вход через Spotify по PKCE в браузере с возвратом на локальный адрес, импорт лайков и плейлистов, превью 30 секунд и кнопка «Открыть в Spotify»; в личном тарифе Spotify Developer API работает только у владельца приложения с активной подпиской Spotify Premium). В приложении и на сайте у сервисов узнаваемые логотипы. На странице «Сервисы и интеграции» — три компактные карточки. SoundCloud удалён в 0.1.1-бета (бывшая 1.3.0): сервис закрыл сторонним плеерам доступ к API, и воспроизведение перестало работать.
-- **Окно без рамки и «Что нового»** — `Tishora.exe` открывается в собственном нативном окне без стандартной рамки, с аккуратной шапкой и кнопками окна. В веб-версии в шапке есть кнопка «Скачать приложение» с номером версии, а страница «Что нового» простыми словами рассказывает, что изменилось в каждом выпуске. История версий ведётся в новом порядке: текущая — `0.1.3`, прежние выпуски — `0.1.x` и `0.0.x` с припиской «бета».
-- **Автообновление в `Tishora.exe`** — приложение само проверяет свежий выпуск на GitHub. Когда выходит новая версия, в заголовке окна появляется кнопка **«Обновить до …»**: она скачивает `Tishora.exe`, сверяет размер, sha256 и PE-заголовок, заменяет файл и перезапускает Tishora уже в новой версии. Старые выпуски с номерами `v1.x` и `v2.0.0` игнорируются — они относятся к прошлому порядку версий. Веб-версия обновляется сама при перезагрузке страницы.
+- **Интеграции**: Яндекс Музыка (вход через Яндекс ID по коду и воспроизведение), VK Музыка (вход через VK: в приложении открывается страница входа VK в браузере, после чего ссылка или токен вставляются в Tishora), Spotify (вход через Spotify по PKCE в браузере с возвратом на локальный адрес, импорт лайков и плейлистов, превью 30 секунд и кнопка «Открыть в Spotify»; в личном тарифе Spotify Developer API работает только у владельца приложения с активной подпиской Spotify Premium). В приложении у сервисов узнаваемые логотипы. На странице «Сервисы и интеграции» — три компактные карточки. SoundCloud удалён в 0.1.1-бета (бывшая 1.3.0): сервис закрыл сторонним плеерам доступ к API, и воспроизведение перестало работать.
+- **Окно без рамки и «Что нового»** — `Tishora.exe` открывается в собственном нативном окне без стандартной рамки, с аккуратной шапкой и кнопками окна, а страница «Что нового» простыми словами рассказывает, что изменилось в каждом выпуске. История версий ведётся в новом порядке: текущая — `0.1.3`, прежние выпуски — `0.1.x` и `0.0.x` с припиской «бета».
+- **Автообновление в `Tishora.exe`** — приложение само проверяет свежий выпуск на GitHub. Когда выходит новая версия, в заголовке окна появляется кнопка **«Обновить до …»**: она скачивает `Tishora.exe`, сверяет размер, sha256 и PE-заголовок, заменяет файл и перезапускает Tishora уже в новой версии. Старые выпуски с номерами `v1.x` и `v2.0.0` игнорируются — они относятся к прошлому порядку версий.
 
 | Сейчас играет | Сервисы и интеграции |
 | --- | --- |
@@ -77,20 +75,15 @@ Tishora проверяет `https://api.github.com/repos/qpepmep/Tishora/release
 
 При первом запуске Rust-версия переносит данные из профиля прошлой Tishora / Novera: читает LevelDB из `%APPDATA%\Tishora\WebView2\EBWebView\Default\Local Storage\leveldb` (или `%APPDATA%\Novera\WebView2\...`), достаёт ключи `tishora.*` и `novera.*` и сохраняет результат в `%APPDATA%\Tishora\tishora.json`. Подключённые сервисы (Яндекс Музыка, VK Музыка, Spotify), плейлисты, лайки, история и выбранная тема остаются на месте. Локальные аудиофайлы из IndexedDB прошлой версии перенести нельзя — их нужно один раз снова добавить на странице «Локальные файлы» (файлы никуда не загружаются).
 
-### Веб-версия и сайт
-
-- **[Сайт Tishora](https://qpepmep.github.io/Tishora/site/)** — что это за плеер, возможности, скриншоты, ответы на вопросы и кнопка скачивания.
-- **[Веб-версия](https://qpepmep.github.io/Tishora/)** — та же Tishora прямо в браузере. Раздаётся GitHub Pages из папки [`docs/`](docs/) ветки `main` и обновляется автоматически после каждого пуша. Лендинг лежит в [`docs/site/`](docs/site/).
-
 ## Интеграции
 
 Плеер открывается только после подключения хотя бы одного сервиса: пока сервисов нет, показывается экран подключения, а встроенных демо-треков в Tishora нет. Уже выполненный вход (например, в `Tishora.exe`) подхватывается сразу. У каждой карточки сервиса есть кнопка «Как подключить» с пошаговой инструкцией.
 
-Все токены и ключи хранятся только на вашем устройстве (`%APPDATA%\Tishora\tishora.json` в приложении или `localStorage` в браузере) и отправляются только в API самих сервисов.
+Все токены и ключи хранятся только на вашем устройстве (`%APPDATA%\Tishora\tishora.json`) и отправляются только в API самих сервисов.
 
 ### Яндекс Музыка: вход по коду и воспроизведение
 
-Tishora входит в Яндекс Музыку по **OAuth Device Flow** (как на ТВ-приставках): вы нажимаете «Войти через Яндекс», Tishora показывает код и открывает `ya.ru/device`, вы вводите код на сайте Яндекса и подтверждаете вход. Пароль вводится только на сайте Яндекса — Tishora его не видит. Вставлять токен вручную не нужно (ручной токен остался запасным вариантом в разделе «Ручной токен и прокси»).
+Tishora входит в Яндекс Музыку по **OAuth Device Flow** (как на ТВ-приставках): вы нажимаете «Войти через Яндекс», Tishora показывает код и открывает `ya.ru/device`, вы вводите код на сайте Яндекса и подтверждаете вход. Пароль вводится только на сайте Яндекса — Tishora его не видит. Вставлять токен вручную не нужно.
 
 Почему так, а не через «обычное» OAuth-приложение с oauth.yandex.ru: токены сторонних приложений Яндекс ID API Яндекс Музыки не принимает (аккаунт возвращается анонимным, `/account/status` без `uid`, поиск и плейлисты — `401`). Поэтому используется Device Flow с публичными ключами официального клиента Яндекс Музыки — теми же, что в открытых клиентах (MarshalX/yandex-music-token, yamu и др.).
 
@@ -112,10 +105,8 @@ Tishora входит в Яндекс Музыку по **OAuth Device Flow** (к
 
 - перед стартом трека Tishora запрашивает `GET /tracks/{id}/download-info` (с `Authorization: OAuth <токен>` и заголовком мобильного клиента `X-Yandex-Music-Client`) и выбирает лучший MP3 без пометки `preview` (обычно 320 кбит/с);
 - по `downloadInfoUrl` (`storage.mds.yandex.net` и другие хосты `*.yandex.net`, без передачи токена) загружается JSON/XML с полями `host`, `path`, `ts`, `s`, из которых вычисляется подпись `md5('XGRlBW9FXlekgbPrRHuSiA' + path[1:] + s)` и собирается прямая ссылка `https://{host}/get-mp3/{sign}/{ts}{path}`;
-- ссылка на поток получается заново перед каждым воспроизведением; в приложении поток декодирует `rodio`, в веб-версии — `<audio>`, в обоих случаях музыка идёт напрямую с CDN Яндекса;
+- ссылка на поток получается заново перед каждым воспроизведением; поток декодирует `rodio`, музыка идёт напрямую с CDN Яндекса;
 - если Яндекс отдаёт только предпросмотр (`preview: true`), трек всё равно играет, а Tishora предупреждает, что полная версия доступна с подпиской Яндекс Плюс; если поток не получен — показывается причина (VPN/451, истёкший токен, нет подписки) и кнопка «Открыть» в Яндекс Музыке.
-
-> **CORS.** `api.music.yandex.net` и `api.vk.ru` не отдают CORS-заголовки, поэтому браузер не может обращаться к ним напрямую с чужого домена. В `Tishora.exe` запросы к API и к `downloadInfoUrl` идут напрямую из приложения (HTTP-клиент `ureq`), без CORS и прокси — вход, синхронизация и воспроизведение работают сразу. В веб-версии на GitHub Pages укажите свой CORS-прокси в карточке интеграции — готовый воркер лежит в [`server/cloudflare-worker`](server/cloudflare-worker). Без прокси сайт покажет ошибку CORS. Spotify не нуждается в прокси: его API и token-endpoint поддерживают CORS и работают из браузера напрямую.
 
 > **VPN и HTTP 451.** Если включён VPN с зарубежным сервером (например, Германия или ЕС), API Яндекс Музыки отвечает `451 Unavailable For Legal Reasons` — поиск, синхронизация и воспроизведение не работают. Отключите VPN для Tishora или выберите российский сервер: Tishora покажет понятное сообщение вместо пустого списка.
 
@@ -131,13 +122,6 @@ Tishora входит в Яндекс Музыку по **OAuth Device Flow** (к
 2. Войдите в аккаунт VK в браузере и разрешите доступ к музыке.
 3. Скопируйте всю ссылку из адресной строки (она начинается с `https://oauth.vk.ru/blank.html#access_token=…`), вставьте её в поле в Tishora и нажмите **«Подключить»** — приложение само достанет токен, подключит VK Музыку и импортирует треки и плейлисты.
 
-**В веб-версии (GitHub Pages):**
-
-1. Нажмите **«Войти через VK»** — страница входа VK откроется в новой вкладке.
-2. После входа скопируйте **всю ссылку** из адресной строки (она начинается с `https://oauth.vk.ru/blank.html#access_token=…`).
-3. Вставьте ссылку в поле «Ссылка после входа или токен» и нажмите «Подключить».
-4. В раскрывающемся блоке «CORS-прокси для сайта» при необходимости укажите свой прокси — Cloudflare Worker из папки `server/`. В `Tishora.exe` прокси не нужен: запросы идут напрямую.
-
 Если окно входа недоступно, в блоке «Уже есть токен или ссылка» можно вставить токен `vk1.…` или ссылку с `access_token=…` вручную (принимается и строка с префиксом `Bearer`).
 
 Что поддерживается:
@@ -146,7 +130,7 @@ Tishora входит в Яндекс Музыку по **OAuth Device Flow** (к
 - **старые токены** (не `vk1.…`) — через `audio.get`, `audio.getPlaylists` и `audio.getById` по `api.vk.ru/method/` (`v=5.131`);
 - треки воспроизводятся по прямым ссылкам `Audio.url` (MP3/HLS), которые возвращает сам VK; ссылки живут ограниченное время и автоматически обновляются через `audio.getById`;
 - если VK не отдал поток или запретил доступ к аудио, Tishora объясняет причину и предлагает кнопку **«Открыть»** — трек откроется в VK (`vk.com/audio?z=audio_<owner>_<id>`);
-- ошибки сопоставляются с понятными сообщениями: истёкший токен (код 5), доступ запрещён (15), слишком много запросов (6), капча (14), недоступность API или CORS-прокси.
+- ошибки сопоставляются с понятными сообщениями: истёкший токен (код 5), доступ запрещён (15), слишком много запросов (6), капча (14), недоступность API.
 
 > API VK Music неофициальный и не имеет публичной документации для сторонних плееров; набор методов и требования могут измениться со стороны VK. Tishora не хранит медиатеку и использует только те потоки, которые отдаёт сервис. Токен хранится локально и отправляется только в `api.vk.ru`.
 
@@ -159,11 +143,9 @@ Tishora входит в Яндекс Музыку по **OAuth Device Flow** (к
 1. Убедитесь, что у аккаунта, под которым вы создаёте приложение, активна подписка Spotify Premium.
 2. Откройте [Spotify Developer Dashboard](https://developer.spotify.com/dashboard) → **Create app**. В **Redirect URIs** добавьте адрес, который показан в карточке Spotify в Tishora (кнопка «Копировать» рядом с полем):
    - в `Tishora.exe` — `http://127.0.0.1:47317/__tishora/spotify/callback` (приложение слушает первый свободный порт из диапазона 47317–47356; точный адрес для вашего запуска показан в карточке Spotify);
-   - в веб-версии — `https://qpepmep.github.io/Tishora/` (точный адрес тоже указан в карточке).
 3. Скопируйте **Client ID** из настроек приложения и вставьте его в карточку Spotify. Если входите под другим аккаунтом Spotify, заранее добавьте его в **User Management** этого приложения.
 4. Нажмите **«Войти через Spotify»**:
    - в `Tishora.exe` откроется браузер со страницей входа Spotify; после согласия Spotify перенаправит на локальный адрес приложения, и Tishora сама получит токен, импортирует лайки и плейлисты и откроет плеер;
-   - в браузере откроется всплывающее окно; если оно заблокировано, вход продолжится на этой же вкладке после перенаправления.
 
 Что поддерживается:
 
@@ -171,7 +153,6 @@ Tishora входит в Яндекс Музыку по **OAuth Device Flow** (к
 - **поиск** по каталогу Spotify (`/search?type=track`);
 - **продление токена:** `refresh_token` обновляется заранее и ещё раз — если API внезапно ответил `401`, запрос повторяется;
 - **воспроизведение:** Tishora играет 30-секундные превью, которые Spotify отдаёт в `preview_url`. Если для трека превью нет, плеер не запускается, а показывает понятную подсказку «Spotify: полный трек — в приложении» и кнопку **«Открыть в Spotify»**. Полноценный стриминг через Web Playback SDK намеренно не подключается: он требует Premium, DRM и плохо работает в сторонних плеерах;
-- **запасной вариант:** в веб-версии в раскрывающемся блоке «Уже есть access token» можно вставить access token вручную (токен с `Bearer` тоже принимается);
 - **понятные ошибки:** если Spotify ответил `403` с требованием Premium, Tishora пишет, что владельцу приложения нужна подписка Spotify Premium, и предлагает нажать «Синхронизировать» после её оформления; если аккаунт не добавлен в приложение — подсказывает добавить его в User Management (до 5 пользователей). Токены при этом сохраняются, заново входить не нужно.
 
 Запросы разрешений: `user-read-private`, `playlist-read-private`, `playlist-read-collaborative`, `user-library-read`. Токены хранятся только в локальном хранилище на устройстве; Client ID и Redirect URI показываются прямо в карточке Spotify.
@@ -182,22 +163,9 @@ Tishora входит в Яндекс Музыку по **OAuth Device Flow** (к
 
 В версии 0.1.1-бета (бывшая 1.3.0) мы убрали SoundCloud: сервис закрыл сторонним плеерам доступ к API, и воспроизведение перестало работать. Мы удалили нерабочую карточку, чтобы не тратить ваше время, и сосредоточились на трёх сервисах, которые подключаются по-настоящему: Яндекс Музыке, VK Музыке и Spotify. Старые данные SoundCloud на устройстве (`tishora.provider.soundcloud*`) очищаются автоматически при запуске, а треки из истории и лайков, которые больше не поддерживаются, отфильтровываются.
 
-## CORS-прокси для веб-версии
-
-Воркер [`server/cloudflare-worker/worker.js`](server/cloudflare-worker/worker.js) проксирует `GET`-запросы к `api.music.yandex.net`, `api.vk.ru`, `api.vk.com` и `*.yandex.net` (XML/JSON `downloadInfoUrl` для потоков Яндекс Музыки), пробрасывая `Authorization` (только API-хостам) и `Accept-Language`. Spotify в прокси не нуждается.
-
-Деплой без CLI: [dash.cloudflare.com](https://dash.cloudflare.com) → **Workers & Pages** → **Create Worker** → вставить `worker.js` → **Deploy**. Полученный адрес `https://tishora-proxy.<поддомен>.workers.dev` вставьте в поле **«CORS-прокси»** в карточке нужного сервиса на сайте. Подробнее — в [server/cloudflare-worker/README.md](server/cloudflare-worker/README.md).
-
 ## Структура репозитория
 
 ```
-docs/                      веб-приложение и сайт (GitHub Pages раздаёт папку docs/ из ветки main)
-  index.html               веб-версия плеера
-  css/                     style.css, views.css, overlays.css, modals.css, minimal.css
-  js/                      core, data, catalog, lyrics, audio, player, visualizer,
-                           background, providers, ui, views, ui-modals, updater, app
-  assets/                  логотип и иконка (изображения и аудио треков не хранятся)
-  site/                    сайт-лендинг: index.html, site.css, site.js, assets/
 rust/                      нативное приложение Tishora.exe на Rust (egui/eframe)
   Cargo.toml, src/main.rs  точка входа, CLI-режимы обновления
   src/ui.rs                интерфейс: экраны, плеер, диалоги
@@ -205,53 +173,36 @@ rust/                      нативное приложение Tishora.exe н�
   src/player.rs            воспроизведение (rodio) и кэш потоков
   src/store.rs             модель данных, tishora.json, миграция из WebView2
   src/theme.rs             восемь тем оформления
+assets/                    логотип и логотипы сервисов для приложения и README
 launcher.py                прошлая Python-оболочка (оставлена для истории и тестов)
 Tishora.spec                конфигурация PyInstaller прошлой сборки
 icon.ico, icon.png         иконка приложения
 build.ps1                  сборка dist\Tishora.exe через cargo
-server/cloudflare-worker/  CORS-прокси для веб-версии (Cloudflare Worker)
-tools/                     dev-сервер и UI-тесты (Playwright) + вспомогательные скрипты
+tools/                     вспомогательные скрипты (генератор логотипов, legacy-тесты)
 screenshots/               скриншоты для README
 ```
 
-Веб-версия написана на «чистом» JavaScript (классические скрипты без сборщика), CSS и Canvas/Web Audio API — внешних шрифтов и CDN нет. Приложение для Windows — на Rust (egui/eframe), тоже без внешних шрифтов и CDN.
+Приложение для Windows написано на Rust (egui/eframe), без внешних шрифтов и CDN.
 
 ## Разработка
 
 ```powershell
-# 1) Только веб-версия и сайт (статика из docs/, без встроенного прокси)
-python tools/serve.py                  # http://127.0.0.1:4173/ и /site/
-
-# 2) Нативное приложение на Rust (нужен Rust 1.85+ и MSVC Build Tools)
+# 1) Нативное приложение на Rust (нужен Rust 1.85+ и MSVC Build Tools)
 cd rust
 cargo run --release                    # окно Tishora без WebView2
 
-# 3) Сборка exe (cargo build --release + копирование в dist\) 
+# 1a) Сборка exe (cargo build --release + копирование в dist\)
 .\build.ps1                            # dist\Tishora.exe (~8 МБ)
 
-# 3a) Прошлая Python-оболочка (legacy, не входит в новые выпуски)
+# 1b) Прошлая Python-оболочка (legacy, не входит в новые выпуски)
 python -m pip install -r requirements-build.txt
 python launcher.py                     # старое окно WebView2
 
-# 4) UI-тесты (нужны Google Chrome и playwright: pip install playwright pillow)
-#    подмена API работает на dev-сервере без встроенного прокси:
-python -X utf8 tools/serve.py docs 4173
-$env:TISHORA_URL = 'http://127.0.0.1:4173/'
-python -X utf8 tools/uitest.py         # сценарии gate, vk, spotify, misc
-
-# 5) Тесты автообновления
+# 2) Тесты автообновления
 python -X utf8 tools/test_updater.py   # юнит-тесты логики обновления (legacy launcher.py): версии, разбор релиза, sha256, подмена exe
 #    E2E-обновление Rust-версии проверяется вручную: выпуск v0.1.4 с локального mock API
 #    (TISHORA_UPDATE_API) и кнопка «Обновить до 0.1.4»
 ```
-
-Сценарий `gate` проверяет, что без подключённых сервисов показан экран подключения (три сервиса, «0 из 3»), плеер и горячие клавиши заблокированы, демо-треков, старых плейлистов и следов SoundCloud нет, а страницы «Что нового» (0.1.3 — текущая, дальше 0.1.2-бета … 0.0.1-бета) и «Сервисы и интеграции» устроены как задумано (3 компактные карточки, кнопка «Как подключить», ссылка на скачивание с версией).
-
-Сценарий `vk` проверяет VK Музыку с перехватом `api.vk.ru/method/**`: подключение по токену из ссылки прямо с экрана подключения, импорт треков и плейлистов, воспроизведение и обновление ссылки через `audio.getById`, поиск по VK, а также отключение — после него плеер снова закрывается экраном подключения.
-
-Сценарий `spotify` проверяет Spotify целиком на подменённых ответах `accounts.spotify.com` и `api.spotify.com`, но с настоящими URL и настоящим всплывающим окном браузера: карточку (Client ID, Redirect URI, кнопка «Войти через Spotify», подсказки про Spotify Premium и User Management), подсказку без Client ID, PKCE-вход через popup, обмен кода на токен, импорт 120 лайков тремя страницами и плейлистов (105 + 2 трека), сохранение Client ID и токенов, продление токена при `401` с повтором запроса, поиск, воспроизведение превью, честную подсказку с кнопкой «Открыть в Spotify» для трека без превью, событие встроенного окна `tishora:spotify-login` (успех, отмена, неверный `state`), понятные сообщения для `403` про Premium владельца приложения и про аккаунт вне User Management (с сохранением токенов) и ручной ввод access token. Сценарий можно запускать отдельно: `python -X utf8 tools/uitest.py spotify`.
-
-Сценарий `misc` проверяет командную палитру без демо-команд, все 8 тем (светлая Minimal остаётся светлой) и модальные окна. Сценарий `misc` также можно запускать отдельно: `python -X utf8 tools/uitest.py misc`.
 
 `tools/uitest_webview.py` (legacy, для прошлой Python-оболочки) проверяет `Tishora.exe` через CDP (в том числе раздел «Обновления» в настройках, методы `update_*` в pywebview API, карточку Spotify с loopback Redirect URI и, при `TISHORA_SPOTIFY_AUTH_URL=test`, встроенное окно входа Spotify: успешный вход с обменом кода, импортом 227 треков и закрытием окна, а также отмену по закрытию окна):
 
@@ -272,7 +223,6 @@ python tools/uitest_webview.py
 ### Как выпустить новую версию
 
 ```powershell
-# изменения в docs/ попадают на сайт автоматически после push в main
 git add -A; git commit -m "…"; git push
 
 # exe — вручную прикладываем к GitHub Release
@@ -286,4 +236,4 @@ gh release create v0.1.3 dist\Tishora.exe --latest --title "Tishora 0.1.3" --not
 
 ---
 
-**English (short):** Tishora is a calm, minimalist Russian-language music player available as a [web app](https://qpepmep.github.io/Tishora/), a [landing site](https://qpepmep.github.io/Tishora/site/) and a portable Windows executable ([Tishora.exe](https://github.com/qpepmep/Tishora/releases/latest/download/Tishora.exe)). Version 0.1.3 is a native Rust rewrite of the desktop app (egui/eframe, no WebView2, ~8 MB) with a frameless window, built-in auto-updater and automatic migration of logins, playlists, likes and settings from the previous WebView2 profile. There is no built-in demo music: the player stays on a setup screen until at least one service is connected — Yandex Music (device-code login), VK Music (login link in the browser, then paste the link/token) or Spotify (own Client ID + Authorization Code with PKCE; imports liked tracks and playlists, plays 30-second previews and offers «Открыть в Spotify» otherwise; Spotify's Personal-tier Web API requires an active Spotify Premium subscription on the app owner's account). Version history is renumbered: 0.1.3 is current, earlier releases are 0.1.x / 0.0.x beta (old 2.0.0 → 0.1.2-бета, 1.3.0 → 0.1.1-бета, etc.); the updater ignores legacy v1.x / v2.0.0 tags. The old Python launcher remains only as legacy. Sources: [`rust/`](rust/) for the exe, [`docs/`](docs/) for the web app and site; build with `.\build.ps1` (cargo build --release).
+**English (short):** Tishora is a calm, minimalist Russian-language music player distributed as a portable Windows executable ([Tishora.exe](https://github.com/qpepmep/Tishora/releases/latest/download/Tishora.exe)). Version 0.1.3 is a native Rust rewrite of the desktop app (egui/eframe, no WebView2, ~8 MB) with a frameless window, built-in auto-updater and automatic migration of logins, playlists, likes and settings from the previous WebView2 profile. There is no built-in demo music: the player stays on a setup screen until at least one service is connected — Yandex Music (device-code login), VK Music (login link in the browser, then paste the link/token) or Spotify (own Client ID + Authorization Code with PKCE; imports liked tracks and playlists, plays 30-second previews and offers «Открыть в Spotify» otherwise; Spotify's Personal-tier Web API requires an active Spotify Premium subscription on the app owner's account). Version history is renumbered: 0.1.3 is current, earlier releases are 0.1.x / 0.0.x beta (old 2.0.0 → 0.1.2-бета, 1.3.0 → 0.1.1-бета, etc.); the updater ignores legacy v1.x / v2.0.0 tags. The old Python launcher remains only as legacy. Sources: [`rust/`](rust/) for the exe; build with `.\build.ps1` (cargo build --release).

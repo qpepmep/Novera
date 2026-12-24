@@ -1,5 +1,0 @@
-name = "tishora-proxy"
-main = "worker.js"
-compatibility_date = "2026-12-01"
-# Бесплатного тарифа Workers более чем достаточно (100 000 запросов в день).
-# Деплой:  npx wrangler deploy   (или вставьте worker.js в редакторе Cloudflare Dashboard → Workers & Pages → Create)

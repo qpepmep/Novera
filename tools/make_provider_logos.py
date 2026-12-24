@@ -1,8 +1,8 @@
 # -*- coding: utf-8 -*-
 """Генерация логотипов интеграций Tishora (Spotify, VK Музыка, Яндекс Музыка).
 
-Рисует монохромные знаки из референсов в SVG (docs/assets/logo-*.svg) и PNG 256×256
-(docs/assets/logo-*.png, их же встраивает нативное приложение на Rust).
+Рисует монохромные знаки из референсов в SVG (assets/logo-*.svg) и PNG 256×256
+(assets/logo-*.png, их же встраивает нативное приложение на Rust).
 Запуск: python tools/make_provider_logos.py
 """
 import math
@@ -11,7 +11,7 @@ import os
 from PIL import Image, ImageDraw
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-OUT = os.path.join(ROOT, 'docs', 'assets')
+OUT = os.path.join(ROOT, 'assets')
 S = 256          # логический размер
 SS = 4           # суперсэмплинг для PNG
 N = S * SS

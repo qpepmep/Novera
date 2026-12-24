@@ -40,9 +40,9 @@ fn prov_desc(id: &str) -> &'static str {
     }
 }
 
-const LOGO_YANDEX: &[u8] = include_bytes!("../../docs/assets/logo-yandex.png");
-const LOGO_VK: &[u8] = include_bytes!("../../docs/assets/logo-vk.png");
-const LOGO_SPOTIFY: &[u8] = include_bytes!("../../docs/assets/logo-spotify.png");
+const LOGO_YANDEX: &[u8] = include_bytes!("../../assets/logo-yandex.png");
+const LOGO_VK: &[u8] = include_bytes!("../../assets/logo-vk.png");
+const LOGO_SPOTIFY: &[u8] = include_bytes!("../../assets/logo-spotify.png");
 const LOGO_APP: &[u8] = include_bytes!("../../icon.png");
 
 pub struct Rel {
@@ -2022,7 +2022,6 @@ const IC_CLOCK: &str = "\u{E823}";
 const IC_EXTERNAL: &str = "\u{E8A7}";
 const IC_TRASH: &str = "\u{E74D}";
 const IC_INFO: &str = "\u{E946}";
-const IC_GLOBE: &str = "\u{E774}";
 const IC_CLOUD: &str = "\u{E753}";
 const IC_EDIT: &str = "\u{E70F}";
 const IC_SYNC: &str = "\u{E895}";
@@ -6423,9 +6422,6 @@ impl TishoraApp {
                 );
                 ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    if inline_btn(ui, &pal, Id::new("set-site"), "Сайт", Some(IC_GLOBE), BK::Ghost, true) {
-                        let _ = webbrowser::open("https://qpepmep.github.io/Tishora/site/");
-                    }
                     if inline_btn(ui, &pal, Id::new("set-github"), "GitHub", Some(IC_EXTERNAL), BK::Ghost, true) {
                         let _ = webbrowser::open("https://github.com/qpepmep/Tishora");
                     }
