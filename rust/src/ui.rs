@@ -2,6 +2,7 @@
 //! Оформление повторяет Minimal-интерфейс веб-версии: те же палитры, отступы, карточки и плеер.
 
 use crate::api;
+use crate::discord;
 use crate::player::{AudioCmd, AudioHandle, Playback, State as PlayState};
 use crate::store::*;
 use crate::theme::{self, alpha, hex, mix, opaque, Palette};
@@ -52,8 +53,21 @@ pub struct Rel {
     pub changes: &'static [&'static str],
 }
 
-/// История версий в новом порядке: текущая 0.1.5, прежние выпуски — 0.1.x и 0.0.x с припиской «бета».
+/// История версий в новом порядке: текущая 0.1.6, прежние выпуски — 0.1.x и 0.0.x с припиской «бета».
 pub const CHANGELOG: &[Rel] = &[
+    Rel {
+        version: "0.1.6",
+        date: "24 декабря 2026",
+        title: "Discord Rich Presence",
+        summary: "Текущий трек, исполнитель, прогресс и кнопка «Открыть трек» теперь могут отображаться в статусе Discord.",
+        changes: &[
+            "Discord Rich Presence включается в настройках; по умолчанию используется встроенное приложение Tishora Media.",
+            "Application ID можно оставить пустым или указать ID собственного приложения из Discord Developer Portal.",
+            "Статус обновляется при смене трека, паузе и перемотке, показывает прогресс и кнопку «Открыть трек» для треков со ссылкой.",
+            "При остановке воспроизведения статус очищается, а при запуске или перезапуске Discord подключение восстанавливается автоматически.",
+            "Настройка выключена по умолчанию; существующие параметры Tishora сохраняются при обновлении.",
+        ],
+    },
     Rel {
         version: "0.1.5",
         date: "24 декабря 2026",
@@ -280,6 +294,15 @@ struct SearchUi {
     finished: bool,
 }
 
+type DiscordSig = (
+    bool,
+    String,
+    Option<(String, String, String, String, Option<String>)>,
+    PlayState,
+    i64,
+    i64,
+);
+
 pub struct TishoraApp {
     store: Store,
     pal: Palette,
@@ -303,6 +326,8 @@ pub struct TishoraApp {
     search_pending: Option<Instant>,
     search: SearchUi,
     search_cache: HashMap<String, (Instant, api::CatalogSearch)>,
+    discord: discord::DiscordRpc,
+    discord_sig: Option<DiscordSig>,
     catalog_tracks: HashMap<String, Track>,
     current_id: Option<String>,
     pending_play: Option<String>,
@@ -708,6 +733,8 @@ impl TishoraApp {
             search_pending: None,
             search: SearchUi::default(),
             search_cache: HashMap::new(),
+            discord: discord::DiscordRpc::spawn(),
+            discord_sig: None,
             catalog_tracks: HashMap::new(),
             current_id: None,
             pending_play: None,
@@ -1243,6 +1270,40 @@ impl TishoraApp {
             }
         }
         self.play = snap;
+    }
+
+    /// Передаёт Discord RPC только изменившийся снимок плеера, чтобы не
+    /// клонировать трек и не дёргать мьютекс фонового потока каждый кадр.
+    fn sync_discord(&mut self) {
+        let enabled = self.store.state.discord_rpc;
+        let client_id = self.store.state.discord_client_id.trim().to_string();
+        let state = self.play.state;
+        let active = matches!(state, PlayState::Playing | PlayState::Paused);
+        let track = if active { self.now_track() } else { None };
+        let pos_sig = (self.play.pos * 10.0).round() as i64;
+        let dur_sig = (self.play.duration * 10.0).round() as i64;
+        let track_sig = track.as_ref().map(|t| {
+            (
+                t.id.clone(),
+                t.title.clone(),
+                t.artist.clone(),
+                t.album.clone(),
+                t.external_url.clone(),
+            )
+        });
+        let sig: DiscordSig = (enabled, client_id.clone(), track_sig, state, pos_sig, dur_sig);
+        if self.discord_sig.as_ref() == Some(&sig) {
+            return;
+        }
+        self.discord_sig = Some(sig);
+        self.discord.set(discord::Shared {
+            enabled,
+            client_id,
+            track,
+            state,
+            pos: self.play.pos,
+            duration: self.play.duration,
+        });
     }
 
     fn find_track(&self, id: &str) -> Option<Track> {
@@ -5444,6 +5505,76 @@ impl TishoraApp {
             });
         ui.add_space(14.0);
 
+        // Discord Rich Presence
+        Frame::new()
+            .fill(pal.surface)
+            .corner_radius(CornerRadius::same(16))
+            .inner_margin(Margin::same(18))
+            .stroke(Stroke::new(1.0, pal.border))
+            .shadow(glass_shadow(&pal))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.spacing_mut().item_spacing = vec2(8.0, 7.0);
+                ui.label(RichText::new("Discord Rich Presence").font(f_sb(16.0)).color(pal.text));
+                ui.add(
+                    Label::new(
+                        RichText::new("Показывать текущий трек, исполнителя и прогресс в статусе Discord. По умолчанию используется приложение Tishora Media; можно указать Application ID своего приложения из Discord Developer Portal.")
+                            .font(f_rg(12.5))
+                            .color(pal.text2),
+                    )
+                    .wrap(),
+                );
+                let enabled_changed = ui.checkbox(
+                    &mut self.store.state.discord_rpc,
+                    RichText::new("Включить Discord Rich Presence").font(f_rg(12.5)).color(pal.text),
+                );
+                if enabled_changed.changed() {
+                    self.store.save();
+                }
+                ui.horizontal_wrapped(|ui| {
+                    ui.label(RichText::new("Application ID").font(f_sb(12.5)).color(pal.text));
+                    let id_resp = input_field(
+                        ui,
+                        &pal,
+                        &mut self.store.state.discord_client_id,
+                        "По умолчанию: 1585588773876539434",
+                        270.0,
+                        false,
+                    );
+                    if id_resp.changed() {
+                        self.store.save();
+                    }
+                    if inline_btn(
+                        ui,
+                        &pal,
+                        Id::new("set-discord-portal"),
+                        "Developer Portal",
+                        Some(IC_EXTERNAL),
+                        BK::Ghost,
+                        true,
+                    ) {
+                        let _ = webbrowser::open("https://discord.com/developers/applications");
+                    }
+                });
+                let status = self.discord.status();
+                let status_color = if status.is_connected() {
+                    pal.accent
+                } else if status.is_problem() {
+                    Color32::from_rgb(0xe6, 0x9a, 0x4c)
+                } else {
+                    pal.text2
+                };
+                ui.label(
+                    RichText::new(format!("Статус: {}", status.text_ru()))
+                        .font(f_sb(12.0))
+                        .color(status_color),
+                );
+                if self.store.state.discord_rpc {
+                    ui.ctx().request_repaint_after(Duration::from_millis(700));
+                }
+            });
+        ui.add_space(14.0);
+
         // Обновления
         Frame::new()
             .fill(pal.surface)
@@ -6095,6 +6226,7 @@ impl eframe::App for TishoraApp {
         };
         self.drain_messages(ctx);
         self.poll_audio();
+        self.sync_discord();
         self.apply_style(ctx);
         if self.store.state.liquid_glass {
             glass_backdrop(ctx, &self.pal);

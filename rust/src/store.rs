@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const APP_NAME: &str = "Tishora";
-pub const APP_VERSION: &str = "0.1.5";
+pub const APP_VERSION: &str = "0.1.6";
 pub const UPDATE_API_URL: &str = "https://api.github.com/repos/qpepmep/Tishora/releases/latest";
 pub const UPDATE_RELEASES_URL: &str = "https://github.com/qpepmep/Tishora/releases";
 
@@ -191,6 +191,12 @@ pub struct AppState {
     /// Альбом-опора для «Моей волны»; пусто — выбрать самый близкий альбом автоматически.
     #[serde(default)]
     pub wave_anchor: String,
+    /// Показывать текущий трек в Discord Rich Presence.
+    #[serde(default)]
+    pub discord_rpc: bool,
+    /// Application ID приложения Discord (Client ID из Developer Portal).
+    #[serde(default)]
+    pub discord_client_id: String,
 }
 
 fn default_theme() -> String { "aurora".into() }

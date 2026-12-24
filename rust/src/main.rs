@@ -1,4 +1,4 @@
-//! Tishora 0.1.5 — нативный музыкальный плеер на Rust (egui/eframe, без WebView).
+//! Tishora 0.1.6 — нативный музыкальный плеер на Rust (egui/eframe, без WebView).
 //!
 //! Режимы запуска:
 //!   Tishora.exe                         — обычный запуск
@@ -8,6 +8,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod api;
+mod discord;
 mod player;
 mod store;
 mod theme;

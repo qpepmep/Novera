@@ -1,8 +1,17 @@
 # Tishora Changelog
 
-Every Tishora release, from the first one to the current one. The current version is **0.1.5**: a native Windows app written in Rust (egui/eframe), without WebView2. Earlier releases were renumbered to `0.1.x` and `0.0.x` with a `-бета` ("beta") suffix; the previous number is shown in parentheses in each heading. Those suffixes are part of the canonical release tags and are kept as-is here. The auto-updater ignores the legacy GitHub tags `v1.x` and `v2.0.0`.
+Every Tishora release, from the first one to the current one. The current version is **0.1.6**: a native Windows app written in Rust (egui/eframe), without WebView2. Earlier releases were renumbered to `0.1.x` and `0.0.x` with a `-бета` ("beta") suffix; the previous number is shown in parentheses in each heading. Those suffixes are part of the canonical release tags and are kept as-is here. The auto-updater ignores the legacy GitHub tags `v1.x` and `v2.0.0`.
 
 [← README (English)](README.en.md) · [Русская версия](CHANGELOG.md)
+
+## 0.1.6 — Discord Rich Presence
+
+**December 24, 2026.** The current track, artist, progress and an “Open track” button can now be shown in your Discord status.
+
+- **Discord Rich Presence:** enable it in Tishora's settings; the built-in Tishora Media application is used by default, and the Application ID field can be left empty or set to your own app from the Discord Developer Portal.
+- **Live status:** track title, artist and album, playback progress and an “Open track” button for tracks with a link; when paused, the timer is hidden and a “Paused” note is added.
+- **Automatic connection:** the status is cleared when playback stops, and Tishora reconnects on its own when Discord starts or restarts.
+- **Privacy:** the option is off by default, and existing Tishora settings are preserved after updating.
 
 ## 0.1.5 — Liquid Glass and dark theme
 

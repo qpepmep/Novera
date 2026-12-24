@@ -1,6 +1,6 @@
 [package]
 name = "tishora"
-version = "0.1.5"
+version = "0.1.6"
 edition = "2021"
 description = "Tishora — нативный музыкальный плеер (Rust, egui)"
 license = "MIT"
@@ -32,5 +32,5 @@ urlencoding = "2"
 webbrowser = "1"
 tiny_http = "0.12"
 rfd = "0.15"
-windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_Graphics_Dwm"] }
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_System_Threading", "Win32_Graphics_Dwm", "Win32_System_Pipes"] }
 raw-window-handle = "0.6"
