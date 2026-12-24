@@ -7,7 +7,7 @@
 **Спокойный музыкальный плеер для Windows и браузера.**  
 Яндекс Музыка, VK Музыка, Spotify и локальные файлы — в одном тихом интерфейсе.
 
-Раньше плеер назывался Novera; в версии 0.1.2-бета он сменил имя на Tishora и получил новый логотип. Текущая версия — **0.1.5**: приложение для Windows переписано на Rust и работает без WebView2, а сохранённые данные переезжают автоматически.
+Раньше плеер назывался Novera; в версии 0.1.2-бета он сменил имя на Tishora и получил новый логотип. Текущая версия — **0.1.7**: приложение для Windows переписано на Rust и работает без WebView2, а сохранённые данные переезжают автоматически.
 
 [![Сайт Tishora](https://img.shields.io/badge/сайт-Tishora-9ad1c3?style=flat-square&labelColor=0b0c0e)](https://qpepmep.github.io/Tishora/site/)
 [![Веб-версия](https://img.shields.io/badge/веб--версия-открыть-9ad1c3?style=flat-square&labelColor=0b0c0e)](https://qpepmep.github.io/Tishora/)
