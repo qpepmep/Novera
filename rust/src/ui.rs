@@ -53,8 +53,20 @@ pub struct Rel {
     pub changes: &'static [&'static str],
 }
 
-/// История версий в новом порядке: текущая 0.1.7, прежние выпуски — 0.1.x и 0.0.x с припиской «бета».
+/// История версий в новом порядке: текущая 0.1.8, прежние выпуски — 0.1.x и 0.0.x с припиской «бета».
 pub const CHANGELOG: &[Rel] = &[
+    Rel {
+        version: "0.1.8",
+        date: "25 декабря 2026",
+        title: "Волны Яндекса и ВК отдельно",
+        summary: "«Моя волна» и «ВК Микс» получили отдельные настройки и рекомендации своих сервисов.",
+        changes: &[
+            "Добавлено переключение между Яндекс «Моей волной» и ВК Миксом.",
+            "Для Яндекс Rotor доступны отдельные жанр, характер и язык; для ВК Микса — собственный выбор жанра.",
+            "При смене сервиса показываются только его настройки; настройки двух волн сохраняются независимо.",
+            "ВК Микс фильтрует персональные рекомендации по выбранному жанру и не подмешивает плейлисты.",
+        ],
+    },
     Rel {
         version: "0.1.7",
         date: "24 декабря 2026",
@@ -273,6 +285,17 @@ enum Msg {
     Synced { provider: &'static str, result: Result<api::Imported, String>, cfg: Option<SyncCfg> },
     Search(String, &'static str, Result<api::CatalogSearch, String>),
     WaveLoaded(&'static str, Result<Vec<Track>, String>),
+    VkMixStarted {
+        result: Result<(Vec<api::VkMixCategory>, api::VkMixOptions, Vec<Track>), String>,
+        cfg: VkCfg,
+    },
+    VkMixBatch {
+        result: Result<Vec<Track>, String>,
+        cfg: VkCfg,
+    },
+    RotorSession { result: Result<api::YandexWaveSession, String>, cfg: YandexCfg },
+    RotorBatch { result: Result<api::YandexWaveBatch, String>, cfg: YandexCfg },
+    RotorFeedback(YandexCfg),
     PlayReady(String, Result<Resolved, String>),
     Cover(String, Result<Vec<u8>, String>),
     YandexCode { user_code: String, url: String },
@@ -373,6 +396,16 @@ pub struct TishoraApp {
     remote_wave: HashMap<&'static str, Vec<Track>>,
     wave_loading: HashSet<&'static str>,
     wave_errors: HashMap<&'static str, String>,
+    rotor_session: Option<api::YandexWaveSession>,
+    rotor_loading: bool,
+    rotor_batch_loading: bool,
+    rotor_seen: HashSet<String>,
+    rotor_batches: HashMap<String, String>,
+    vk_mix_settings: Vec<api::VkMixCategory>,
+    vk_mix_seen: HashSet<String>,
+    vk_mix_batch_loading: bool,
+    vk_mix_exhausted: bool,
+    wave_queue_active: bool,
     collapsed_playlist_groups: HashSet<&'static str>,
     /// Импульсы анимаций кнопок «назад», Play/Pause и «вперёд».
     pulse_prev: Option<Instant>,
@@ -776,6 +809,16 @@ impl TishoraApp {
             remote_wave: HashMap::new(),
             wave_loading: HashSet::new(),
             wave_errors: HashMap::new(),
+            rotor_session: None,
+            rotor_loading: false,
+            rotor_batch_loading: false,
+            rotor_seen: HashSet::new(),
+            rotor_batches: HashMap::new(),
+            vk_mix_settings: Vec::new(),
+            vk_mix_seen: HashSet::new(),
+            vk_mix_batch_loading: false,
+            vk_mix_exhausted: false,
+            wave_queue_active: false,
             collapsed_playlist_groups: ["yandex", "vk", "spotify"].into_iter().collect(),
             pulse_prev: None,
             pulse_next: None,
@@ -832,7 +875,7 @@ impl TishoraApp {
         self.last_sync_msg.remove(provider);
         let tx = self.tx.clone();
         let mut ycfg = self.store.providers.yandex.clone();
-        let vcfg = self.store.providers.vk.clone();
+        let mut vcfg = self.store.providers.vk.clone();
         let mut scfg = self.store.providers.spotify.clone();
         thread::spawn(move || {
             let (result, cfg) = match provider {
@@ -859,8 +902,45 @@ impl TishoraApp {
         self.wave_loading.insert(provider);
         let tx = self.tx.clone();
         let mut ycfg = self.store.providers.yandex.clone();
-        let vcfg = self.store.providers.vk.clone();
+        let mut vcfg = self.store.providers.vk.clone();
         let mut scfg = self.store.providers.spotify.clone();
+        let vk_genre = self.store.state.wave_vk_genre.clone();
+        if provider == "vk" {
+            if vcfg.device_id.len() != 16
+                || !vcfg.device_id.bytes().all(|byte| byte.is_ascii_hexdigit())
+            {
+                vcfg.device_id = format!("{:016x}", rand::random::<u64>());
+            }
+            self.store.providers.vk.device_id = vcfg.device_id.clone();
+            self.store.save();
+            let device_id = vcfg.device_id.clone();
+            let saved_options = self.store.state.wave_vk_options.clone();
+            let tx = self.tx.clone();
+            self.vk_mix_batch_loading = false;
+            self.vk_mix_exhausted = false;
+            self.vk_mix_seen.clear();
+            self.vk_mix_settings.clear();
+            thread::spawn(move || {
+                let result = api::vk_mix_settings(&vcfg, &device_id, "common").and_then(|settings| {
+                    let options = if saved_options.is_empty() {
+                        api::vk_mix_selected_options(&settings)
+                    } else {
+                        saved_options
+                    };
+                    let tracks = api::vk_mix_tracks(
+                        &vcfg,
+                        "common",
+                        &device_id,
+                        false,
+                        &options,
+                        &vk_genre,
+                    )?;
+                    Ok((settings, options, tracks))
+                });
+                let _ = tx.send(Msg::VkMixStarted { result, cfg: vcfg });
+            });
+            return;
+        }
         let mut seeds: Vec<String> = self.store.state.history.iter()
             .filter_map(|v| v.get("id").and_then(|x| x.as_str()).map(str::to_string))
             .filter(|id| id.starts_with("spotify:"))
@@ -869,13 +949,153 @@ impl TishoraApp {
             seeds = self.store.providers.spotify_lib.tracks.iter()
                 .take(5).map(|t| t.id.clone()).collect();
         }
+        if provider == "yandex" {
+            self.rotor_loading = true;
+            let wave_seeds = wave::rotor_seeds(
+                &self.store.state.wave_mood,
+                &self.store.state.wave_diversity,
+                &self.store.state.wave_language,
+                &self.store.state.wave_yandex_genre,
+            );
+            thread::spawn(move || {
+                let result = api::rotor_session_new(&mut ycfg, &wave_seeds);
+                let _ = tx.send(Msg::RotorSession { result, cfg: ycfg });
+            });
+            return;
+        }
         thread::spawn(move || {
             let result = match provider {
-                "yandex" => api::yandex_wave(&mut ycfg),
-                "vk" => api::vk_wave(&vcfg),
+                "yandex" => unreachable!("Yandex uses Rotor sessions above"),
+                "vk" => unreachable!("VK Mix uses its streaming endpoint above"),
                 _ => api::spotify_wave(&mut scfg, &seeds),
             };
             let _ = tx.send(Msg::WaveLoaded(provider, result));
+        });
+    }
+
+    fn fetch_more_rotor(&mut self) {
+        if self.rotor_batch_loading {
+            return;
+        }
+        let Some(session) = self.rotor_session.clone() else {
+            return;
+        };
+        if session.terminated {
+            return;
+        }
+        self.rotor_batch_loading = true;
+        let mut cfg = self.store.providers.yandex.clone();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let result = api::rotor_session_tracks(&mut cfg, &session);
+            let _ = tx.send(Msg::RotorBatch { result, cfg });
+        });
+    }
+
+    fn fetch_more_vk_mix(&mut self) {
+        if self.vk_mix_batch_loading || self.vk_mix_exhausted {
+            return;
+        }
+        self.vk_mix_batch_loading = true;
+        let cfg = self.store.providers.vk.clone();
+        let device_id = cfg.device_id.clone();
+        let options = self.store.state.wave_vk_options.clone();
+        let genre = self.store.state.wave_vk_genre.clone();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let result = api::vk_mix_tracks(&cfg, "common", &device_id, true, &options, &genre);
+            let _ = tx.send(Msg::VkMixBatch { result, cfg });
+        });
+    }
+
+    fn fetch_more_wave(&mut self) {
+        match self.active_wave_provider() {
+            "yandex" => self.fetch_more_rotor(),
+            "vk" => self.fetch_more_vk_mix(),
+            _ => {}
+        }
+    }
+
+    fn restart_rotor_wave(&mut self) {
+        self.rotor_session = None;
+        self.rotor_seen.clear();
+        self.rotor_batches.clear();
+        self.wave_queue_active = false;
+        self.remote_wave.remove("yandex");
+        self.wave_errors.remove("yandex");
+        self.wave = None;
+        self.wave_key.clear();
+        if self.has_service("yandex") {
+            self.wave_loading.remove("yandex");
+            self.start_wave_fetch("yandex");
+        }
+    }
+
+    fn active_wave_provider(&self) -> &'static str {
+        match self.store.state.wave_provider.as_str() {
+            "yandex" if self.has_service("yandex") => "yandex",
+            "vk" if self.has_service("vk") => "vk",
+            "spotify" if self.has_service("spotify") => "spotify",
+            _ if self.has_service("yandex") => "yandex",
+            _ if self.has_service("vk") => "vk",
+            _ if self.has_service("spotify") => "spotify",
+            _ => "local",
+        }
+    }
+
+    fn restart_wave_provider(&mut self) {
+        match self.active_wave_provider() {
+            "yandex" => self.restart_rotor_wave(),
+            provider @ ("vk" | "spotify") => {
+                self.remote_wave.remove(provider);
+                self.wave_errors.remove(provider);
+                self.wave_loading.remove(provider);
+                if provider == "vk" {
+                    self.wave_queue_active = false;
+                    self.vk_mix_seen.clear();
+                    self.vk_mix_settings.clear();
+                    self.vk_mix_batch_loading = false;
+                    self.vk_mix_exhausted = false;
+                }
+                self.wave = None;
+                self.wave_key.clear();
+                self.start_wave_fetch(provider);
+            }
+            _ => {
+                self.wave = None;
+                self.wave_key.clear();
+            }
+        }
+    }
+
+    fn recover_rotor_wave(&mut self) {
+        let keep_queue = self.wave_queue_active;
+        self.restart_rotor_wave();
+        self.wave_queue_active = keep_queue;
+    }
+
+    fn rotor_feedback(&self, event: &'static str, track_id: Option<String>, seconds: Option<f64>) {
+        let (Some(session), Some(track_id)) = (self.rotor_session.as_ref(), track_id) else {
+            return;
+        };
+        let session_id = session.radio_session_id.clone();
+        let batch_id = self
+            .rotor_batches
+            .get(&track_id)
+            .cloned()
+            .unwrap_or_else(|| session.batch_id.clone());
+        let mut cfg = self.store.providers.yandex.clone();
+        let tx = self.tx.clone();
+        thread::spawn(move || {
+            let _ = api::rotor_feedback(
+                &mut cfg,
+                &session_id,
+                &batch_id,
+                event,
+                Some(&track_id),
+                seconds,
+            );
+            let _ = tx.send(Msg::RotorFeedback(cfg));
         });
     }
 
@@ -1110,6 +1330,178 @@ impl TishoraApp {
                     }
                 }
             }
+            Msg::VkMixStarted { result, cfg } => {
+                self.store.providers.vk = cfg;
+                self.wave_loading.remove("vk");
+                match result {
+                    Ok((settings, options, tracks)) => {
+                        self.store.state.wave_vk_options = options;
+                        self.vk_mix_settings = settings;
+                        self.vk_mix_seen = tracks.iter().map(|track| track.id.clone()).collect();
+                        for track in &tracks {
+                            self.catalog_tracks.insert(track.id.clone(), track.clone());
+                        }
+                        self.remote_wave.insert("vk", tracks);
+                        self.wave_errors.remove("vk");
+                        self.wave = None;
+                        self.wave_key.clear();
+                    }
+                    Err(error) => {
+                        self.wave_errors.insert("vk", error);
+                    }
+                }
+                self.store.save();
+            }
+            Msg::VkMixBatch { result, cfg } => {
+                self.store.providers.vk = cfg;
+                self.vk_mix_batch_loading = false;
+                match result {
+                    Ok(batch) if batch.is_empty() => {
+                        self.vk_mix_exhausted = true;
+                        self.wave_errors.insert("vk", "ВК Микс не вернул следующую партию.".into());
+                    }
+                    Ok(batch) => {
+                        let mut added = Vec::new();
+                        for track in batch {
+                            if self.vk_mix_seen.insert(track.id.clone()) {
+                                self.catalog_tracks.insert(track.id.clone(), track.clone());
+                                if self.wave_queue_active {
+                                    self.queue.push(track.id.clone());
+                                }
+                                added.push(track);
+                            }
+                        }
+                        if let Some(existing) = self.remote_wave.get_mut("vk") {
+                            existing.extend(added);
+                        }
+                        if self.wave_queue_active {
+                            self.store.state.queue_ids = self.queue.clone();
+                        }
+                        self.wave_errors.remove("vk");
+                        self.wave = None;
+                        self.wave_key.clear();
+                    }
+                    Err(error) => {
+                        self.wave_errors.insert("vk", error);
+                    }
+                }
+                self.store.save();
+            }
+            Msg::RotorSession { result, cfg } => {
+                self.store.providers.yandex = cfg;
+                self.store.save();
+                self.rotor_loading = false;
+                self.wave_loading.remove("yandex");
+                match result {
+                    Ok(session) => {
+                        self.wave_errors.remove("yandex");
+                        self.rotor_seen = session
+                            .tracks
+                            .iter()
+                            .map(|track| track.id.clone())
+                            .collect();
+                        self.rotor_batches.clear();
+                        for track in &session.tracks {
+                            self.catalog_tracks.insert(track.id.clone(), track.clone());
+                            self.rotor_batches
+                                .insert(track.id.clone(), session.batch_id.clone());
+                            if self.wave_queue_active && !self.queue.contains(&track.id) {
+                                self.queue.push(track.id.clone());
+                            }
+                        }
+                        if self.wave_queue_active {
+                            self.store.state.queue_ids = self.queue.clone();
+                            self.store.save();
+                        }
+                        self.remote_wave.insert("yandex", session.tracks.clone());
+                        let feedback_session = session.radio_session_id.clone();
+                        let feedback_batch = session.batch_id.clone();
+                        let mut cfg = self.store.providers.yandex.clone();
+                        let tx = self.tx.clone();
+                        thread::spawn(move || {
+                            let _ = api::rotor_feedback(
+                                &mut cfg,
+                                &feedback_session,
+                                &feedback_batch,
+                                "radioStarted",
+                                None,
+                                None,
+                            );
+                            let _ = tx.send(Msg::RotorFeedback(cfg));
+                        });
+                        self.rotor_session = Some(session);
+                        self.wave = None;
+                        self.wave_key.clear();
+                    }
+                    Err(err) => {
+                        self.rotor_session = None;
+                        self.wave_errors.insert("yandex", err);
+                    }
+                }
+            }
+            Msg::RotorBatch { result, cfg } => {
+                self.store.providers.yandex = cfg;
+                self.store.save();
+                self.rotor_batch_loading = false;
+                match result {
+                    Ok(batch) if batch.unknown_session => {
+                        // Сервер сбросил временную сессию. Пересоздаём её по тем же настройкам.
+                        self.recover_rotor_wave();
+                    }
+                    Ok(batch) => {
+                        let batch_empty = batch.tracks.is_empty();
+                        let batch_id = batch.batch_id.clone();
+                        if let Some(session) = self.rotor_session.as_mut() {
+                            session.batch_id = batch.batch_id;
+                            session.terminated = batch.terminated || batch_empty;
+                            session.queue.extend(batch.queue);
+                        }
+                        let mut added = Vec::new();
+                        for track in batch.tracks {
+                            if self.rotor_seen.insert(track.id.clone()) {
+                                self.catalog_tracks.insert(track.id.clone(), track.clone());
+                                self.rotor_batches
+                                    .insert(track.id.clone(), batch_id.clone());
+                                if self.wave_queue_active {
+                                    self.queue.push(track.id.clone());
+                                }
+                                added.push(track);
+                            }
+                        }
+                        if self.wave_queue_active {
+                            self.store.state.queue_ids = self.queue.clone();
+                            self.store.save();
+                        }
+                        if let Some(existing) = self.remote_wave.get_mut("yandex") {
+                            existing.extend(added);
+                        } else {
+                            self.remote_wave.insert("yandex", added);
+                        }
+                        if batch_empty {
+                            self.wave_errors.insert(
+                                "yandex",
+                                if batch.ads_only {
+                                    "Rotor снова вернул только рекламу; рекомендации недоступны."
+                                } else {
+                                    "В этой сессии больше нет рекомендаций."
+                                }
+                                .into(),
+                            );
+                        } else {
+                            self.wave_errors.remove("yandex");
+                        }
+                        self.wave = None;
+                        self.wave_key.clear();
+                    }
+                    Err(err) => {
+                        self.wave_errors.insert("yandex", err);
+                    }
+                }
+            }
+            Msg::RotorFeedback(cfg) => {
+                self.store.providers.yandex = cfg;
+                self.store.save();
+            }
             Msg::PlayReady(id, res) => {
                 if self.current_id.as_deref() != Some(id.as_str()) {
                     return;
@@ -1118,6 +1510,10 @@ impl TishoraApp {
                 match res {
                     Ok(Resolved::Url { cache_key, url, preview }) => {
                         let Some(track) = self.find_track(&id) else { return };
+                        if self.rotor_seen.contains(&id) {
+                            self.rotor_feedback("trackStarted", Some(track.provider_id.clone()), None);
+                        }
+                        self.record_history(&id);
                         let volume = if self.store.state.muted { 0.0 } else { self.store.state.volume };
                         self.audio.send(AudioCmd::PlayUrl {
                             id: id.clone(),
@@ -1136,6 +1532,10 @@ impl TishoraApp {
                     }
                     Ok(Resolved::File { path }) => {
                         let Some(track) = self.find_track(&id) else { return };
+                        if self.rotor_seen.contains(&id) {
+                            self.rotor_feedback("trackStarted", Some(track.provider_id.clone()), None);
+                        }
+                        self.record_history(&id);
                         let volume = if self.store.state.muted { 0.0 } else { self.store.state.volume };
                         self.audio.send(AudioCmd::PlayFile {
                             id: id.clone(),
@@ -1322,12 +1722,29 @@ impl TishoraApp {
         self.store.find_track(id).or_else(|| self.catalog_tracks.get(id).cloned())
     }
 
+    fn record_history(&mut self, id: &str) {
+        self.store.state.history.retain(|entry| {
+            entry.get("id").and_then(|value| value.as_str()) != Some(id)
+        });
+        self.store
+            .state
+            .history
+            .insert(0, serde_json::json!({ "id": id, "playedAt": now_ms() }));
+        self.store.state.history.truncate(500);
+        self.store.save();
+    }
+
     fn now_track(&self) -> Option<Track> {
         self.current_id.as_ref().and_then(|id| self.find_track(id))
     }
 
     fn on_track_finished(&mut self) {
         let Some(cur) = self.current_id.clone() else { return };
+        if self.rotor_seen.contains(&cur) {
+            if let Some(track) = self.find_track(&cur) {
+                self.rotor_feedback("trackFinished", Some(track.provider_id), Some(track.duration));
+            }
+        }
         if self.store.state.repeat == "one" {
             self.start_play_id(cur);
             return;
@@ -1340,9 +1757,16 @@ impl TishoraApp {
             return;
         }
         self.queue = tracks.iter().map(|t| t.id.clone()).collect();
+        self.wave_queue_active = !tracks.is_empty()
+            && tracks.iter().all(|t| {
+                self.rotor_seen.contains(&t.id) || self.vk_mix_seen.contains(&t.id)
+            });
         self.queue_index = index;
         self.store.state.queue_ids = self.queue.clone();
         self.store.save();
+        if self.wave_queue_active && index + 2 >= self.queue.len() {
+            self.fetch_more_wave();
+        }
         let id = tracks[index].id.clone();
         self.start_play_id(id);
     }
@@ -1433,6 +1857,15 @@ impl TishoraApp {
         }
         let len = self.queue.len();
         let cur = self.queue_index.min(len - 1);
+        if !auto && self.wave_queue_active {
+            if let Some(id) = self.queue.get(cur) {
+                if self.rotor_seen.contains(id) {
+                    if let Some(track) = self.find_track(id) {
+                        self.rotor_feedback("skip", Some(track.provider_id), Some(self.play.pos));
+                    }
+                }
+            }
+        }
         let mut next = if self.store.state.shuffle && len > 1 {
             let mut r = cur;
             while r == cur {
@@ -1454,6 +1887,9 @@ impl TishoraApp {
             }
         }
         self.queue_index = next;
+        if self.wave_queue_active && next + 2 >= len {
+            self.fetch_more_wave();
+        }
         let id = self.queue[next].clone();
         self.start_play_id(id);
     }
@@ -1468,6 +1904,15 @@ impl TishoraApp {
         }
         let len = self.queue.len();
         let cur = self.queue_index.min(len - 1);
+        if self.wave_queue_active {
+            if let Some(id) = self.queue.get(cur) {
+                if self.rotor_seen.contains(id) {
+                    if let Some(track) = self.find_track(id) {
+                        self.rotor_feedback("skip", Some(track.provider_id), Some(self.play.pos));
+                    }
+                }
+            }
+        }
         let prev = if cur == 0 { len - 1 } else { cur - 1 };
         self.queue_index = prev;
         let id = self.queue[prev].clone();
@@ -1476,6 +1921,15 @@ impl TishoraApp {
 
     fn toggle_like(&mut self, id: &str) {
         let liked = self.store.toggle_liked(id);
+        if self.rotor_seen.contains(id) {
+            if let Some(track) = self.find_track(id) {
+                self.rotor_feedback(
+                    if liked { "like" } else { "unlike" },
+                    Some(track.provider_id),
+                    None,
+                );
+            }
+        }
         self.wave = None;
         self.store.save();
         self.toast(if liked { "Добавлено в «Мне нравится»" } else { "Убрано из «Мне нравится»" });
@@ -3480,9 +3934,8 @@ impl TishoraApp {
 
     fn view_wave(&mut self, ui: &mut Ui) {
         let tracks_len = self.store.all_tracks().len();
-        let playlists_len = self.store.all_playlists().len();
-        self.ensure_wave(tracks_len, playlists_len);
-        page_head(ui, &self.pal, "Персональная подборка", "Моя волна", "Рекомендации подключённых сервисов и треки из вашей библиотеки");
+        self.ensure_wave(tracks_len);
+        page_head(ui, &self.pal, "Персональная подборка", "Моя волна", "Rotor-рекомендации и офлайн-подбор только по лайкам и истории");
         if self.wave_loading.len() > 0 {
             self.muted_line(ui, "Загружаем рекомендации подключённых сервисов…");
             ui.add_space(8.0);
@@ -3494,17 +3947,28 @@ impl TishoraApp {
         self.home_wave(ui);
     }
 
-    /// Пересобирает «Мою волну», если изменились настроение, альбом-опора, seed или библиотека.
-    fn ensure_wave(&mut self, tracks_len: usize, playlists_len: usize) {
+    /// Пересобирает офлайн-fallback при изменении настроек, вкусов или каталога.
+    fn ensure_wave(&mut self, tracks_len: usize) {
+        let provider = self.active_wave_provider();
+        let genre_id = if provider == "vk" {
+            self.store.state.wave_vk_genre.clone()
+        } else {
+            self.store.state.wave_yandex_genre.clone()
+        };
         let mood_id = if self.store.state.wave_mood.is_empty() {
-            "calm".to_string()
+            "auto".to_string()
         } else {
             self.store.state.wave_mood.clone()
         };
-        let anchor = self.store.state.wave_anchor.clone();
         let key_prefix = format!(
-            "{}|{}|{}|{}|{}|",
-            mood_id, anchor, self.wave_seed, tracks_len, playlists_len
+            "{}|{}|{}|{}|{}|{}|{}|",
+            provider,
+            mood_id,
+            self.store.state.wave_diversity,
+            self.store.state.wave_language,
+            genre_id,
+            self.wave_seed,
+            tracks_len
         );
         if self.wave.is_some() && self.wave_key.starts_with(&key_prefix) {
             return;
@@ -3573,42 +4037,75 @@ impl TishoraApp {
             }
         }
         let key = format!(
-            "{}|{}|{}|{}|{}|{}",
-            mood_id, anchor, self.wave_seed, tracks_len, playlists_len, fingerprint,
+            "{}|{}|{}|{}|{}|{}|{}|{}",
+            provider,
+            mood_id,
+            self.store.state.wave_diversity,
+            self.store.state.wave_language,
+            genre_id,
+            self.wave_seed,
+            tracks_len,
+            fingerprint,
         );
         if self.wave.is_none() || self.wave_key != key {
-            let mut wave_store = self.store.clone();
-            for (provider, tracks) in &self.remote_wave {
-                let lib = wave_store.lib_mut(provider);
-                let mut known: HashSet<String> = lib.tracks.iter().map(|t| t.id.clone()).collect();
-                for track in tracks {
-                    if known.insert(track.id.clone()) {
-                        lib.tracks.push(track.clone());
-                    }
-                }
+            let settings = wave::WaveSettings {
+                preset: mood_id.clone(),
+                diversity: self.store.state.wave_diversity.clone(),
+                language: self.store.state.wave_language.clone(),
+                genre: genre_id,
+                seed: self.wave_seed,
+            };
+            if let Some(tracks) = self.remote_wave.get(provider).filter(|v| !v.is_empty()) {
+                self.wave = Some(wave::WaveResult {
+                    tracks: tracks.clone(),
+                    genres: Vec::new(),
+                    pool_size: tracks.len(),
+                    library_size: tracks.len(),
+                });
+            } else {
+                self.wave = Some(wave::build_wave(&self.store, &settings, &[]));
             }
-            self.wave = Some(wave::build_wave(&wave_store, &mood_id, &anchor, self.wave_seed));
             self.wave_key = key;
         }
     }
 
-    /// Карточка «Моя волна» на главной: настроение, жанр, альбом-опора и превью подборки.
+    /// Карточка активной волны: Rotor «Моя волна» или отдельный «ВК Микс».
     fn home_wave(&mut self, ui: &mut Ui) {
+        let current_source = self.active_wave_provider();
+        let source_options = [
+            ("yandex", "Яндекс · Моя волна", self.has_service("yandex")),
+            ("vk", "ВК · ВК Микс", self.has_service("vk")),
+        ];
+        let mut source_pick = None;
+        ui.horizontal_wrapped(|ui| {
+            ui.label(RichText::new("Источник волны").font(f_sb(12.0)));
+            for (provider, label, connected) in source_options {
+                let response = ui.add_enabled(
+                    connected,
+                    egui::SelectableLabel::new(current_source == provider, label),
+                );
+                if response.clicked() {
+                    source_pick = Some(provider);
+                }
+            }
+        });
+        if let Some(provider) = source_pick {
+            self.store.state.wave_provider = provider.to_string();
+            self.store.save();
+            self.restart_wave_provider();
+        }
         let pal = self.pal;
         let w = ui.available_width();
         let time = ui.ctx().input(|i| i.time);
-        let (mood, tracks, anchor_album, anchor_auto, genres, albums, library_size) = {
+        let (tracks, genres, library_size) = {
             let Some(wr) = self.wave.as_ref() else { return };
             (
-                wr.mood,
                 wr.tracks.clone(),
-                wr.anchor_album.clone(),
-                wr.anchor_auto,
                 wr.genres.clone(),
-                wr.albums.clone(),
                 wr.library_size,
             )
         };
+        let current_preset = wave::preset(&self.store.state.wave_mood);
         let cur_id = self.current_id.clone();
         let playing = self.play.state == PlayState::Playing;
         let pad = 22.0;
@@ -3616,25 +4113,40 @@ impl TishoraApp {
         let gap = 8.0;
         let narrow = inner_w < 660.0;
 
-        // Настроения — чипы с переносом по строкам.
+        // Настроения и занятия Rotor — чипы с переносом по строкам.
         let mood_font = f_sb(12.5);
-        let mood_labels: Vec<&'static str> = wave::MOODS.iter().map(|m| m.label()).collect();
+        let mood_labels: Vec<&'static str> = wave::PRESETS.iter().map(|m| m.label).collect();
         let mood_ws: Vec<f32> = mood_labels.iter().map(|l| text_w(ui, l, mood_font.clone()) + 28.0).collect();
         let mood_rows = flow_rows(&mood_ws, inner_w, gap);
 
-        // Альбомы-опоры: «Авто» + самые близкие пользователю альбомы.
+        // Настройки «Характер» и «Язык» совпадают со значениями Rotor.
         let pill_font = f_sb(12.0);
-        let auto_label = "Авто — по моим вкусам".to_string();
-        let mut pill_labels: Vec<String> = vec![auto_label];
-        let mut album_fit_names: Vec<String> = Vec::new();
-        let mut pill_ws: Vec<f32> = vec![text_w(ui, &pill_labels[0], pill_font.clone()) + 26.0];
-        for a in &albums {
-            let fit = ellipsize(ui, a, &pill_font, 176.0);
-            pill_ws.push(text_w(ui, &fit, pill_font.clone()) + 26.0);
-            album_fit_names.push(fit);
-            pill_labels.push(a.clone());
-        }
+        let pill_labels: Vec<&str> = wave::DIVERSITY.iter().map(|o| o.label).collect();
+        let pill_ws: Vec<f32> = pill_labels
+            .iter()
+            .map(|l| text_w(ui, l, pill_font.clone()) + 26.0)
+            .collect();
         let pill_rows = flow_rows(&pill_ws, inner_w, gap);
+        let genre_font = f_sb(12.0);
+        let genre_ws: Vec<f32> = wave::GENRES
+            .iter()
+            .map(|g| text_w(ui, g.label, genre_font.clone()) + 26.0)
+            .collect();
+        let genre_rows = flow_rows(&genre_ws, inner_w, gap);
+        let vk_settings = self.vk_mix_settings.clone();
+        let vk_option_rows: Vec<Vec<Vec<(usize, f32)>>> = vk_settings
+            .iter()
+            .map(|category| {
+                let widths: Vec<f32> = category
+                    .options
+                    .iter()
+                    .map(|option| text_w(ui, &option.title, genre_font.clone()) + 26.0)
+                    .collect();
+                flow_rows(&widths, inner_w, gap)
+            })
+            .collect();
+        let moods_h = mood_rows.len() as f32 * 30.0
+            + mood_rows.len().saturating_sub(1) as f32 * gap;
 
         // Превью подборки: до 6 треков в одну-две колонки.
         let cols = if inner_w >= 680.0 { 2 } else { 1 };
@@ -3652,18 +4164,39 @@ impl TishoraApp {
 
         let header_h = if narrow { 46.0 + 8.0 + 38.0 } else { 46.0 };
         let wave_band_h = 46.0;
-        let moods_h = mood_rows.len() as f32 * 30.0 + mood_rows.len().saturating_sub(1) as f32 * gap;
-        let pills_h = pill_rows.len() as f32 * 28.0 + pill_rows.len().saturating_sub(1) as f32 * 6.0;
+        let yandex_settings_h = mood_rows.len() as f32 * 30.0
+            + mood_rows.len().saturating_sub(1) as f32 * gap
+            + 12.0
+            + genre_rows.len() as f32 * 28.0
+            + genre_rows.len().saturating_sub(1) as f32 * 6.0
+            + pill_rows.len() as f32 * 28.0
+            + pill_rows.len().saturating_sub(1) as f32 * 6.0
+            + 110.0;
+        let vk_settings_h = 28.0
+            + vk_settings
+                .iter()
+                .zip(&vk_option_rows)
+                .map(|(category, rows)| {
+                    22.0
+                        + rows.len() as f32 * 30.0
+                        + rows.len().saturating_sub(1) as f32 * gap
+                        + if category.options.is_empty() { 0.0 } else { 6.0 }
+                })
+                .sum::<f32>()
+            + 22.0
+            + genre_rows.len() as f32 * 30.0
+            + genre_rows.len().saturating_sub(1) as f32 * gap;
+        let settings_h = if current_source == "vk" {
+            vk_settings_h
+        } else {
+            yandex_settings_h
+        };
         let card_h = pad
             + header_h
             + 12.0
             + wave_band_h
             + 12.0
-            + moods_h
-            + 12.0
-            + 16.0
-            + 6.0
-            + pills_h
+            + settings_h
             + 12.0
             + 18.0
             + 10.0
@@ -3733,8 +4266,17 @@ impl TishoraApp {
             (inner_w - 52.0 - btns_w - 16.0).max(140.0)
         };
         let tx = x0 + 52.0;
-        p.text(pos2(tx, y0 + 12.0), Align2::LEFT_CENTER, "Моя волна", f_bold(20.0), pal.text);
-        let hint = format!("{}: {}", mood.label(), mood.hint());
+        let wave_title = if current_source == "vk" {
+            "ВК Микс"
+        } else {
+            "Моя волна"
+        };
+        p.text(pos2(tx, y0 + 12.0), Align2::LEFT_CENTER, wave_title, f_bold(20.0), pal.text);
+        let hint = if current_source == "vk" {
+            "Персональные рекомендации ВКонтакте — без треков из плейлистов".to_string()
+        } else {
+            format!("{}: {}", current_preset.label, current_preset.hint)
+        };
         let hint_fit = ellipsize(ui, &hint, &f_rg(12.5), hint_max);
         p.text(pos2(tx, y0 + 32.0), Align2::LEFT_CENTER, hint_fit, f_rg(12.5), pal.text2);
 
@@ -3785,26 +4327,31 @@ impl TishoraApp {
             Stroke::new(1.0, alpha(pal.accent, 0.18)),
             StrokeKind::Inside,
         );
-        let energy = match mood {
-            wave::Mood::Energetic => 1.0,
-            wave::Mood::Happy | wave::Mood::Drive => 0.85,
-            wave::Mood::Romantic | wave::Mood::Calm | wave::Mood::Focus => 0.5,
-            wave::Mood::Sad | wave::Mood::Sleep => 0.32,
-        };
+        let energy = if current_source == "vk" { 0.55 } else { current_preset.energy };
         draw_wave_lines(&p, band.shrink2(vec2(8.0, 2.0)), &pal, time, energy);
 
+        let mut genre_pick: Option<String> = None;
+        let mut mood_pick: Option<String> = None;
+        let mut diversity_pick: Option<String> = None;
+        let mut language_pick: Option<String> = None;
+        let mut vk_option_toggle: Option<(String, String)> = None;
+        if current_source == "yandex" {
         // ---------- Настроения
         cy += wave_band_h + 12.0;
-        let mut mood_pick: Option<wave::Mood> = None;
+        let selected_preset = wave::preset(&self.store.state.wave_mood).id;
         for (ri, row) in mood_rows.iter().enumerate() {
             let mut rx = x0;
             let ry = cy + ri as f32 * (30.0 + gap);
             for (idx, cw) in row {
-                let m = wave::MOODS[*idx];
+                let m = &wave::PRESETS[*idx];
                 let r = Rect::from_min_size(pos2(rx, ry), vec2(*cw, 30.0));
-                let resp = ui.interact(r, Id::new(("wave-mood", *idx)), Sense::click());
+                let resp = ui.interact(
+                    r,
+                    Id::new(("wave-mood", *idx)),
+                    if current_source == "yandex" { Sense::click() } else { Sense::hover() },
+                );
                 let hov = ui.ctx().animate_bool_with_time(Id::new(("wave-mood-hv", *idx)), resp.hovered(), 0.15);
-                let sel = m == mood;
+                let sel = m.id == selected_preset;
                 let (fill, stroke, col) = if sel {
                     (
                         mix(pal.surface2, pal.accent, 0.26 + 0.04 * hov),
@@ -3825,33 +4372,56 @@ impl TishoraApp {
                 if resp.hovered() {
                     ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
                 }
-                if resp.clicked() && !sel {
-                    mood_pick = Some(m);
+                if resp.clicked() && !sel && current_source == "yandex" {
+                    mood_pick = Some(m.id.to_string());
                 }
                 rx += cw + gap;
             }
         }
 
-        // ---------- Опора на альбом
-        cy += moods_h + 12.0;
+        // ---------- Жанр Яндекс-волны
+        cy += moods_h + 8.0;
         icon(&p, pos2(x0 + 8.0, cy + 8.0), 13.0, IC_ALBUM, text3(&pal));
-        p.text(pos2(x0 + 21.0, cy + 8.0), Align2::LEFT_CENTER, "Опора на альбом", f_sb(11.5), text3(&pal));
+        p.text(pos2(x0 + 21.0, cy + 8.0), Align2::LEFT_CENTER, "Жанр", f_sb(11.5), text3(&pal));
+        let selected_genre = wave::genre(&self.store.state.wave_yandex_genre).id;
+        for (ri, row) in genre_rows.iter().enumerate() {
+            let mut rx = x0;
+            let ry = cy + 16.0 + 6.0 + ri as f32 * (28.0 + 6.0);
+            for (idx, width) in row {
+                let option = &wave::GENRES[*idx];
+                let r = Rect::from_min_size(pos2(rx, ry), vec2(*width, 28.0));
+                let selected = option.id == selected_genre;
+                let resp = ui.interact(r, Id::new(("wave-yandex-genre", *idx)), Sense::click());
+                let hov = ui.ctx().animate_bool_with_time(Id::new(("wave-yandex-genre-hv", *idx)), resp.hovered(), 0.15);
+                let fill = if selected { mix(pal.surface2, pal.accent, 0.24) } else { mix(pal.surface2, pal.bg, 0.25 + 0.08 * hov) };
+                p.rect_filled(r, CornerRadius::same(14), fill);
+                p.rect(r, CornerRadius::same(14), Color32::TRANSPARENT, Stroke::new(1.0, if selected { alpha(pal.accent, 0.62) } else { pal.border }), StrokeKind::Inside);
+                p.text(r.center(), Align2::CENTER_CENTER, option.label, genre_font.clone(), pal.text2);
+                if resp.clicked() && !selected {
+                    genre_pick = Some(option.id.to_string());
+                }
+                rx += width + gap;
+            }
+        }
+
+        // ---------- Характер и язык
+        cy += 16.0 + 6.0 + genre_rows.len() as f32 * 28.0 + genre_rows.len().saturating_sub(1) as f32 * 6.0 + 12.0;
+        icon(&p, pos2(x0 + 8.0, cy + 8.0), 13.0, IC_ALBUM, text3(&pal));
+        p.text(pos2(x0 + 21.0, cy + 8.0), Align2::LEFT_CENTER, "Характер", f_sb(11.5), text3(&pal));
         let mut pill_y = cy + 16.0 + 6.0;
-        let mut anchor_pick: Option<String> = None;
         for (ri, row) in pill_rows.iter().enumerate() {
             let mut rx = x0;
             let ry = pill_y + ri as f32 * (28.0 + 6.0);
             for (idx, pw) in row {
-                let is_auto = *idx == 0;
-                let sel = if is_auto {
-                    anchor_auto
-                } else {
-                    !anchor_auto && anchor_album.as_deref() == Some(pill_labels[*idx].as_str())
-                };
-                let label = if is_auto { pill_labels[0].as_str() } else { album_fit_names[*idx - 1].as_str() };
+                let option = &wave::DIVERSITY[*idx];
+                let sel = wave::diversity(&self.store.state.wave_diversity).id == option.id;
                 let r = Rect::from_min_size(pos2(rx, ry), vec2(*pw, 28.0));
-                let resp = ui.interact(r, Id::new(("wave-album", *idx)), Sense::click());
-                let hov = ui.ctx().animate_bool_with_time(Id::new(("wave-album-hv", *idx)), resp.hovered(), 0.15);
+                let resp = ui.interact(
+                    r,
+                    Id::new(("wave-diversity", *idx)),
+                    if current_source == "yandex" { Sense::click() } else { Sense::hover() },
+                );
+                let hov = ui.ctx().animate_bool_with_time(Id::new(("wave-diversity-hv", *idx)), resp.hovered(), 0.15);
                 let (fill, stroke, col) = if sel {
                     (
                         mix(pal.surface2, pal.accent2, 0.20 + 0.04 * hov),
@@ -3868,36 +4438,161 @@ impl TishoraApp {
                 };
                 p.rect_filled(r, CornerRadius::same(14), fill);
                 p.rect(r, CornerRadius::same(14), Color32::TRANSPARENT, Stroke::new(1.0, stroke), StrokeKind::Inside);
-                p.text(r.center(), Align2::CENTER_CENTER, label, pill_font.clone(), col);
+                p.text(r.center(), Align2::CENTER_CENTER, option.label, pill_font.clone(), col);
                 if resp.hovered() {
                     ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
                 }
                 if resp.clicked() {
-                    if is_auto {
-                        if !sel {
-                            anchor_pick = Some(String::new());
-                        }
-                    } else if sel {
-                        anchor_pick = Some(String::new());
-                    } else {
-                        anchor_pick = Some(pill_labels[*idx].clone());
+                    if !sel && current_source == "yandex" {
+                        diversity_pick = Some(option.id.to_string());
                     }
                 }
                 rx += pw + gap;
             }
         }
-        pill_y += pills_h;
+        pill_y += pill_rows.len() as f32 * 28.0 + pill_rows.len().saturating_sub(1) as f32 * 6.0 + 6.0;
+        p.text(pos2(x0 + 8.0, pill_y + 8.0), Align2::LEFT_CENTER, "Язык", f_sb(11.5), text3(&pal));
+        pill_y += 16.0 + 6.0;
+        let mut language_x = x0;
+        for (idx, option) in wave::LANGUAGES.iter().enumerate() {
+            let pw = text_w(ui, option.label, pill_font.clone()) + 26.0;
+            if language_x + pw > x0 + inner_w {
+                language_x = x0;
+                pill_y += 34.0;
+            }
+            let r = Rect::from_min_size(pos2(language_x, pill_y), vec2(pw, 28.0));
+            let resp = ui.interact(
+                r,
+                Id::new(("wave-language", idx)),
+                if current_source == "yandex" { Sense::click() } else { Sense::hover() },
+            );
+            let hov = ui.ctx().animate_bool_with_time(Id::new(("wave-language-hv", idx)), resp.hovered(), 0.15);
+            let sel = wave::language(&self.store.state.wave_language).id == option.id;
+            let fill = if sel {
+                mix(pal.surface2, pal.accent2, 0.20 + 0.04 * hov)
+            } else {
+                mix(mix(pal.surface2, pal.bg, 0.25), pal.accent2, 0.08 * hov)
+            };
+            p.rect_filled(r, CornerRadius::same(14), fill);
+            p.rect(
+                r,
+                CornerRadius::same(14),
+                Color32::TRANSPARENT,
+                Stroke::new(1.0, if sel { alpha(pal.accent2, 0.55) } else { pal.border }),
+                StrokeKind::Inside,
+            );
+            p.text(r.center(), Align2::CENTER_CENTER, option.label, pill_font.clone(), pal.text2);
+            if resp.hovered() {
+                ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
+            }
+            if resp.clicked() && !sel && current_source == "yandex" {
+                language_pick = Some(option.id.to_string());
+            }
+            language_x += pw + 8.0;
+        }
+        pill_y += 28.0;
 
         // ---------- Сводка подборки
         cy = pill_y + 12.0;
-        let mut meta = format!("{} из {} · {}", tracks_word(tracks.len()), library_size, mood.label());
+        } else {
+            // VK Mix controls are returned by VK itself, not borrowed from Rotor.
+            let label_y = cy + wave_band_h + 12.0;
+            icon(&p, pos2(x0 + 8.0, label_y + 8.0), 13.0, IC_ALBUM, text3(&pal));
+            p.text(pos2(x0 + 21.0, label_y + 8.0), Align2::LEFT_CENTER, "Настройки ВК Микса", f_sb(11.5), text3(&pal));
+            let mut vk_y = label_y + 22.0;
+            for (category_index, category) in vk_settings.iter().enumerate() {
+                let rows = &vk_option_rows[category_index];
+                p.text(pos2(x0 + 2.0, vk_y + 8.0), Align2::LEFT_CENTER, &category.title, f_sb(11.5), text3(&pal));
+                for (ri, row) in rows.iter().enumerate() {
+                    let mut rx = x0;
+                    let ry = vk_y + 16.0 + ri as f32 * (30.0 + gap);
+                    for (option_index, width) in row {
+                        let option = &category.options[*option_index];
+                        let selected = self.store.state.wave_vk_options
+                            .get(&category.id)
+                            .is_some_and(|ids| ids.contains(&option.id));
+                        let r = Rect::from_min_size(pos2(rx, ry), vec2(*width, 30.0));
+                        let resp = ui.interact(
+                            r,
+                            Id::new(("wave-vk-option", &category.id, &option.id)),
+                            Sense::click(),
+                        );
+                        let hov = ui.ctx().animate_bool_with_time(
+                            Id::new(("wave-vk-option-hv", &category.id, &option.id)),
+                            resp.hovered(),
+                            0.15,
+                        );
+                        let fill = if selected {
+                            mix(pal.surface2, pal.accent2, 0.24)
+                        } else {
+                            mix(pal.surface2, pal.bg, 0.25 + 0.08 * hov)
+                        };
+                        p.rect_filled(r, CornerRadius::same(15), fill);
+                        p.rect(
+                            r,
+                            CornerRadius::same(15),
+                            Color32::TRANSPARENT,
+                            Stroke::new(1.0, if selected { alpha(pal.accent2, 0.62) } else { pal.border }),
+                            StrokeKind::Inside,
+                        );
+                        p.text(r.center(), Align2::CENTER_CENTER, &option.title, genre_font.clone(), pal.text2);
+                        if resp.clicked() {
+                            vk_option_toggle = Some((category.id.clone(), option.id.clone()));
+                        }
+                        rx += width + gap;
+                    }
+                }
+                vk_y += 16.0
+                    + rows.len() as f32 * 30.0
+                    + rows.len().saturating_sub(1) as f32 * gap
+                    + if category.options.is_empty() { 0.0 } else { 6.0 };
+            }
+            icon(&p, pos2(x0 + 8.0, vk_y + 8.0), 13.0, IC_ALBUM, text3(&pal));
+            p.text(pos2(x0 + 21.0, vk_y + 8.0), Align2::LEFT_CENTER, "Жанр", f_sb(11.5), text3(&pal));
+            let selected_genre = wave::genre(&self.store.state.wave_vk_genre).id;
+            for (ri, row) in genre_rows.iter().enumerate() {
+                let mut rx = x0;
+                let ry = vk_y + 16.0 + 6.0 + ri as f32 * (30.0 + gap);
+                for (idx, width) in row {
+                    let option = &wave::GENRES[*idx];
+                    let r = Rect::from_min_size(pos2(rx, ry), vec2(*width, 30.0));
+                    let selected = option.id == selected_genre;
+                    let resp = ui.interact(r, Id::new(("wave-vk-genre", *idx)), Sense::click());
+                    let hov = ui.ctx().animate_bool_with_time(Id::new(("wave-vk-genre-hv", *idx)), resp.hovered(), 0.15);
+                    let fill = if selected { mix(pal.surface2, pal.accent2, 0.24) } else { mix(pal.surface2, pal.bg, 0.25 + 0.08 * hov) };
+                    p.rect_filled(r, CornerRadius::same(15), fill);
+                    p.rect(r, CornerRadius::same(15), Color32::TRANSPARENT, Stroke::new(1.0, if selected { alpha(pal.accent2, 0.62) } else { pal.border }), StrokeKind::Inside);
+                    p.text(r.center(), Align2::CENTER_CENTER, option.label, genre_font.clone(), pal.text2);
+                    if resp.clicked() && !selected {
+                        genre_pick = Some(option.id.to_string());
+                    }
+                    rx += width + gap;
+                }
+            }
+            cy = vk_y + 22.0 + genre_rows.len() as f32 * 30.0 + genre_rows.len().saturating_sub(1) as f32 * gap + 12.0;
+        }
+        let mut meta = format!(
+            "{} из {} · {}",
+            tracks_word(tracks.len()),
+            library_size,
+            if current_source == "vk" { "ВК Микс" } else { current_preset.label }
+        );
         if !genres.is_empty() {
             let g: Vec<&str> = genres.iter().take(3).map(|(n, _)| n.as_str()).collect();
             meta.push_str(&format!(" · жанр: {}", g.join(", ")));
         }
-        if let Some(a) = &anchor_album {
-            let a_short = ellipsize(ui, a, &f_rg(12.0), 140.0);
-            meta.push_str(&format!(" · опора: «{}»{}", a_short, if anchor_auto { " (авто)" } else { "" }));
+        if current_source == "vk" {
+            meta.push_str(&format!(
+                " · {}",
+                wave::genre(&self.store.state.wave_vk_genre).label
+            ));
+        } else {
+            meta.push_str(&format!(
+                " · {} · {} · {}",
+                wave::diversity(&self.store.state.wave_diversity).label,
+                wave::language(&self.store.state.wave_language).label,
+                wave::genre(&self.store.state.wave_yandex_genre).label
+            ));
         }
         p.circle_filled(pos2(x0 + 4.0, cy + 9.0), 2.5, pal.accent);
         let meta_fit = ellipsize(ui, &meta, &f_rg(12.0), (inner_w - 14.0).max(80.0));
@@ -3909,7 +4604,7 @@ impl TishoraApp {
             p.text(
                 pos2(x0 + 2.0, cy + 20.0),
                 Align2::LEFT_CENTER,
-                "Пока не из чего собрать волну — подключите сервис или добавьте локальные файлы.",
+                "Пока нет лайков или прослушиваний для персонального подбора. Подключите Яндекс Музыку или послушайте несколько треков.",
                 f_rg(13.0),
                 pal.text2,
             );
@@ -3987,6 +4682,10 @@ impl TishoraApp {
                 if resp.hovered() {
                     ui.ctx().set_cursor_icon(CursorIcon::PointingHand);
                 }
+                if resp.secondary_clicked() && self.rotor_seen.contains(&t.id) {
+                    self.rotor_feedback("dislike", Some(t.provider_id.clone()), Some(0.0));
+                    self.toast("Rotor учтёт, что этот трек вам не понравился");
+                }
                 if resp.clicked() {
                     play_idx = Some(i);
                 }
@@ -4001,16 +4700,44 @@ impl TishoraApp {
                 .wrapping_add(1442695040888963407)
                 ^ (now_ms() as u64);
             self.wave = None;
+            self.restart_wave_provider();
         }
         if let Some(m) = mood_pick {
-            self.store.state.wave_mood = m.id().to_string();
+            self.store.state.wave_mood = m;
             self.store.save();
-            self.wave = None;
+            self.restart_wave_provider();
         }
-        if let Some(a) = anchor_pick {
-            self.store.state.wave_anchor = a;
+        if let Some(diversity) = diversity_pick {
+            self.store.state.wave_diversity = diversity;
             self.store.save();
-            self.wave = None;
+            self.restart_wave_provider();
+        }
+        if let Some(language) = language_pick {
+            self.store.state.wave_language = language;
+            self.store.save();
+            self.restart_rotor_wave();
+        }
+        if let Some(genre_id) = genre_pick {
+            if current_source == "vk" {
+                self.store.state.wave_vk_genre = genre_id;
+            } else {
+                self.store.state.wave_yandex_genre = genre_id;
+            }
+            self.store.save();
+            self.restart_wave_provider();
+        }
+        if let Some((category, option)) = vk_option_toggle {
+            let options = self.store.state.wave_vk_options.entry(category.clone()).or_default();
+            if let Some(index) = options.iter().position(|id| id == &option) {
+                options.remove(index);
+            } else {
+                options.push(option);
+            }
+            if options.is_empty() {
+                self.store.state.wave_vk_options.remove(&category);
+            }
+            self.store.save();
+            self.restart_wave_provider();
         }
         if let Some(i) = play_idx {
             if let Some(t) = tracks.get(i) {
@@ -4031,9 +4758,6 @@ impl TishoraApp {
             + self.store.providers.vk_lib.tracks.len()
             + self.store.providers.spotify_lib.tracks.len()
             + self.store.local.len();
-        let playlist_count = self.store.providers.yandex_lib.playlists.len()
-            + self.store.providers.vk_lib.playlists.len()
-            + self.store.providers.spotify_lib.playlists.len();
         let playlists = self.store.all_playlists();
         let recent = recent_tracks(&self.store);
         let conn = self.store.connected_ids().len();
@@ -4042,7 +4766,7 @@ impl TishoraApp {
         let mut play_all = false;
         let mut play_pick: Option<(Vec<Track>, usize)> = None;
         let mut theme_pick: Option<&'static str> = None;
-        self.ensure_wave(track_count, playlist_count);
+        self.ensure_wave(track_count);
         let time = ui.ctx().input(|i| i.time);
         let htime = time as f32;
         let t_enter = self.home_enter.elapsed().as_secs_f32();

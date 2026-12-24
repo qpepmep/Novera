@@ -1,8 +1,237 @@
-//! «Моя волна» — локальный подбор треков по настроению, жанру и выбранному альбому.
-//! Работает целиком офлайн: анализирует названия, исполнителей, альбомы, историю и лайки.
+//! Настройки «Моей волны» и локальный офлайн-подбор на случай, если Яндекс Музыка не подключена.
+//!
+//! Основная «Моя волна» строится сервером Яндекс Музыки (Rotor): настройки ниже превращаются
+//! в сиды сессии (`user:onyourwave`, `settingMoodEnergy:*`, `activity:*`, `settingDiversity:*`,
+//! `settingLanguage:*`). Локальный подбор используется только как запасной вариант и опирается
+//! исключительно на вкусы пользователя — лайки, историю прослушиваний и локальные файлы;
+//! треки из обычных плейлистов в нём не участвуют.
 
 use crate::store::{Store, Track};
 use std::collections::{HashMap, HashSet};
+
+#[derive(Clone, Copy, Debug)]
+pub struct WavePreset {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub hint: &'static str,
+    /// Сид Rotor для настроения или занятия; `None` — обычная «Моя волна».
+    pub seed: Option<&'static str>,
+    /// Ближайшее настроение для локального офлайн-подбора.
+    pub local_mood: Mood,
+    /// Условная энергия для анимации волны в интерфейсе.
+    pub energy: f32,
+}
+
+/// Настроения и занятия — те же, что в настройках волны Яндекс Музыки.
+pub const PRESETS: [WavePreset; 10] = [
+    WavePreset {
+        id: "auto",
+        label: "Для вас",
+        hint: "Персональная волна по вашим вкусам, истории и лайкам",
+        seed: None,
+        local_mood: Mood::Calm,
+        energy: 0.6,
+    },
+    WavePreset {
+        id: "calm",
+        label: "Спокойное",
+        hint: "Мягкие и неспешные треки для тихого вечера",
+        seed: Some("settingMoodEnergy:calm"),
+        local_mood: Mood::Calm,
+        energy: 0.42,
+    },
+    WavePreset {
+        id: "sad",
+        label: "Грустное",
+        hint: "Треки для тихой грусти и размышлений",
+        seed: Some("settingMoodEnergy:sad"),
+        local_mood: Mood::Sad,
+        energy: 0.32,
+    },
+    WavePreset {
+        id: "fun",
+        label: "Весёлое",
+        hint: "Светлые и тёплые мелодии, которые поднимают настроение",
+        seed: Some("settingMoodEnergy:fun"),
+        local_mood: Mood::Happy,
+        energy: 0.82,
+    },
+    WavePreset {
+        id: "active",
+        label: "Бодрое",
+        hint: "Драйв, ритм и максимум энергии",
+        seed: Some("settingMoodEnergy:active"),
+        local_mood: Mood::Energetic,
+        energy: 1.0,
+    },
+    WavePreset {
+        id: "wake-up",
+        label: "Просыпаюсь",
+        hint: "Бодрое начало дня",
+        seed: Some("activity:wake-up"),
+        local_mood: Mood::Happy,
+        energy: 0.8,
+    },
+    WavePreset {
+        id: "road-trip",
+        label: "В дороге",
+        hint: "Ритмичная музыка для дороги и поездок",
+        seed: Some("activity:road-trip"),
+        local_mood: Mood::Drive,
+        energy: 0.85,
+    },
+    WavePreset {
+        id: "work-background",
+        label: "Работаю",
+        hint: "Фоновая музыка для работы, учёбы и концентрации",
+        seed: Some("activity:work-background"),
+        local_mood: Mood::Focus,
+        energy: 0.5,
+    },
+    WavePreset {
+        id: "workout",
+        label: "Тренируюсь",
+        hint: "Энергия и ритм для тренировки",
+        seed: Some("activity:workout"),
+        local_mood: Mood::Energetic,
+        energy: 1.0,
+    },
+    WavePreset {
+        id: "fall-asleep",
+        label: "Засыпаю",
+        hint: "Тихие, ровные и спокойные треки для сна",
+        seed: Some("activity:fall-asleep"),
+        local_mood: Mood::Sleep,
+        energy: 0.28,
+    },
+];
+
+/// Ищет пресет по id; старые значения `waveMood` из прошлых версий тоже поддерживаются.
+pub fn preset(id: &str) -> &'static WavePreset {
+    let id = match id {
+        "happy" => "fun",
+        "energetic" => "active",
+        "sleep" => "fall-asleep",
+        "drive" => "road-trip",
+        "focus" => "work-background",
+        "romantic" => "auto",
+        other => other,
+    };
+    PRESETS.iter().find(|p| p.id == id).unwrap_or(&PRESETS[0])
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct WaveOption {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub seed: Option<&'static str>,
+}
+
+/// Характер волны (`settingDiversity`). `seed: None` — значение по умолчанию, серверу не отправляется.
+pub const DIVERSITY: [WaveOption; 4] = [
+    WaveOption { id: "default", label: "Любое", seed: None },
+    WaveOption { id: "favorite", label: "Любимое", seed: Some("settingDiversity:favorite") },
+    WaveOption { id: "discover", label: "Незнакомое", seed: Some("settingDiversity:discover") },
+    WaveOption { id: "popular", label: "Популярное", seed: Some("settingDiversity:popular") },
+];
+
+/// Язык волны (`settingLanguage`). `seed: None` — «любой», серверу не отправляется.
+pub const LANGUAGES: [WaveOption; 4] = [
+    WaveOption { id: "default", label: "Любой", seed: None },
+    WaveOption { id: "russian", label: "Русский", seed: Some("settingLanguage:russian") },
+    WaveOption { id: "not-russian", label: "Иностранный", seed: Some("settingLanguage:not-russian") },
+    WaveOption { id: "without-words", label: "Без слов", seed: Some("settingLanguage:without-words") },
+];
+
+#[derive(Clone, Copy, Debug)]
+pub struct WaveGenre {
+    pub id: &'static str,
+    pub label: &'static str,
+    /// Сид, который поддерживает Rotor; `None` означает «любой жанр».
+    pub rotor_seed: Option<&'static str>,
+}
+
+/// Жанровые фильтры для обеих волн. У Яндекса это Rotor seed, у VK —
+/// фильтрация его персональных рекомендаций по жанру трека/метаданным.
+pub const GENRES: [WaveGenre; 8] = [
+    WaveGenre { id: "any", label: "Любой жанр", rotor_seed: None },
+    WaveGenre { id: "pop", label: "Поп", rotor_seed: Some("genre:pop") },
+    WaveGenre { id: "rock", label: "Рок", rotor_seed: Some("genre:rock") },
+    WaveGenre { id: "rap", label: "Рэп и хип-хоп", rotor_seed: Some("genre:rap") },
+    WaveGenre { id: "electronics", label: "Электроника", rotor_seed: Some("genre:electronics") },
+    WaveGenre { id: "jazz", label: "Джаз и соул", rotor_seed: Some("genre:jazz") },
+    WaveGenre { id: "classical", label: "Классика", rotor_seed: Some("genre:classical") },
+    WaveGenre { id: "indie", label: "Инди и фолк", rotor_seed: Some("genre:indie") },
+];
+
+pub fn diversity(id: &str) -> &'static WaveOption {
+    DIVERSITY.iter().find(|o| o.id == id).unwrap_or(&DIVERSITY[0])
+}
+
+pub fn language(id: &str) -> &'static WaveOption {
+    LANGUAGES.iter().find(|o| o.id == id).unwrap_or(&LANGUAGES[0])
+}
+
+pub fn genre(id: &str) -> &'static WaveGenre {
+    GENRES.iter().find(|g| g.id == id).unwrap_or(&GENRES[0])
+}
+
+pub fn genre_matches(track: &Track, genre_id: &str) -> bool {
+    if genre_id == "any" || genre_id.is_empty() {
+        return true;
+    }
+    let detected = genre_of(track).unwrap_or("");
+    match genre_id {
+        "pop" => detected == "поп",
+        "rock" => detected == "рок",
+        "rap" => detected == "рэп и хип-хоп",
+        "electronics" => detected == "электроника",
+        "jazz" => detected == "джаз и соул",
+        "classical" => detected == "классика",
+        "indie" => detected == "инди и фолк",
+        _ => true,
+    }
+}
+
+pub fn filter_genre(tracks: &[Track], genre_id: &str) -> Vec<Track> {
+    tracks
+        .iter()
+        .filter(|track| genre_matches(track, genre_id))
+        .cloned()
+        .collect()
+}
+
+/// Сиды для сессии Rotor: «Моя волна» + настроение/занятие + характер + язык + жанр.
+pub fn rotor_seeds(
+    preset_id: &str,
+    diversity_id: &str,
+    language_id: &str,
+    genre_id: &str,
+) -> Vec<String> {
+    let mut seeds = vec!["user:onyourwave".to_string()];
+    if let Some(s) = preset(preset_id).seed {
+        seeds.push(s.to_string());
+    }
+    if let Some(s) = diversity(diversity_id).seed {
+        seeds.push(s.to_string());
+    }
+    if let Some(s) = language(language_id).seed {
+        seeds.push(s.to_string());
+    }
+    if let Some(s) = genre(genre_id).rotor_seed {
+        seeds.push(s.to_string());
+    }
+    seeds
+}
+
+#[derive(Clone, Debug)]
+pub struct WaveSettings {
+    pub preset: String,
+    pub diversity: String,
+    pub language: String,
+    pub genre: String,
+    pub seed: u64,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mood {
@@ -478,15 +707,18 @@ fn mood_keyword_score(track: &Track, mood: Mood) -> f32 {
 struct Taste {
     liked: HashSet<String>,
     history: HashMap<String, f32>,
-    playlist_ids: HashSet<String>,
     album_taste: HashMap<String, f32>,
 }
 
 impl Taste {
     fn build(store: &Store) -> Taste {
-        let mut liked = HashSet::new();
-        for id in &store.state.liked {
-            liked.insert(id.clone());
+        // «Мне нравится» у сервисов — отдельная коллекция (id вида `provider:pl:liked`),
+        // а не пользовательский плейлист. Такие треки — часть вкуса, как и локальные лайки.
+        let mut liked: HashSet<String> = store.state.liked.iter().cloned().collect();
+        for pl in store.all_playlists() {
+            if pl.id.ends_with(":pl:liked") {
+                liked.extend(pl.track_ids.iter().cloned());
+            }
         }
         let mut history = HashMap::new();
         for (i, v) in store.state.history.iter().enumerate() {
@@ -498,13 +730,7 @@ impl Taste {
             let entry = history.entry(id.to_string()).or_insert(0.0);
             *entry = (*entry + w).min(2.0);
         }
-        let mut playlist_ids = HashSet::new();
-        for pl in store.all_playlists() {
-            for id in pl.track_ids {
-                playlist_ids.insert(id);
-            }
-        }
-        let mut taste = Taste { liked, history, playlist_ids, album_taste: HashMap::new() };
+        let mut taste = Taste { liked, history, album_taste: HashMap::new() };
         let mut counts: HashMap<String, f32> = HashMap::new();
         for t in store.all_tracks() {
             let key = album_key(&t.album);
@@ -515,12 +741,11 @@ impl Taste {
             if let Some(h) = taste.history.get(&t.id) {
                 s += 1.2 * h;
             }
-            if taste.playlist_ids.contains(&t.id) {
-                s += 0.35;
+            if s > 0.0 {
+                s += 0.08;
+                *taste.album_taste.entry(key.clone()).or_insert(0.0) += s;
+                *counts.entry(key).or_insert(0.0) += 1.0;
             }
-            s += 0.08;
-            *taste.album_taste.entry(key.clone()).or_insert(0.0) += s;
-            *counts.entry(key).or_insert(0.0) += 1.0;
         }
         for (k, c) in counts {
             let e = taste.album_taste.entry(k).or_insert(0.0);
@@ -528,43 +753,13 @@ impl Taste {
         }
         taste
     }
-}
 
-/// Альбомы библиотеки, отсортированные по близости пользователю (лайки, история, размер).
-pub fn top_albums(store: &Store) -> Vec<String> {
-    let taste = Taste::build(store);
-    albums_from_taste(store, &taste)
-}
-
-fn albums_from_taste(store: &Store, taste: &Taste) -> Vec<String> {
-    let tracks = store.all_tracks();
-    let mut orig_by_key: HashMap<String, String> = HashMap::new();
-    for t in &tracks {
-        let k = album_key(&t.album);
-        if !k.is_empty() {
-            orig_by_key.entry(k).or_insert_with(|| t.album.trim().to_string());
-        }
+    fn allows(&self, t: &Track) -> bool {
+        self.liked.contains(&t.id) || self.history.contains_key(&t.id)
     }
-    let mut items: Vec<(String, f32)> = taste
-        .album_taste
-        .iter()
-        .filter(|(k, _)| !k.is_empty())
-        .map(|(k, v)| (k.clone(), *v))
-        .collect();
-    items.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(std::cmp::Ordering::Equal).then_with(|| a.0.cmp(&b.0)));
-    let mut albums = Vec::new();
-    for (key, _) in items {
-        if let Some(orig) = orig_by_key.get(&key) {
-            albums.push(orig.clone());
-            if albums.len() >= 6 {
-                break;
-            }
-        }
-    }
-    albums
 }
 
-/// Можно ли включить трек в волну (у Spotify без превью и локальных файлов без пути нет).
+/// Можно ли включить трек в локальную волну (у Spotify без превью и локальных файлов без пути нет).
 fn wave_playable(t: &Track) -> bool {
     match t.provider.as_str() {
         "spotify" => t.src.as_deref().map(|s| !s.trim().is_empty()).unwrap_or(false),
@@ -572,6 +767,10 @@ fn wave_playable(t: &Track) -> bool {
         "yandex" | "vk" => t.playable != Some(false),
         _ => t.playable != Some(false),
     }
+}
+
+fn has_cyrillic(s: &str) -> bool {
+    s.chars().any(|c| ('\u{0400}'..='\u{04FF}').contains(&c))
 }
 
 fn fnv1a(s: &str, seed: u64) -> u64 {
@@ -595,41 +794,64 @@ fn jitter(id: &str, seed: u64, mood: &str) -> f32 {
 
 #[derive(Clone, Debug)]
 pub struct WaveResult {
-    pub mood: Mood,
     pub tracks: Vec<Track>,
-    /// Альбом, на который опирается волна (выбранный или автоматически — самый близкий пользователю).
-    pub anchor_album: Option<String>,
-    pub anchor_auto: bool,
     /// Жанры, чаще всего встречающиеся в подобранных треках: (название, число треков).
     pub genres: Vec<(String, usize)>,
+    /// Размер пула, из которого собиралась локальная волна.
+    pub pool_size: usize,
     pub library_size: usize,
-    /// Альбомы библиотеки для выбора опоры (самые близкие пользователю — первыми).
-    pub albums: Vec<String>,
 }
 
-/// Собирает «Мою волну»: настроение + жанр + опора на альбом + вкусы (лайки, история, плейлисты).
-/// `anchor_album`: пустая строка — автоматически выбрать самый близкий альбом;
-/// иначе — название альбома из библиотеки.
-pub fn build_wave(store: &Store, mood_id: &str, anchor_album: &str, seed: u64) -> WaveResult {
-    let mood = Mood::from_id(mood_id);
-    let all = store.all_tracks();
-    let library_size = all.len();
-    let mut seen = HashSet::new();
-    let pool: Vec<Track> = all
-        .into_iter()
-        .filter(wave_playable)
-        .filter(|t| seen.insert(t.id.clone()))
-        .collect();
+/// Локальная «Моя волна» (запасной вариант, когда Яндекс Музыка не подключена).
+/// Собирается только по вкусам: лайки, история, локальные файлы и рекомендации VK/Spotify.
+/// Треки из обычных плейлистов и альбомы-опоры не используются.
+pub fn build_wave(store: &Store, settings: &WaveSettings, remote: &[Track]) -> WaveResult {
+    let preset = preset(&settings.preset);
+    let mood = preset.local_mood;
+    let div = diversity(&settings.diversity).id;
     let taste = Taste::build(store);
+    let mut seen = HashSet::new();
+    let mut pool: Vec<Track> = Vec::new();
+    for t in store.all_tracks() {
+        if !taste.allows(&t) || !wave_playable(&t) {
+            continue;
+        }
+        if seen.insert(t.id.clone()) {
+            pool.push(t);
+        }
+    }
+    for t in remote {
+        if !wave_playable(t) {
+            continue;
+        }
+        if seen.insert(t.id.clone()) {
+            pool.push(t.clone());
+        }
+    }
+    if settings.genre != "any" && !settings.genre.is_empty() {
+        pool.retain(|track| genre_matches(track, &settings.genre));
+    }
+    // Языковой фильтр локального подбора: если после фильтра остаётся слишком мало треков,
+    // лучше показать волну без фильтра, чем пустой список.
+    let lang = language(&settings.language).id;
+    if lang == "russian" || lang == "not-russian" {
+        let want_ru = lang == "russian";
+        let filtered: Vec<Track> = pool
+            .iter()
+            .filter(|t| has_cyrillic(&format!("{} {}", t.title, t.artist)) == want_ru)
+            .cloned()
+            .collect();
+        if filtered.len() >= 3 {
+            pool = filtered;
+        }
+    }
+    let pool_size = pool.len();
     if pool.is_empty() {
         return WaveResult {
-            mood,
             tracks: Vec::new(),
-            anchor_album: None,
-            anchor_auto: anchor_album.trim().is_empty(),
             genres: Vec::new(),
-            library_size,
-            albums: albums_from_taste(store, &taste),
+            pool_size,
+            library_size: 0,
         };
     }
 
@@ -640,62 +862,22 @@ pub fn build_wave(store: &Store, mood_id: &str, anchor_album: &str, seed: u64) -
         genre: Option<&'static str>,
         score: f32,
     }
-    // Метаданные каждого трека считаем один раз. Раньше genre_of()/album_key()/
-    // artist_key() вызывались заново внутри жадного отбора (O(limit * N * limit)),
-    // и на большой синхронизированной библиотеке «Главная» зависала.
     let mut meta: Vec<(String, String, Option<&'static str>)> = Vec::with_capacity(pool.len());
     for t in &pool {
         meta.push((artist_key(&t.artist), album_key(&t.album), genre_of(t)));
     }
 
-    let anchor_req = album_key(anchor_album);
-    let user_anchor = if !anchor_req.is_empty() && meta.iter().any(|(_, a, _)| *a == anchor_req) {
-        Some(anchor_req.clone())
-    } else {
-        None
+    let familiar_weight = match div {
+        "favorite" => 3.0,
+        "discover" => 0.3,
+        _ => 1.0,
     };
-    let auto_album = {
-        let mut best: Option<(String, f32)> = None;
-        let mut albums: Vec<_> = taste.album_taste.iter().collect();
-        albums.sort_by(|(ka, va), (kb, vb)| {
-            vb.partial_cmp(va).unwrap_or(std::cmp::Ordering::Equal).then_with(|| ka.cmp(kb))
-        });
-        for (k, v) in albums {
-            if k.is_empty() || !meta.iter().any(|(_, a, _)| a == k) {
-                continue;
-            }
-            if best.as_ref().map(|(bk, b)| v > b || (v == b && k < bk)).unwrap_or(true) {
-                best = Some((k.clone(), *v));
-            }
-        }
-        best.map(|(k, _)| k)
+    let jitter_weight = match div {
+        "favorite" => 0.7,
+        "discover" => 1.7,
+        "popular" => 0.85,
+        _ => 1.15,
     };
-    let anchor_auto = user_anchor.is_none();
-    let anchor_key = user_anchor.clone().or_else(|| auto_album.clone());
-    let anchor_orig: Option<String> = anchor_key.as_ref().and_then(|k| {
-        meta.iter()
-            .position(|(_, a, _)| a == k)
-            .map(|i| pool[i].album.trim().to_string())
-    });
-
-    let mut anchor_artists: HashSet<String> = HashSet::new();
-    let mut anchor_genres: HashMap<&'static str, usize> = HashMap::new();
-    if let Some(ak) = &anchor_key {
-        for (ar, akey, genre) in &meta {
-            if akey == ak {
-                if !ar.is_empty() {
-                    anchor_artists.insert(ar.clone());
-                }
-                if let Some(g) = *genre {
-                    *anchor_genres.entry(g).or_insert(0) += 1;
-                }
-            }
-        }
-    }
-    let anchor_genre = anchor_genres
-        .into_iter()
-        .max_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(b.0)))
-        .map(|(g, _)| g);
 
     let mut candidates: Vec<Candidate> = Vec::with_capacity(pool.len());
     for (i, t) in pool.iter().enumerate() {
@@ -703,39 +885,31 @@ pub fn build_wave(store: &Store, mood_id: &str, anchor_album: &str, seed: u64) -
         let mut score = 0.0f32;
         // 1. Настроение: ключевые слова в названии, исполнителе, альбоме.
         score += mood_keyword_score(t, mood);
-        // 2. Жанр трека и жанр альбома-опоры.
+        // 2. Жанр трека.
         if let Some(g) = *genre {
             score += mood.genre_weight(g) * 1.7;
-            if anchor_genre == Some(g) {
-                score += 0.9;
-            }
         }
-        // 3. Опора на альбом: сам альбом и его исполнители.
-        if let Some(ak) = &anchor_key {
-            if akey == ak {
-                score += if anchor_auto { 2.7 } else { 5.2 };
-            } else if !ar.is_empty() && anchor_artists.contains(ar) {
-                score += if anchor_auto { 0.7 } else { 1.8 };
-            }
+        // 3. Вкусы: лайки и история прослушиваний (плейлисты не учитываются).
+        let liked = taste.liked.contains(&t.id);
+        let hist = taste.history.get(&t.id).copied().unwrap_or(0.0);
+        if liked {
+            score += 1.15 * familiar_weight;
         }
-        // 4. Вкусы: лайки, история, плейлисты.
-        if taste.liked.contains(&t.id) {
-            score += 1.15;
+        if hist > 0.0 {
+            score += 1.1 * hist.min(1.6) * familiar_weight;
         }
-        if let Some(h) = taste.history.get(&t.id) {
-            score += 1.1 * h.min(1.6);
-        }
-        if taste.playlist_ids.contains(&t.id) {
-            score += 0.3;
+        // «Незнакомое» поднимает треки, которых ещё нет в лайках и истории.
+        if div == "discover" && !liked && hist <= 0.0 && !akey.is_empty() {
+            score += if taste.album_taste.contains_key(akey) { 0.15 } else { 0.85 };
         }
         if !akey.is_empty() {
             let at = taste.album_taste.get(akey).copied().unwrap_or(0.0);
-            score += at.min(3.0) * 0.12;
+            score += at.min(3.0) * 0.12 * familiar_weight;
         }
-        // 5. Длительность под настроение.
+        // 4. Длительность под настроение.
         score += mood.duration_bonus(t.duration);
-        // 6. Немного случайности, чтобы «Другая волна» давала новый порядок.
-        score += jitter(&t.id, seed, mood.id()) * 1.15;
+        // 5. Немного случайности, чтобы «Другая волна» давала новый порядок.
+        score += jitter(&t.id, settings.seed, mood.id()) * jitter_weight;
         candidates.push(Candidate {
             track: t.clone(),
             artist: ar.clone(),
@@ -746,9 +920,6 @@ pub fn build_wave(store: &Store, mood_id: &str, anchor_album: &str, seed: u64) -
     }
 
     let limit = candidates.len().min(32);
-    // Жадный выбор с мягким штрафом за повтор исполнителя — волна не превращается в один альбом.
-    // Счётчики уже выбранных треков обновляем инкрементально, а не пересканируем picked
-    // и не пересчитываем жанры/альбомы заново на каждой итерации.
     let mut artist_counts: HashMap<String, usize> = HashMap::new();
     let mut genre_counts: HashMap<&'static str, usize> = HashMap::new();
     let mut album_counts: HashMap<String, usize> = HashMap::new();
@@ -758,7 +929,16 @@ pub fn build_wave(store: &Store, mood_id: &str, anchor_album: &str, seed: u64) -
         let mut best_v = f32::NEG_INFINITY;
         for (i, c) in candidates.iter().enumerate() {
             let ac = artist_counts.get(&c.artist).copied().unwrap_or(0) as f32;
-            let penalty = if ac <= 0.0 { 0.0 } else { (1.8 * ac).min(5.4) };
+            let artist_weight = match div {
+                "favorite" => 0.25,
+                "discover" => 0.35,
+                _ => 1.35,
+            };
+            let penalty = if ac <= 0.0 {
+                0.0
+            } else {
+                (artist_weight * ac).min(5.4)
+            };
             let g = c.genre.unwrap_or("");
             let genre_count = genre_counts.get(g).copied().unwrap_or(0);
             let album_count = album_counts.get(&c.album).copied().unwrap_or(0);
@@ -777,7 +957,6 @@ pub fn build_wave(store: &Store, mood_id: &str, anchor_album: &str, seed: u64) -
         picked.push(chosen.track);
     }
 
-    // Жанры подобранных треков — для подписи «Жанр: …».
     let mut genres: Vec<(String, usize)> = genre_counts
         .into_iter()
         .filter(|(k, _)| !k.is_empty())
@@ -786,19 +965,17 @@ pub fn build_wave(store: &Store, mood_id: &str, anchor_album: &str, seed: u64) -
     genres.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
 
     WaveResult {
-        mood,
         tracks: picked,
-        anchor_album: anchor_orig,
-        anchor_auto,
         genres,
-        library_size,
-        albums: albums_from_taste(store, &taste),
+        pool_size,
+        library_size: pool_size,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::Playlist;
 
     fn tr(id: &str, title: &str, artist: &str, album: &str, provider: &str) -> Track {
         Track {
@@ -810,20 +987,84 @@ mod tests {
             album: album.into(),
             duration: 200.0,
             src: if provider == "spotify" { Some("https://example.com/a.mp3".into()) } else { None },
+            path: if provider == "local" { Some("C:\\music\\a.mp3".into()) } else { None },
             playable: Some(true),
             ..Default::default()
         }
     }
 
+    fn settings(preset: &str, diversity: &str, language: &str, seed: u64) -> WaveSettings {
+        WaveSettings {
+            preset: preset.into(),
+            diversity: diversity.into(),
+            language: language.into(),
+            genre: "any".into(),
+            seed,
+        }
+    }
+
     fn store_with(tracks: Vec<Track>, liked: &[&str]) -> Store {
         let mut st = Store::default();
+        st.state.history = tracks
+            .iter()
+            .map(|track| serde_json::json!({ "id": track.id }))
+            .collect();
         st.providers.yandex_lib.tracks = tracks;
         st.state.liked = liked.iter().map(|s| s.to_string()).collect();
         st
     }
 
+    fn playlist(id: &str, track_ids: &[&str]) -> Playlist {
+        Playlist {
+            id: id.into(),
+            provider: "yandex".into(),
+            title: "Плейлист".into(),
+            track_ids: track_ids.iter().map(|s| s.to_string()).collect(),
+            ..Default::default()
+        }
+    }
+
     #[test]
-    fn sad_and_happy_pick_matching_tracks() {
+    fn rotor_seeds_cover_wave_settings_and_legacy_ids() {
+        assert_eq!(rotor_seeds("", "", "", ""), vec!["user:onyourwave".to_string()]);
+        assert_eq!(
+            rotor_seeds("road-trip", "discover", "russian", "rock"),
+            vec![
+                "user:onyourwave".to_string(),
+                "activity:road-trip".to_string(),
+                "settingDiversity:discover".to_string(),
+                "settingLanguage:russian".to_string(),
+                "genre:rock".to_string(),
+            ],
+        );
+        assert_eq!(preset("happy").id, "fun");
+        assert_eq!(preset("happy").seed, Some("settingMoodEnergy:fun"));
+        assert_eq!(preset("sleep").id, "fall-asleep");
+        assert_eq!(preset("drive").id, "road-trip");
+        assert_eq!(preset("focus").id, "work-background");
+        assert_eq!(preset("romantic").id, "auto");
+        assert_eq!(preset("unknown").id, "auto");
+        assert_eq!(diversity("favorite").seed, Some("settingDiversity:favorite"));
+        assert_eq!(diversity("nope").id, "default");
+        assert_eq!(language("without-words").seed, Some("settingLanguage:without-words"));
+        assert_eq!(language("nope").id, "default");
+        assert_eq!(genre("rap").rotor_seed, Some("genre:rap"));
+        assert_eq!(genre("invalid").id, "any");
+    }
+
+    #[test]
+    fn genre_filter_uses_track_genre_and_keeps_any_genre() {
+        let mut rock = tr("rock", "Song", "Artist", "Album", "vk");
+        rock.genre = Some("rock".into());
+        let mut pop = tr("pop", "Song", "Artist", "Album", "vk");
+        pop.genre = Some("pop".into());
+        let tracks = vec![rock, pop];
+        assert_eq!(filter_genre(&tracks, "rock").iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), vec!["rock"]);
+        assert_eq!(filter_genre(&tracks, "any").len(), 2);
+    }
+
+    #[test]
+    fn sad_and_happy_presets_pick_matching_tracks() {
         let st = store_with(
             vec![
                 tr("1", "Грустный дождь", "Осень", "Тишина", "yandex"),
@@ -832,27 +1073,108 @@ mod tests {
             ],
             &[],
         );
-        let sad = build_wave(&st, "sad", "", 7);
+        let sad = build_wave(&st, &settings("sad", "", "", 7), &[]);
         assert_eq!(sad.tracks.first().map(|t| t.id.as_str()), Some("1"));
-        let happy = build_wave(&st, "happy", "", 7);
+        let happy = build_wave(&st, &settings("fun", "", "", 7), &[]);
         assert_eq!(happy.tracks.first().map(|t| t.id.as_str()), Some("2"));
     }
 
     #[test]
-    fn anchor_album_is_prioritized() {
-        let mut tracks = Vec::new();
-        for i in 0..4 {
-            tracks.push(tr(&format!("a{}", i), &format!("Трек {}", i), "Группа А", "Ночной альбом", "yandex"));
-        }
-        for i in 0..6 {
-            tracks.push(tr(&format!("b{}", i), &format!("Песня {}", i), "Группа Б", "Другой альбом", "yandex"));
-        }
+    fn ordinary_playlist_tracks_never_reach_the_wave() {
+        let mut st = store_with(
+            vec![
+                tr("y1", "Тихий вечер", "А", "Любимый альбом", "yandex"),
+                tr("y2", "Тихий вечер 2", "Б", "Любимый альбом", "yandex"),
+                tr("y3", "Тихий вечер 3", "В", "Другой альбом", "yandex"),
+            ],
+            &["y1"],
+        );
+        st.state.history.clear();
+        st.providers.yandex_lib.playlists = vec![playlist("yandex:pl:42", &["y1", "y2", "y3"])];
+        let w = build_wave(&st, &settings("calm", "", "", 1), &[]);
+        // y2 и y3 есть только в плейлисте — в волну не попадают; лайкнутый y1 остаётся.
+        assert_eq!(w.tracks.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), vec!["y1"]);
+        assert_eq!(w.pool_size, 1);
+
+        // Без лайков и истории обычный плейлист не даёт волне ни одного трека.
+        st.state.liked.clear();
+        let empty = build_wave(&st, &settings("calm", "", "", 1), &[]);
+        assert!(empty.tracks.is_empty());
+        assert_eq!(empty.pool_size, 0);
+    }
+
+    #[test]
+    fn liked_collection_counts_as_taste() {
+        let mut st = store_with(
+            vec![
+                tr("y1", "Тихий вечер", "А", "Любимый альбом", "yandex"),
+                tr("y2", "Тихий вечер 2", "Б", "Любимый альбом", "yandex"),
+            ],
+            &[],
+        );
+        st.state.history.clear();
+        st.providers.yandex_lib.playlists = vec![playlist("yandex:pl:liked", &["y1", "y2"])];
+        let w = build_wave(&st, &settings("calm", "", "", 5), &[]);
+        assert_eq!(w.pool_size, 2);
+        assert_eq!(w.tracks.len(), 2);
+    }
+
+    #[test]
+    fn history_tracks_are_allowed_even_if_they_are_in_a_playlist() {
+        let mut st = store_with(vec![tr("y1", "Тихий вечер", "А", "Альбом", "yandex")], &[]);
+        st.providers.yandex_lib.playlists = vec![playlist("yandex:pl:42", &["y1"])];
+        st.state.history = vec![serde_json::json!({ "id": "y1" })];
+        let w = build_wave(&st, &settings("calm", "", "", 5), &[]);
+        assert_eq!(w.tracks.len(), 1);
+    }
+
+    #[test]
+    fn local_files_participate_only_when_they_are_part_of_user_taste() {
+        let st = store_with(vec![tr("loc", "Тихий вечер", "А", "Дом", "local")], &["loc"]);
+        let remote = vec![tr("vk:1", "Тихий вечер 2", "Б", "Сеть", "vk")];
+        let w = build_wave(&st, &settings("calm", "", "", 2), &remote);
+        assert_eq!(w.pool_size, 2);
+        assert!(w.tracks.iter().any(|t| t.id == "loc"));
+        assert!(w.tracks.iter().any(|t| t.id == "vk:1"));
+    }
+
+    #[test]
+    fn local_language_filter_is_applied_when_enough_tracks() {
+        let tracks = vec![
+            tr("ru1", "Тихий вечер", "А", "Альбом", "yandex"),
+            tr("ru2", "Тихий вечер 2", "Б", "Альбом", "yandex"),
+            tr("ru3", "Тихий вечер 3", "В", "Альбом", "yandex"),
+            tr("en1", "Quiet evening", "A", "Album", "yandex"),
+            tr("en2", "Quiet evening 2", "B", "Album", "yandex"),
+            tr("en3", "Quiet evening 3", "C", "Album", "yandex"),
+        ];
         let st = store_with(tracks, &[]);
-        let w = build_wave(&st, "calm", "Ночной альбом", 1);
-        assert_eq!(w.anchor_album.as_deref(), Some("Ночной альбом"));
-        assert!(!w.anchor_auto);
-        assert!(w.tracks.iter().take(2).all(|t| t.album == "Ночной альбом"));
-        assert!(w.tracks.iter().any(|t| t.album == "Другой альбом"));
+        let ru = build_wave(&st, &settings("calm", "", "russian", 1), &[]);
+        assert_eq!(ru.pool_size, 3);
+        assert!(ru.tracks.iter().all(|t| has_cyrillic(&t.title)));
+        let en = build_wave(&st, &settings("calm", "", "not-russian", 1), &[]);
+        assert_eq!(en.pool_size, 3);
+        assert!(en.tracks.iter().all(|t| !has_cyrillic(&t.title)));
+        // «Без слов» не отсекает треки по языку.
+        let any = build_wave(&st, &settings("calm", "", "without-words", 1), &[]);
+        assert_eq!(any.pool_size, 6);
+    }
+
+    #[test]
+    fn discover_mode_prefers_unfamiliar_tracks() {
+        let tracks = (0..6)
+            .map(|i| tr(&format!("known{}", i), &format!("Тихий вечер {}", i), "А", "Знакомый", "yandex"))
+            .collect();
+        let remote: Vec<Track> = (0..6)
+            .map(|i| tr(&format!("new{}", i), &format!("Тихий вечер new {}", i), "Б", "Новый", "yandex"))
+            .collect();
+        let mut st = store_with(tracks, &["known0", "known1", "known2", "known3", "known4", "known5"]);
+        st.state.history.clear();
+        st.state.liked = (0..6).map(|i| format!("known{}", i)).collect();
+        let fav = build_wave(&st, &settings("calm", "favorite", "", 3), &remote);
+        assert!(fav.tracks.iter().take(4).all(|t| t.id.starts_with("known")));
+        let disc = build_wave(&st, &settings("calm", "discover", "", 3), &remote);
+        assert!(disc.tracks.iter().filter(|t| t.id.starts_with("new")).count() >= 4);
     }
 
     #[test]
@@ -874,7 +1196,7 @@ mod tests {
         bad.playable = Some(false);
         let good = tr("y", "Обычный трек", "Кто-то", "Альбом", "yandex");
         let st = store_with(vec![bad, good], &[]);
-        let w = build_wave(&st, "sad", "", 3);
+        let w = build_wave(&st, &settings("sad", "", "", 3), &[]);
         assert_eq!(w.tracks.len(), 1);
         assert_eq!(w.tracks[0].id, "y");
     }
@@ -885,9 +1207,9 @@ mod tests {
         spotify.src = None;
         spotify.playable = Some(false);
         let st = store_with(vec![spotify], &[]);
-        let w = build_wave(&st, "sad", "", 1);
+        let w = build_wave(&st, &settings("sad", "", "", 1), &[]);
         assert!(w.tracks.is_empty());
-        assert_eq!(w.library_size, 1);
+        assert_eq!(w.pool_size, 0);
     }
 
     #[test]
@@ -895,7 +1217,7 @@ mod tests {
         let a = tr("same", "Тихий вечер", "А", "Первый", "yandex");
         let b = tr("same", "Тихий вечер", "А", "Второй", "yandex");
         let st = store_with(vec![a, b], &[]);
-        let w = build_wave(&st, "calm", "", 1);
+        let w = build_wave(&st, &settings("calm", "", "", 1), &[]);
         assert_eq!(w.tracks.len(), 1);
     }
 
@@ -918,7 +1240,7 @@ mod tests {
         let mut track = tr("unknown", "Обычный трек", "Artist", "Album", "other");
         track.playable = Some(false);
         let st = store_with(vec![track], &[]);
-        assert!(build_wave(&st, "calm", "", 4).tracks.is_empty());
+        assert!(build_wave(&st, &settings("calm", "", "", 4), &[]).tracks.is_empty());
     }
 
     #[test]
@@ -927,34 +1249,16 @@ mod tests {
             .map(|i| tr(&format!("t{i}"), &format!("Тихая песня {i}"), &format!("Artist {}", i % 4), &format!("Album {}", i % 3), "yandex"))
             .collect();
         let st = store_with(tracks, &[]);
-        let a = build_wave(&st, "calm", "", 11);
-        let b = build_wave(&st, "calm", "", 11);
-        let c = build_wave(&st, "calm", "", 12);
+        let a = build_wave(&st, &settings("calm", "", "", 11), &[]);
+        let b = build_wave(&st, &settings("calm", "", "", 11), &[]);
+        let c = build_wave(&st, &settings("calm", "", "", 12), &[]);
         let ids = |wave: &WaveResult| wave.tracks.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
         assert_eq!(ids(&a), ids(&b));
         assert_ne!(ids(&a), ids(&c));
     }
 
     #[test]
-    fn top_albums_prefers_liked_and_seed_changes_order() {
-        let mut tracks = Vec::new();
-        for i in 0..3 {
-            tracks.push(tr(&format!("x{}", i), &format!("Тихий вечер {}", i), "А", "Любимый альбом", "yandex"));
-            tracks.push(tr(&format!("y{}", i), &format!("Тихий вечер {}", i), "Б", "Другой", "yandex"));
-        }
-        let st = store_with(tracks, &["x0", "x1"]);
-        assert_eq!(top_albums(&st).first().map(String::as_str), Some("Любимый альбом"));
-        let w1 = build_wave(&st, "calm", "", 1);
-        let w2 = build_wave(&st, "calm", "", 100);
-        assert_eq!(w1.tracks.len(), 6);
-        assert_eq!(w2.tracks.len(), 6);
-        assert!(w1.tracks.iter().filter(|t| t.album == "Любимый альбом").count() >= 2);
-    }
-
-    #[test]
     fn large_synced_library_builds_wave_without_slowing_down() {
-        // Регрессия: раньше genre_of() пересчитывался внутри O(limit * N * limit)
-        // и «Главная» зависала после синхронизации большой библиотеки.
         let tracks = (0..400)
             .map(|i| {
                 tr(
@@ -968,7 +1272,7 @@ mod tests {
             .collect();
         let st = store_with(tracks, &[]);
         let started = std::time::Instant::now();
-        let w = build_wave(&st, "calm", "", 7);
+        let w = build_wave(&st, &settings("calm", "", "", 7), &[]);
         let elapsed = started.elapsed();
         assert_eq!(w.tracks.len(), 32);
         assert!(elapsed.as_secs_f32() < 5.0, "build_wave took {:?}", elapsed);

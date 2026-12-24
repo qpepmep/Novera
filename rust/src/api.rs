@@ -114,6 +114,35 @@ fn post_form(agent: &ureq::Agent, url: &str, form: &[(&str, &str)]) -> Result<(u
     }
 }
 
+fn post_json(
+    agent: &ureq::Agent,
+    url: &str,
+    cfg: &mut YandexCfg,
+    body: &Value,
+) -> Result<Value, String> {
+    yandex_ensure(agent, cfg)?;
+    let auth = format!("OAuth {}", cfg.token);
+    match agent
+        .post(url)
+        .set("Authorization", &auth)
+        .set("Accept-Language", "ru")
+        .set("Content-Type", "application/json")
+        .set("X-Yandex-Music-Client", "YandexMusicDesktopAppWindows/5.95.0")
+        .set("X-Yandex-Music-Frontend", "new")
+        .set("X-Yandex-Music-Without-Invocation-Info", "1")
+        .send_json(body.clone())
+    {
+        Ok(r) => r
+            .into_json::<Value>()
+            .map_err(|e| format!("Некорректный ответ Rotor: {}", e)),
+        Err(ureq::Error::Status(code, r)) => {
+            let body = r.into_string().unwrap_or_default();
+            Err(status_err(code, &body))
+        }
+        Err(e) => Err(format!("Нет связи: {}", e)),
+    }
+}
+
 pub fn http_bytes(url: &str, timeout_secs: u64) -> Result<Vec<u8>, String> {
     let ag = agent(timeout_secs);
     match ag.get(url).call() {
@@ -540,42 +569,382 @@ pub fn yandex_catalog_search(cfg: &mut YandexCfg, q: &str) -> Result<CatalogSear
     Ok(out)
 }
 
-/// Рекомендации Яндекс Музыки через Rotor. На каждой сессии ограничиваемся
-/// одной короткой порцией и оставляем Rotor queue в памяти только на время запроса.
-pub fn yandex_wave(cfg: &mut YandexCfg) -> Result<Vec<Track>, String> {
-    let ag = agent(20);
-    let status = yandex_get(&ag, cfg, "/account/status").map_err(|e| yandex_friendly_error(&e))?;
-    let uid = status.get("result").and_then(|r| r.get("account")).map(|a| field(a, "uid")).unwrap_or_default();
-    if uid.is_empty() { return Err("Яндекс не вернул ID аккаунта для «Моей волны».".into()); }
-    let path = format!("/rotor/station/user:{}/tracks", urlencoding::encode(&uid));
-    let data = yandex_get(&ag, cfg, &path).map_err(|e| yandex_friendly_error(&e))?;
-    let mut out = Vec::new();
+/// Активная сессия персональной волны. `queue` хранит формат Rotor id:album_id,
+/// а tracks — только очищенные от рекламных элементов рекомендации.
+#[derive(Clone, Debug, Default)]
+pub struct YandexWaveSession {
+    pub radio_session_id: String,
+    pub batch_id: String,
+    pub seeds: Vec<String>,
+    pub queue: Vec<String>,
+    pub tracks: Vec<Track>,
+    pub terminated: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct YandexWaveBatch {
+    pub batch_id: String,
+    pub tracks: Vec<Track>,
+    pub queue: Vec<String>,
+    pub terminated: bool,
+    pub unknown_session: bool,
+    pub ads_only: bool,
+}
+
+fn rotor_track(raw: &Value) -> Option<(Track, String)> {
+    let track = raw.get("track")?;
+    let mapped = map_yandex_track(track)?;
+    let album_id = track
+        .get("albums")
+        .and_then(Value::as_array)
+        .and_then(|a| a.first())
+        .map(|a| field(a, "id"))
+        .filter(|s| !s.is_empty());
+    let queue_id = album_id
+        .map(|album| format!("{}:{}", mapped.provider_id, album))
+        .unwrap_or_else(|| mapped.provider_id.clone());
+    Some((mapped, queue_id))
+}
+
+fn rotor_sequence(data: &Value) -> (Vec<Track>, Vec<String>, bool) {
+    let sequence = data.get("sequence").and_then(Value::as_array);
+    let mut tracks = Vec::new();
+    let mut queue = Vec::new();
     let mut seen = std::collections::HashSet::new();
-    if let Some(items) = data.get("result").and_then(Value::as_array) {
-        for raw in items.iter().take(50) {
-            let raw = raw.get("track").unwrap_or(raw);
-            if let Some(t) = map_yandex_track(raw) {
-                if seen.insert(t.id.clone()) { out.push(t); }
+    let mut ads = 0usize;
+    let mut non_ads = 0usize;
+    if let Some(sequence) = sequence {
+        for item in sequence {
+            if field(item, "type") != "track" {
+                continue;
+            }
+            if let Some(raw) = item.get("track") {
+                if field(raw, "title") == "Промокод Upgrade" {
+                    ads += 1;
+                    continue;
+                }
+                non_ads += 1;
+            }
+            if let Some((track, queue_id)) = rotor_track(item) {
+                if seen.insert(track.id.clone()) {
+                    tracks.push(track);
+                    queue.push(queue_id);
+                }
             }
         }
     }
-    if out.is_empty() { return Err("Яндекс Rotor пока не вернул рекомендации. Попробуйте позже.".into()); }
-    Ok(out)
+    (tracks, queue, ads > 0 && non_ads == 0)
+}
+
+/// Создаёт новую персональную волну Rotor по проверенным сервером сидам.
+pub fn rotor_session_new(
+    cfg: &mut YandexCfg,
+    seeds: &[String],
+) -> Result<YandexWaveSession, String> {
+    let ag = agent(25);
+    let body = serde_json::json!({
+        "seeds": seeds,
+        "includeTracksInResponse": true,
+        "includeWaveModel": false
+    });
+    let data = post_json(
+        &ag,
+        &format!("{}/rotor/session/new", YANDEX_API),
+        cfg,
+        &body,
+    )
+    .map_err(|e| yandex_friendly_error(&e))?;
+    let session_id = field(&data, "radioSessionId");
+    if session_id.is_empty() {
+        return Err("Яндекс Rotor не создал сессию «Моей волны».".into());
+    }
+    let accepted: Vec<String> = data
+        .get("acceptedSeeds")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .map(|seed| format!("{}:{}", field(seed, "type"), field(seed, "tag")))
+        .collect();
+    let accepted = if accepted.is_empty() {
+        seeds.to_vec()
+    } else {
+        accepted
+    };
+    let (tracks, queue, ads_only) = rotor_sequence(&data);
+    if tracks.is_empty() {
+        return Err(if ads_only {
+            "Rotor вернул только «Промокод Upgrade». Похоже, для этого аккаунта рекомендации временно недоступны."
+                .into()
+        } else {
+            "Яндекс Rotor пока не вернул рекомендации. Попробуйте обновить волну."
+                .into()
+        });
+    }
+    Ok(YandexWaveSession {
+        radio_session_id: session_id,
+        batch_id: field(&data, "batchId"),
+        seeds: accepted,
+        queue,
+        tracks,
+        terminated: data
+            .get("terminated")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    })
+}
+
+/// Запрашивает следующую порцию сессии. При unknownSession вызывающая сторона
+/// создаёт новую сессию с теми же сидами и сохранённой очередью.
+pub fn rotor_session_tracks(
+    cfg: &mut YandexCfg,
+    session: &YandexWaveSession,
+) -> Result<YandexWaveBatch, String> {
+    let ag = agent(25);
+    let data = post_json(
+        &ag,
+        &format!(
+            "{}/rotor/session/{}/tracks",
+            YANDEX_API,
+            urlencoding::encode(&session.radio_session_id)
+        ),
+        cfg,
+        &serde_json::json!({ "queue": session.queue }),
+    )
+    .map_err(|e| yandex_friendly_error(&e))?;
+    let unknown = data
+        .get("unknownSession")
+        .and_then(Value::as_bool)
+        .unwrap_or(false);
+    let (tracks, queue, ads_only) = rotor_sequence(&data);
+    Ok(YandexWaveBatch {
+        batch_id: field(&data, "batchId"),
+        tracks,
+        queue,
+        terminated: data
+            .get("terminated")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        unknown_session: unknown,
+        ads_only,
+    })
+}
+
+/// Обратная связь Rotor (это обучает рекомендации и не меняет коллекцию лайков).
+pub fn rotor_feedback(
+    cfg: &mut YandexCfg,
+    session_id: &str,
+    batch_id: &str,
+    event_type: &str,
+    track_id: Option<&str>,
+    played_seconds: Option<f64>,
+) -> Result<(), String> {
+    let ag = agent(15);
+    let mut event = serde_json::Map::new();
+    event.insert("type".into(), Value::String(event_type.into()));
+    event.insert(
+        "timestamp".into(),
+        Value::String(format_rotor_timestamp(now_ms())),
+    );
+    if let Some(id) = track_id {
+        event.insert("trackId".into(), Value::String(id.into()));
+    }
+    if let Some(seconds) = played_seconds {
+        event.insert("totalPlayedSeconds".into(), serde_json::json!(seconds.max(0.0)));
+    }
+    let mut body = serde_json::Map::new();
+    body.insert("event".into(), Value::Object(event));
+    if !batch_id.is_empty() {
+        body.insert("batchId".into(), Value::String(batch_id.into()));
+    }
+    if event_type == "radioStarted" {
+        body.insert(
+            "from".into(),
+            Value::String("radio-mobile-user-onyourwave".into()),
+        );
+    }
+    post_json(
+        &ag,
+        &format!(
+            "{}/rotor/session/{}/feedback",
+            YANDEX_API,
+            urlencoding::encode(session_id)
+        ),
+        cfg,
+        &Value::Object(body),
+    )
+    .map(|_| ())
+    .map_err(|e| yandex_friendly_error(&e))
+}
+
+fn format_rotor_timestamp(ms: u64) -> String {
+    // Rotor accepts unix milliseconds too; ISO-8601 is preferred by its API.
+    // Avoid a new time dependency by using a Gregorian civil-date conversion.
+    let secs = (ms / 1000) as i64;
+    let days = secs.div_euclid(86_400);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let mut year = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = mp + if mp < 10 { 3 } else { -9 };
+    year += i64::from(month <= 2);
+    let day_secs = secs.rem_euclid(86_400);
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}Z",
+        year,
+        month,
+        day,
+        day_secs / 3600,
+        (day_secs / 60) % 60,
+        day_secs % 60,
+        ms % 1000
+    )
 }
 
 /// Рекомендации VK Audio; API может запрещать метод отдельным типам токена.
-pub fn vk_wave(cfg: &VkCfg) -> Result<Vec<Track>, String> {
+#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+pub struct VkMixOption {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub selected: bool,
+}
+
+#[derive(Clone, Debug, Default, serde::Deserialize, serde::Serialize)]
+pub struct VkMixCategory {
+    #[serde(default)]
+    pub id: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub options: Vec<VkMixOption>,
+}
+
+pub type VkMixOptions = std::collections::HashMap<String, Vec<String>>;
+
+pub fn vk_mix_selected_options(categories: &[VkMixCategory]) -> VkMixOptions {
+    categories
+        .iter()
+        .filter_map(|category| {
+            let selected: Vec<String> = category
+                .options
+                .iter()
+                .filter(|option| option.selected)
+                .map(|option| option.id.clone())
+                .collect();
+            (!selected.is_empty()).then(|| (category.id.clone(), selected))
+        })
+        .collect()
+}
+
+fn vk_api_post(
+    agent: &ureq::Agent,
+    token: &str,
+    method: &str,
+    params: &[(&str, String)],
+) -> Result<Value, String> {
+    if token.is_empty() {
+        return Err("Укажите токен доступа VK".into());
+    }
+    let mut fields = vec![
+        ("v".to_string(), "5.207".to_string()),
+        ("access_token".to_string(), token.to_string()),
+        ("lang".to_string(), "ru".to_string()),
+    ];
+    fields.extend(params.iter().map(|(key, value)| ((*key).to_string(), value.clone())));
+    let form: Vec<(&str, &str)> = fields
+        .iter()
+        .map(|(key, value)| (key.as_str(), value.as_str()))
+        .collect();
+    let url = format!("https://api.vk.ru/method/{}", method);
+    let data = match agent.post(&url).send_form(&form) {
+        Ok(response) => response.into_json::<Value>().map_err(|e| format!("Некорректный ответ VK: {}", e))?,
+        Err(ureq::Error::Status(_, response)) => {
+            response.into_json::<Value>().unwrap_or(Value::Null)
+        }
+        Err(error) => return Err(format!("Нет связи: {}", error)),
+    };
+    if let Some(err) = data.get("error") {
+        let code = err.get("error_code").and_then(Value::as_i64).unwrap_or_default();
+        let message = field(err, "error_msg");
+        return Err(match code {
+            5 => "Токен VK не подошёл или истёк. Получите новый токен и вставьте его в карточку VK Музыки.".into(),
+            6 => "Слишком много запросов к VK. Подождите минуту и повторите.".into(),
+            15 => "VK отказал в доступе к VK Миксу для этого токена.".into(),
+            _ => format!("VK API: {}", if message.is_empty() { format!("ошибка {}", code) } else { message }),
+        });
+    }
+    Ok(data.get("response").cloned().unwrap_or(data))
+}
+
+pub fn vk_mix_settings(cfg: &VkCfg, device_id: &str, mix_id: &str) -> Result<Vec<VkMixCategory>, String> {
     let ag = agent(20);
     let token = parse_vk_token(&cfg.token);
-    let data = vk_api(&ag, &token, "audio.getRecommendations", &[
-        ("count", "50".into()),
-        ("shuffle", "1".into()),
-    ])?;
-    let mut seen = std::collections::HashSet::new();
-    let tracks: Vec<_> = vk_pick_items(&data).iter().filter_map(map_vk_track)
-        .filter(|t| seen.insert(t.id.clone())).collect();
-    if tracks.is_empty() { return Err("VK не вернул рекомендации. Проверьте доступ токена к VK Музыке.".into()); }
-    Ok(tracks)
+    let response = vk_api_post(
+        &ag,
+        &token,
+        "audio.getStreamMixSettings",
+        &[
+            ("mix_id", mix_id.to_string()),
+            ("device_id", device_id.to_string()),
+        ],
+    )?;
+    let categories = response
+        .get("settings")
+        .and_then(|settings| settings.get("mix_categories"))
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    categories
+        .into_iter()
+        .map(|category| serde_json::from_value(category).map_err(|e| format!("Некорректные настройки VK Микса: {}", e)))
+        .collect()
+}
+
+pub fn vk_mix_tracks(
+    cfg: &VkCfg,
+    mix_id: &str,
+    device_id: &str,
+    append: bool,
+    options: &VkMixOptions,
+    genre_id: &str,
+) -> Result<Vec<Track>, String> {
+    let ag = agent(20);
+    let token = parse_vk_token(&cfg.token);
+    let mut use_append = append;
+    for _ in 0..6 {
+        let mut params = vec![
+            ("mix_id", mix_id.to_string()),
+            ("append", if use_append { "1" } else { "0" }.to_string()),
+            ("count", "50".to_string()),
+            ("device_id", device_id.to_string()),
+        ];
+        if !options.is_empty() {
+            params.push(("options", serde_json::to_string(options).unwrap_or_default()));
+        }
+        let response = vk_api_post(&ag, &token, "audio.getStreamMixAudios", &params)?;
+        let raw_tracks = vk_pick_items(&response);
+        if raw_tracks.is_empty() {
+            return Ok(Vec::new());
+        }
+        let tracks: Vec<Track> = raw_tracks.iter().filter_map(map_vk_track).collect();
+        let filtered = crate::wave::filter_genre(&tracks, genre_id);
+        if !filtered.is_empty() {
+            return Ok(filtered);
+        }
+        // The VK Mix is a stream: append the next portion until the selected
+        // local genre has something to play, without resetting the stream.
+        use_append = true;
+    }
+    Err(format!(
+        "Не нашёл треки жанра «{}» в нескольких партиях ВК Микса. Выберите другой жанр.",
+        crate::wave::genre(genre_id).label
+    ))
 }
 
 /// Spotify Recommendations API, seeded by liked/recent tracks known to this profile.
@@ -1115,8 +1484,49 @@ pub fn yandex_device_poll(device_code: &str) -> DevicePoll {
 // ================================================================== VK МУЗЫКА
 
 #[cfg(test)]
+mod rotor_tests {
+    use super::{format_rotor_timestamp, rotor_sequence};
+    use serde_json::json;
+
+    #[test]
+    fn rotor_sequence_maps_tracks_and_filters_promotional_items() {
+        let response = json!({
+            "sequence": [
+                {"type":"track","track":{"id":17,"title":"Song","albums":[{"id":42}],"artists":[{"name":"Artist"}],"durationMs":123000}},
+                {"type":"track","track":{"id":18,"title":"Промокод Upgrade","albums":[{"id":43}]}},
+                {"type":"ad","track":{"id":19,"title":"Another ad","albums":[{"id":44}]}}
+            ]
+        });
+        let (tracks, queue, ads_only) = rotor_sequence(&response);
+        assert_eq!(tracks.len(), 1);
+        assert_eq!(tracks[0].id, "yandex:17");
+        assert_eq!(queue, vec!["17:42"]);
+        assert!(!ads_only);
+    }
+
+    #[test]
+    fn rotor_sequence_flags_batches_containing_only_upgrade_ads() {
+        let response = json!({
+            "sequence": [
+                {"type":"track","track":{"id":18,"title":"Промокод Upgrade","albums":[]}},
+                {"type":"track","track":{"id":19,"title":"Промокод Upgrade","albums":[]}}
+            ]
+        });
+        let (tracks, queue, ads_only) = rotor_sequence(&response);
+        assert!(tracks.is_empty());
+        assert!(queue.is_empty());
+        assert!(ads_only);
+    }
+
+    #[test]
+    fn rotor_timestamp_is_iso8601_utc_with_milliseconds() {
+        assert_eq!(format_rotor_timestamp(1_704_067_200_123), "2024-01-01T00:00:00.123Z");
+    }
+}
+
+#[cfg(test)]
 mod vk_token_tests {
-    use super::{parse_vk_token, VK_AUTH_URL};
+    use super::{parse_vk_token, vk_mix_selected_options, VkMixCategory, VK_AUTH_URL};
 
     #[test]
     fn vk_authorization_uses_current_vk_ru_oauth_domain() {
@@ -1138,6 +1548,31 @@ mod vk_token_tests {
     fn does_not_treat_oauth_fragments_without_tokens_as_tokens() {
         assert!(parse_vk_token("https://oauth.vk.ru/blank.html#error=access_denied").is_empty());
         assert!(parse_vk_token("#expires_in=0&user_id=123").is_empty());
+    }
+
+    #[test]
+    fn vk_mix_settings_preserve_selected_options_by_category() {
+        let categories: Vec<VkMixCategory> = serde_json::from_value(serde_json::json!([
+            {
+                "id": "vibes",
+                "title": "Настроение",
+                "options": [
+                    {"id": "happy", "title": "Радостно", "selected": true},
+                    {"id": "calm", "title": "Спокойно", "selected": false}
+                ]
+            },
+            {
+                "id": "langs",
+                "title": "Язык",
+                "options": [
+                    {"id": "ru", "title": "Русский", "selected": true}
+                ]
+            }
+        ]))
+        .unwrap();
+        let selected = vk_mix_selected_options(&categories);
+        assert_eq!(selected.get("vibes").unwrap(), &vec!["happy".to_string()]);
+        assert_eq!(selected.get("langs").unwrap(), &vec!["ru".to_string()]);
     }
 }
 
@@ -1233,6 +1668,24 @@ fn vk_owner_id(raw: &Value) -> Option<i64> {
     raw.get("owner_id").and_then(|x| x.as_i64()).or_else(|| raw.get("ownerId").and_then(|x| x.as_i64()))
 }
 
+fn vk_genre(raw: &Value) -> Option<String> {
+    let id = raw
+        .get("genre_id")
+        .or_else(|| raw.get("genreId"))
+        .and_then(Value::as_i64)?;
+    let value = match id {
+        1 => "rock",
+        2 => "pop",
+        3 => "rap",
+        5 => "electronic",
+        9 => "jazz",
+        16 => "classical",
+        17 => "indie",
+        _ => return None,
+    };
+    Some(value.into())
+}
+
 fn map_vk_track(raw: &Value) -> Option<Track> {
     let audio_id = raw.get("id").and_then(|x| x.as_i64())?;
     let owner_id = vk_owner_id(raw)?;
@@ -1276,7 +1729,9 @@ fn map_vk_track(raw: &Value) -> Option<Track> {
         duration: raw.get("duration").and_then(|x| x.as_f64()).unwrap_or(0.0),
         src: if playable { Some(url.clone()) } else { None },
         external_url: Some(format!("https://vk.com/audio?z=audio_{}", full_id)),
-        genre: genre_value(raw.get("genre")).or_else(|| genre_value(album.get("genre"))),
+        genre: genre_value(raw.get("genre"))
+            .or_else(|| genre_value(album.get("genre")))
+            .or_else(|| vk_genre(raw)),
         playable: Some(playable),
         ..Default::default()
     })

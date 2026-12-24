@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const APP_NAME: &str = "Tishora";
-pub const APP_VERSION: &str = "0.1.7";
+pub const APP_VERSION: &str = "0.1.8";
 pub const UPDATE_API_URL: &str = "https://api.github.com/repos/qpepmep/Tishora/releases/latest";
 pub const UPDATE_RELEASES_URL: &str = "https://github.com/qpepmep/Tishora/releases";
 
@@ -185,12 +185,26 @@ pub struct AppState {
     pub visualizer: String,
     #[serde(default)]
     pub bg_anim: bool,
-    /// Настроение «Моей волны» (calm, sad, happy, energetic, sleep, drive, romantic, focus).
+    /// Пресет Rotor для «Моей волны» (auto, calm, sad, fun, active или activity-*).
     #[serde(default)]
     pub wave_mood: String,
-    /// Альбом-опора для «Моей волны»; пусто — выбрать самый близкий альбом автоматически.
+    /// Предпочтительный источник «Моей волны»: auto, yandex, vk или spotify.
     #[serde(default)]
-    pub wave_anchor: String,
+    pub wave_provider: String,
+    /// Независимый жанр двух источников волн.
+    #[serde(default)]
+    pub wave_yandex_genre: String,
+    #[serde(default)]
+    pub wave_vk_genre: String,
+    /// VK Mix settings selected from the categories returned by VK.
+    #[serde(default)]
+    pub wave_vk_options: HashMap<String, Vec<String>>,
+    /// Характер рекомендаций Rotor: default, favorite, discover или popular.
+    #[serde(default)]
+    pub wave_diversity: String,
+    /// Язык рекомендаций Rotor: default, russian, not-russian или without-words.
+    #[serde(default)]
+    pub wave_language: String,
     /// Показывать текущий трек в Discord Rich Presence.
     #[serde(default)]
     pub discord_rpc: bool,
@@ -231,6 +245,9 @@ pub struct VkCfg {
     pub token: String,
     #[serde(default)]
     pub proxy: String,
+    /// Stable VK Mix device identity used to continue the recommendation stream.
+    #[serde(default)]
+    pub device_id: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]

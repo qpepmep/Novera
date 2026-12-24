@@ -1,8 +1,16 @@
 # Tishora Changelog
 
-Every Tishora release, from the first one to the current one. The current version is **0.1.7**: a native Windows app written in Rust (egui/eframe), without WebView2. Earlier releases were renumbered to `0.1.x` and `0.0.x` with a `-бета` ("beta") suffix; the previous number is shown in parentheses in each heading. Those suffixes are part of the canonical release tags and are kept as-is here. The auto-updater ignores the legacy GitHub tags `v1.x` and `v2.0.0`.
+Every Tishora release, from the first one to the current one. The current version is **0.1.8**: a native Windows app written in Rust (egui/eframe), without WebView2. Earlier releases were renumbered to `0.1.x` and `0.0.x` with a `-бета` ("beta") suffix; the previous number is shown in parentheses in each heading. Those suffixes are part of the canonical release tags and are kept as-is here. The auto-updater ignores the legacy GitHub tags `v1.x` and `v2.0.0`.
 
 [← README (English)](README.en.md) · [Русская версия](CHANGELOG.md)
+
+## 0.1.8 — Separate Yandex and VK waves
+
+**December 25, 2026.** Yandex My Wave and VK Mix are now separate personalised feeds with their own settings.
+
+- **Two services, two modes:** switch between Yandex Rotor recommendations and VK recommendations.
+- **Independent settings:** Yandex has its own genre, diversity and language; VK Mix has its own genre selection. Switching services only shows that service's settings.
+- **Genre-based VK Mix:** VK recommendations are filtered by the selected genre and are not mixed with playlists.
 
 ## 0.1.7 — The Tishora icon is back
 
