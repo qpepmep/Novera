@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" role="img" aria-label="VK Музыка">
+  <defs><clipPath id="vkclip"><rect x="8" y="8" width="240" height="240" rx="40"/></clipPath></defs>
+  <g clip-path="url(#vkclip)">
+    <rect x="8" y="8" width="240" height="240" fill="#0b0d0c"/>
+    <path d="M0 0 H256 V88 C222 98 190 68 142 50 C94 32 52 78 0 94 Z" fill="#4e5256"/>
+  </g>
+  <rect x="8" y="8" width="240" height="240" rx="40" fill="none" stroke="#30343a" stroke-width="5"/>
+  <rect x="34" y="120" width="22" height="50" rx="11.0" fill="#fff"/>
+  <rect x="72" y="112" width="22" height="64" rx="11.0" fill="#fff"/>
+  <rect x="114" y="90" width="24" height="88" rx="12.0" fill="#fff"/>
+  <rect x="154" y="76" width="28" height="104" rx="14.0" fill="#fff"/>
+  <rect x="196" y="106" width="24" height="62" rx="12.0" fill="#fff"/>
+</svg>

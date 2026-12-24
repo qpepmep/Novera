@@ -1,0 +1,564 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Tishora — спокойный музыкальный плеер для Windows и Android</title>
+  <meta name="description" content="Tishora — лёгкий музыкальный плеер без рекламы и лишнего шума: Яндекс Музыка, VK Музыка, Spotify и локальные файлы в одном тихом интерфейсе. Версия 0.2.0 для Windows и Android.">
+  <meta name="theme-color" content="#04070b">
+  <link rel="canonical" href="https://qpepmep.github.io/Tishora/">
+  <link rel="icon" type="image/png" href="assets/icon.png">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://qpepmep.github.io/Tishora/">
+  <meta property="og:site_name" content="Tishora">
+  <meta property="og:title" content="Tishora — спокойный плеер для Windows и Android">
+  <meta property="og:description" content="Яндекс Музыка, VK Музыка, Spotify и локальные файлы в одном тихом интерфейсе. Без рекламы, лент и визуального шума. Версия 0.2.0.">
+  <meta property="og:image" content="https://qpepmep.github.io/Tishora/assets/og.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:locale" content="ru_RU">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="stylesheet" href="css/style.css">
+  <script>document.documentElement.classList.add('js');</script>
+</head>
+<body>
+  <a class="skip" href="#main">Перейти к содержанию</a>
+
+  <div class="backdrop" aria-hidden="true">
+    <span class="blob blob-1"></span>
+    <span class="blob blob-2"></span>
+    <span class="blob blob-3"></span>
+    <span class="blob blob-4"></span>
+    <span class="blob blob-5"></span>
+    <span class="grain"></span>
+  </div>
+
+  <header class="site-header" id="top">
+    <div class="wrap">
+      <div class="header-inner glass">
+        <a class="brand" href="#top" aria-label="Tishora — наверх">
+          <img src="assets/icon.png" width="34" height="34" alt="">
+          <span class="brand-name">Tishora</span>
+          <span class="brand-ver">0.2.0</span>
+        </a>
+        <nav class="nav" id="nav" aria-label="Основная навигация">
+          <a href="#about">О программе</a>
+          <a href="#platforms">Платформы</a>
+          <a href="#story">История</a>
+          <a href="#releases">Релизы</a>
+          <a href="#faq">Вопросы</a>
+        </nav>
+        <div class="header-actions">
+          <button class="btn btn-primary btn-sm" type="button" data-download>
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 20h16"/></svg>
+            Скачать
+          </button>
+          <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav" aria-label="Открыть меню"><span></span></button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ================= HERO ================= -->
+    <section class="hero wrap" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow reveal"><span class="pulse" aria-hidden="true"></span> Версия 0.2.0 · Windows и Android</p>
+        <h1 id="hero-title" class="reveal" style="--d:.06s">Музыка без шума.<br><span class="grad">Только ваша.</span></h1>
+        <p class="lead reveal" style="--d:.12s">Tishora — спокойный музыкальный плеер, в котором <strong>Яндекс Музыка, VK Музыка, Spotify и локальные файлы</strong> живут в одном тихом интерфейсе. Без рекламы, бесконечных лент и визуального шума.</p>
+        <div class="hero-cta reveal" style="--d:.18s">
+          <button class="btn btn-primary btn-lg" type="button" data-download>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 20h16"/></svg>
+            Скачать <span class="btn-ver">0.2.0</span>
+          </button>
+          <a class="btn btn-glass btn-lg" href="#releases">Все релизы</a>
+        </div>
+        <ul class="hero-facts reveal" style="--d:.24s">
+          <li><strong>2</strong><span>платформы: Windows и Android</span></li>
+          <li><strong>8</strong><span>тем и Студия тем</span></li>
+          <li><strong>0 ₽</strong><span>без рекламы и подписок</span></li>
+        </ul>
+      </div>
+
+      <div class="hero-stage reveal" style="--d:.14s" aria-label="Tishora на компьютере и на телефоне">
+        <div class="stage-glow" aria-hidden="true"></div>
+        <figure class="hero-shot glass glass-edge">
+          <div class="shot-bar" aria-hidden="true"><i></i><i></i><i></i><span>Tishora для Windows</span></div>
+          <img src="assets/screens/desktop-home.webp" width="1240" height="800" alt="Главный экран Tishora для Windows в теме Cyber: «Твоя музыка. Ничего лишнего.» и блок «Моя волна»" fetchpriority="high">
+        </figure>
+        <figure class="hero-phone glass">
+          <img src="assets/screens/android-nowplaying.webp" width="720" height="1600" alt="Экран «Сейчас играет» в Tishora для Android">
+        </figure>
+        <span class="float-chip glass chip-1"><i aria-hidden="true"></i> Моя волна</span>
+        <span class="float-chip glass chip-2"><i aria-hidden="true"></i> Liquid Glass</span>
+      </div>
+    </section>
+
+    <!-- ================= SERVICES ================= -->
+    <section class="wrap services reveal" aria-label="Поддерживаемые сервисы">
+      <div class="glass services-panel">
+        <span class="services-label">В одном плеере</span>
+        <div class="service-list">
+          <span class="service"><img src="assets/logo-yandex.svg" width="28" height="28" alt=""> Яндекс Музыка</span>
+          <span class="service"><img src="assets/logo-vk.svg" width="28" height="28" alt=""> VK Музыка</span>
+          <span class="service"><img src="assets/logo-spotify.svg" width="28" height="28" alt=""> Spotify</span>
+          <span class="service"><span class="ico-local" aria-hidden="true"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7Z"/><path d="M12 17v-5l3-1v5"/><circle cx="10.6" cy="17" r="1.4"/></svg></span> Локальные файлы</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= ABOUT ================= -->
+    <section class="section wrap" id="about">
+      <div class="section-head reveal">
+        <span class="kicker">О программе</span>
+        <h2 class="title">Плеер, в котором <span class="grad">ничего лишнего</span></h2>
+        <p class="section-sub">Tishora не пытается удержать вас лентой рекомендаций. Она открывается, показывает вашу музыку и уходит с дороги: один акцентный цвет, тонкие линии, спокойные анимации.</p>
+      </div>
+
+      <div class="features-grid">
+        <article class="feature glass reveal">
+          <span class="f-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.6"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3"/></svg></span>
+          <h3>Только ваша музыка</h3>
+          <p>Встроенных демо-треков нет. Пока не подключён хотя бы один сервис, показывается спокойный экран подключения, а не пустой плеер. <b>Яндекс Музыка, VK Музыка, Spotify</b> и локальные файлы — в одном месте.</p>
+        </article>
+
+        <article class="feature violet glass reveal" style="--d:.06s">
+          <span class="f-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12c2-4.5 4-4.5 6 0s4 4.5 6 0 4-4.5 6 0"/><path d="M3 17.5c2-3 4-3 6 0s4 3 6 0 4-3 6 0" opacity=".45"/></svg></span>
+          <h3>«Моя волна» и ВК Микс</h3>
+          <p>Персональная подборка на главной: выберите настроение — от спокойного до «в дорогу» и «фокус» — а Tishora соберёт треки по жанрам, лайкам и истории. ВК Микс продолжает поток рекомендаций сам.</p>
+        </article>
+
+        <article class="feature blue glass reveal" style="--d:.12s">
+          <span class="f-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 13 9 5 9-5"/><path d="m3 17 9 5 9-5" opacity=".5"/></svg></span>
+          <h3>Liquid Glass и 8 тем</h3>
+          <p>Полупрозрачные панели с регулируемой матовостью и размытием, отдельная тёмная тема и восемь характеров: Aurora, Nebula, Neon, Vinyl, Sakura, Cyber, Sunset и светлая Minimal. В <b>Студии тем</b> можно собрать своё оформление.</p>
+        </article>
+
+        <article class="feature glass reveal">
+          <span class="f-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M8 9v6M12 8v8M16 10v4"/></svg></span>
+          <h3>Полноценный плеер</h3>
+          <p>Очередь, перемешивание, повтор, громкость, кроссфейд, таймер сна, скорость и эквалайзер с восемью пресетами. Четыре спокойных визуализатора, синхронизированные тексты и полноэкранный режим «Сейчас играет».</p>
+        </article>
+
+        <article class="feature rose glass reveal" style="--d:.06s">
+          <span class="f-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/><path d="M11 8v6M8 11h6"/></svg></span>
+          <h3>Библиотека и поиск</h3>
+          <p>Свои плейлисты, любимые треки, история и локальные MP3, WAV, FLAC, OGG и M4A. Поиск по сервисам и библиотеке, командная палитра <b>Ctrl+K</b>, горячие клавиши и адаптивная вёрстка для узких окон.</p>
+        </article>
+
+        <article class="feature violet glass reveal" style="--d:.12s">
+          <span class="f-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1"/><circle cx="12" cy="12" r="3.6"/></svg></span>
+          <h3>Discord и автообновление</h3>
+          <p><b>Discord Rich Presence</b> показывает текущий трек, исполнителя и прогресс. А в Windows-версии есть автообновление в один клик: Tishora сама проверяет GitHub Releases, сверяет SHA-256 и перезапускается уже в новой версии.</p>
+        </article>
+      </div>
+    </section>
+    <!-- ================= PLATFORMS ================= -->
+    <section class="section wrap" id="platforms">
+      <div class="section-head reveal">
+        <span class="kicker">Две платформы</span>
+        <h2 class="title">Новая версия <span class="grad">0.2.0</span> — для Windows и Android</h2>
+        <p class="section-sub">0.2.0 — общая версия для обеих платформ: Tishora впервые выходит на Android, а Windows-приложение получает тот же номер. Каталоги сервисов, «Моя волна» и локальные файлы работают и там, и там.</p>
+      </div>
+
+      <div class="platforms-grid">
+        <article class="platform windows glass glass-edge reveal">
+          <div class="platform-head">
+            <span class="p-logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.6 10.4 4.5v7H3V5.6Zm8.4-1.2L21 3.1v8.4h-9.6V4.4ZM3 12.5h7.4v7L3 18.4v-5.9Zm8.4 0H21V21l-9.6-1.4v-7.1Z"/></svg></span>
+            <div>
+              <h3>Windows</h3>
+              <p class="p-sub">Tishora.exe · портативный файл</p>
+            </div>
+            <span class="p-badge">v0.2.0</span>
+          </div>
+          <p>Нативное приложение на Rust (egui/eframe) без WebView2: открывается быстро и почти не нагружает процессор и память.</p>
+          <ul class="p-list">
+            <li>Все возможности 0.1.8: ВК Микс, Discord Rich Presence, Liquid Glass, 8 тем и Студия тем</li>
+            <li>«Моя волна» с рекомендациями сервисов, поиск, командная палитра Ctrl+K и горячие клавиши</li>
+            <li>Автообновление в один клик с проверкой SHA-256 и кнопка «Сайт» в настройках</li>
+            <li>Данные хранятся только на компьютере, в <code>%APPDATA%\Tishora\tishora.json</code></li>
+          </ul>
+          <div class="p-foot">
+            <button class="btn btn-primary" type="button" data-download data-platform-hint="windows">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 20h16"/></svg>
+              Скачать для Windows
+            </button>
+            <span class="p-size">Tishora.exe · <b data-size-inline="windows">8,6 МБ</b> · Windows 10/11 x64</span>
+          </div>
+        </article>
+
+        <article class="platform android glass glass-edge reveal" style="--d:.08s">
+          <div class="platform-head">
+            <span class="p-logo" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 11a7 7 0 0 1 14 0v1H5v-1Z"/><path d="m7 5 1.8 2.4M17 5l-1.8 2.4"/><circle cx="9.5" cy="9" r=".9" fill="currentColor" stroke="none"/><circle cx="14.5" cy="9" r=".9" fill="currentColor" stroke="none"/><rect x="7" y="15" width="10" height="5" rx="1.6"/></svg></span>
+            <div>
+              <h3>Android</h3>
+              <p class="p-sub">Tishora-android.apk · Android 8.0+</p>
+            </div>
+            <span class="p-badge">v0.2.0</span>
+          </div>
+          <p>Нативное приложение на Kotlin, Jetpack Compose и Media3. Тот же спокойный характер и те же сервисы — в кармане.</p>
+          <ul class="p-list">
+            <li>Яндекс Музыка, VK Музыка, Spotify и локальные файлы, «Моя волна» и поиск</li>
+            <li>Медиатека, любимые треки, история и свои плейлисты; импорт аудио через системный диалог</li>
+            <li>Уведомление с управлением воспроизведением, таймер сна и настройки внешнего вида</li>
+            <li>Компактные экраны «Сейчас играет», очередь и настройки в стиле приложения</li>
+          </ul>
+          <div class="p-foot">
+            <button class="btn btn-primary" type="button" data-download data-platform-hint="android">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 20h16"/></svg>
+              Скачать для Android
+            </button>
+            <span class="p-size">Tishora-android.apk · <b data-size-inline="android">25,5 МБ</b> · minSdk 26</span>
+          </div>
+        </article>
+      </div>
+
+      <!-- gallery -->
+      <div class="gallery glass reveal" id="screens">
+        <div class="tabs" role="tablist" aria-label="Скриншоты приложения">
+          <button class="tab" type="button" role="tab" id="tab-windows" aria-selected="true" aria-controls="panel-windows">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 5.6 10.4 4.5v7H3V5.6Zm8.4-1.2L21 3.1v8.4h-9.6V4.4ZM3 12.5h7.4v7L3 18.4v-5.9Zm8.4 0H21V21l-9.6-1.4v-7.1Z"/></svg>
+            Windows
+          </button>
+          <button class="tab" type="button" role="tab" id="tab-android" aria-selected="false" aria-controls="panel-android" tabindex="-1">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 11a7 7 0 0 1 14 0v1H5v-1Z"/><path d="m7 5 1.8 2.4M17 5l-1.8 2.4"/><rect x="7" y="15" width="10" height="5" rx="1.6"/></svg>
+            Android
+          </button>
+          <span class="gallery-hint">Нажмите на скриншот, чтобы увеличить</span>
+        </div>
+
+        <div class="gallery-panel" id="panel-windows" role="tabpanel" aria-labelledby="tab-windows">
+          <div class="shots-desktop">
+            <button class="shot-card" type="button" data-lightbox data-src="assets/screens/desktop-home.webp" data-caption="Главная — тема Cyber, «Моя волна» и статистика библиотеки">
+              <img src="assets/screens/desktop-home.webp" width="1240" height="800" loading="lazy" alt="Главная Tishora для Windows: тема Cyber, приветствие, «Моя волна»">
+              <span class="shot-cap">Главная — тема Cyber</span>
+            </button>
+            <button class="shot-card" type="button" data-lightbox data-src="assets/screens/desktop-themes.webp" data-caption="Студия тем: 8 тем, Liquid Glass, цвет стекла, матовость и размытие">
+              <img src="assets/screens/desktop-themes.webp" width="1240" height="800" loading="lazy" alt="Студия тем Tishora: восемь тем и настройки Liquid Glass">
+              <span class="shot-cap">Студия тем и Liquid Glass</span>
+            </button>
+            <button class="shot-card" type="button" data-lightbox data-src="assets/screens/desktop-nowplaying.webp" data-caption="Полноэкранный экран «Сейчас играет»">
+              <img src="assets/screens/desktop-nowplaying.webp" width="1240" height="800" loading="lazy" alt="Экран «Сейчас играет» в Tishora для Windows">
+              <span class="shot-cap">Экран «Сейчас играет»</span>
+            </button>
+            <button class="shot-card" type="button" data-lightbox data-src="assets/screens/desktop-minimal.webp" data-caption="Светлая тема Minimal">
+              <img src="assets/screens/desktop-minimal.webp" width="1240" height="800" loading="lazy" alt="Tishora для Windows в светлой теме Minimal">
+              <span class="shot-cap">Светлая тема Minimal</span>
+            </button>
+            <button class="shot-card" type="button" data-lightbox data-src="assets/screens/desktop-neon.webp" data-caption="Тёмная тема Neon">
+              <img src="assets/screens/desktop-neon.webp" width="1240" height="800" loading="lazy" alt="Tishora для Windows в теме Neon">
+              <span class="shot-cap">Тема Neon</span>
+            </button>
+            <button class="shot-card" type="button" data-lightbox data-src="assets/screens/desktop-sakura.webp" data-caption="Тёмная тема Sakura">
+              <img src="assets/screens/desktop-sakura.webp" width="1240" height="800" loading="lazy" alt="Tishora для Windows в теме Sakura">
+              <span class="shot-cap">Тема Sakura</span>
+            </button>
+            <button class="shot-card" type="button" data-lightbox data-src="assets/screens/desktop-versions.webp" data-caption="Страница «Что нового»: история версий простыми словами">
+              <img src="assets/screens/desktop-versions.webp" width="1240" height="800" loading="lazy" alt="Страница «Что нового» в Tishora для Windows">
+              <span class="shot-cap">Что нового</span>
+            </button>
+            <button class="shot-card" type="button" data-lightbox data-src="assets/screens/desktop-integrations.webp" data-caption="Сервисы и интеграции: Яндекс Музыка, VK Музыка и Spotify">
+              <img src="assets/screens/desktop-integrations.webp" width="1240" height="800" loading="lazy" alt="Страница «Сервисы и интеграции» в Tishora для Windows">
+              <span class="shot-cap">Сервисы и интеграции</span>
+            </button>
+            <button class="shot-card" type="button" data-lightbox data-src="assets/screens/desktop-setup.webp" data-caption="Подключение Яндекс Музыки по коду Яндекс ID">
+              <img src="assets/screens/desktop-setup.webp" width="1240" height="800" loading="lazy" alt="Подключение Яндекс Музыки по коду в Tishora для Windows">
+              <span class="shot-cap">Подключение по коду</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="gallery-panel" id="panel-android" role="tabpanel" aria-labelledby="tab-android" hidden>
+          <div class="shots-android">
+            <button class="phone-card" type="button" data-lightbox data-src="assets/screens/android-home.webp" data-caption="Android · Главная и «Моя волна»">
+              <img src="assets/screens/android-home.webp" width="720" height="1600" loading="lazy" alt="Главная Tishora для Android: «Моя волна», настроения и плеер">
+              <span class="shot-cap">Главная и «Моя волна»</span>
+            </button>
+            <button class="phone-card" type="button" data-lightbox data-src="assets/screens/android-nowplaying.webp" data-caption="Android · Экран «Сейчас играет»">
+              <img src="assets/screens/android-nowplaying.webp" width="720" height="1600" loading="lazy" alt="Экран «Сейчас играет» в Tishora для Android">
+              <span class="shot-cap">Сейчас играет</span>
+            </button>
+            <button class="phone-card" type="button" data-lightbox data-src="assets/screens/android-library.webp" data-caption="Android · Медиатека, плейлисты и локальные файлы">
+              <img src="assets/screens/android-library.webp" width="720" height="1600" loading="lazy" alt="Медиатека Tishora для Android: плейлисты и локальные файлы">
+              <span class="shot-cap">Медиатека</span>
+            </button>
+            <button class="phone-card" type="button" data-lightbox data-src="assets/screens/android-playlist.webp" data-caption="Android · Экран плейлиста">
+              <img src="assets/screens/android-playlist.webp" width="720" height="1600" loading="lazy" alt="Экран плейлиста в Tishora для Android">
+              <span class="shot-cap">Плейлист</span>
+            </button>
+            <button class="phone-card" type="button" data-lightbox data-src="assets/screens/android-wave-settings.webp" data-caption="Android · Настройки «Моей волны»: настроение, разнообразие, язык и жанр">
+              <img src="assets/screens/android-wave-settings.webp" width="720" height="1600" loading="lazy" alt="Настройки «Моей волны» в Tishora для Android">
+              <span class="shot-cap">Настройки волны</span>
+            </button>
+            <button class="phone-card" type="button" data-lightbox data-src="assets/screens/android-queue.webp" data-caption="Android · Очередь воспроизведения">
+              <img src="assets/screens/android-queue.webp" width="720" height="1600" loading="lazy" alt="Очередь воспроизведения в Tishora для Android">
+              <span class="shot-cap">Очередь</span>
+            </button>
+            <button class="phone-card" type="button" data-lightbox data-src="assets/screens/android-settings.webp" data-caption="Android · Настройки и блок «О приложении» с версией 0.2.0">
+              <img src="assets/screens/android-settings.webp" width="720" height="1600" loading="lazy" alt="Настройки Tishora для Android: таймер сна, данные на устройстве, версия 0.2.0">
+              <span class="shot-cap">Настройки · 0.2.0</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= STORY ================= -->
+    <section class="section wrap" id="story">
+      <div class="section-head reveal">
+        <span class="kicker">Суть создания</span>
+        <h2 class="title">Из желания <span class="grad">тишины</span></h2>
+        <p class="section-sub">Tishora началась с простой мысли: музыкальный плеер не должен кричать. Ни рекламой, ни лентами, ни десятками вкладок.</p>
+      </div>
+
+      <div class="story-layout">
+        <div class="story-copy reveal">
+          <p class="story-lead">Хотелось места, где музыка просто играет: открыл, выбрал, слушаешь.</p>
+          <p class="body">Первый выпуск вышел 21 декабря 2026 года: веб-версия на GitHub Pages и первое приложение для Windows с очередью, текстами, эквалайзером и восемью темами. Идея «плеера, в котором есть только ваша музыка» осталась с тех пор неизменной — менялись только скорость, внешний вид и платформы.</p>
+          <p class="body">Сначала Tishora была веб-приложением. Потом появилось окно для Windows, а 23 декабря приложение переписали на Rust — без WebView2, с быстрым стартом и небольшим весом. Ещё через два дня тот же характер переехал на Android: Kotlin, Jetpack Compose и Media3. В версии 0.2.0 обе платформы впервые выходят с одним номером.</p>
+
+          <div class="name-card glass">
+            <div class="name-row">
+              <span class="name-word">Tish<em>ora</em></span>
+              <span class="name-parts"><b>тишина</b> + <b>аврора</b></span>
+            </div>
+            <p>Имя соединяет «тишину» и «аврору» — спокойствие и мягкое северное свечение. Отсюда тёмная палитра, приглушённые акценты и серебряная стеклянная буква T в логотипе.</p>
+          </div>
+        </div>
+
+        <ol class="timeline">
+          <li class="t-item glass reveal">
+            <div class="t-top"><span class="t-date">21 декабря 2026</span><span class="t-tag">0.0.1-бета</span></div>
+            <h3>Первый выпуск</h3>
+            <p>Веб-версия на GitHub Pages и первое приложение для Windows: очередь, тексты, эквалайзер, кроссфейд, таймер сна, восемь тем и подключение Яндекс Музыки и Spotify.</p>
+          </li>
+          <li class="t-item glass reveal" style="--d:.05s">
+            <div class="t-top"><span class="t-date">22 декабря 2026</span><span class="t-tag">0.0.2 — 0.1.2-бета</span></div>
+            <h3>Характер и имя</h3>
+            <p>Демо-треки убраны: плеер открывается только после подключения сервиса. Появились обновление в один клик и вход через VK, SoundCloud ушёл, а плеер получил имя Tishora и новый логотип.</p>
+          </li>
+          <li class="t-item glass reveal" style="--d:.1s">
+            <div class="t-top"><span class="t-date">23 декабря 2026</span><span class="t-tag">0.1.3</span></div>
+            <h3>Нативное приложение на Rust</h3>
+            <p>Tishora переписана на Rust (egui/eframe, rodio) без WebView2: окно открывается быстрее, а нагрузка на процессор и память заметно ниже. На главной появились «Моя волна», живые анимации и темы, меняющие весь интерфейс.</p>
+          </li>
+          <li class="t-item glass reveal" style="--d:.15s">
+            <div class="t-top"><span class="t-date">23–24 декабря 2026</span><span class="t-tag">0.1.4 — 0.1.8</span></div>
+            <h3>Стекло, Discord и ВК Микс</h3>
+            <p>Исправления поиска и «Моей волны», Liquid Glass и тёмная тема, Discord Rich Presence, новый серебристый значок и ВК Микс с настоящим потоком рекомендаций.</p>
+          </li>
+          <li class="t-item final glass reveal" style="--d:.2s">
+            <div class="t-top"><span class="t-date">25 декабря 2026</span><span class="t-tag">0.2.0 · сейчас</span></div>
+            <h3>Новая версия 0.2.0 — для Windows и Android</h3>
+            <p>Tishora выходит на Android (Kotlin, Jetpack Compose, Media3). Windows-приложение получает тот же номер 0.2.0: теперь обе платформы развиваются вместе, а сайт переезжает на новый адрес.</p>
+          </li>
+        </ol>
+      </div>
+
+      <div class="principles">
+        <article class="principle glass reveal">
+          <span>01</span>
+          <h3>Тишина</h3>
+          <p>Ни рекламы, ни баннеров, ни бесконечной ленты. Интерфейс не спорит с музыкой и не пытается удержать вас дольше, чем нужно.</p>
+        </article>
+        <article class="principle glass reveal" style="--d:.06s">
+          <span>02</span>
+          <h3>Честность</h3>
+          <p>Никаких демо-треков и навязанных подборок. Играет только то, что выбрали вы, — из подключённых сервисов и локальных файлов.</p>
+        </article>
+        <article class="principle glass reveal" style="--d:.12s">
+          <span>03</span>
+          <h3>Лёгкость</h3>
+          <p>Нативный код без WebView на Windows, Compose и Media3 на Android. Настройки, входы и библиотека остаются на устройстве.</p>
+        </article>
+      </div>
+    </section>
+    <!-- ================= RELEASES ================= -->
+    <section class="section wrap" id="releases">
+      <div class="releases-top reveal">
+        <div class="section-head">
+          <span class="kicker">Релизы</span>
+          <h2 class="title">Все выпуски <span class="grad">Tishora</span></h2>
+          <p class="section-sub">Каждая версия, которая выходила на GitHub. Актуальная — 0.2.0 для Windows и Android; старые выпуски можно скачать со страницы релиза.</p>
+        </div>
+        <div class="releases-top-note"><span class="pulse" aria-hidden="true"></span> Актуальная версия <b id="latest-version">0.2.0</b></div>
+      </div>
+
+      <div class="release-list" id="release-list" aria-live="polite">
+        <article class="release is-latest glass">
+          <div class="release-head">
+            <div class="rel-ver"><span class="rel-badge">0.2.0</span><span class="rel-current">Актуальная версия</span></div>
+            <div class="rel-title-wrap">
+              <h3>Новая версия 0.2.0 для Windows и Android</h3>
+              <p class="rel-meta">25 декабря 2026 · Windows и Android</p>
+            </div>
+          </div>
+          <p class="release-summary">Tishora выходит на Android, а Windows-версия получает тот же номер 0.2.0: оба приложения развиваются вместе, а каталоги сервисов, «Моя волна» и локальные файлы работают на обеих платформах.</p>
+          <div class="release-actions">
+            <a class="btn btn-primary btn-sm" href="https://github.com/qpepmep/Tishora/releases/latest/download/Tishora.exe">Windows · Tishora.exe</a>
+            <a class="btn btn-glass btn-sm" href="https://github.com/qpepmep/Tishora/releases/latest/download/Tishora-android.apk">Android · Tishora-android.apk</a>
+            <a class="rel-link" href="https://github.com/qpepmep/Tishora/releases" target="_blank" rel="noopener">Все релизы на GitHub ↗</a>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <!-- ================= DOWNLOAD ================= -->
+    <section class="section wrap" id="download">
+      <div class="download-band glass glass-edge reveal">
+        <div class="dl-band-copy">
+          <span class="kicker">Скачать</span>
+          <h2 class="title">Один плеер. <span class="grad">Две платформы.</span></h2>
+          <p>Выберите Windows или Android — окошко покажет размер файла и откроет загрузку с последнего релиза Tishora на GitHub.</p>
+        </div>
+        <div class="dl-band-actions">
+          <button class="btn btn-primary btn-lg" type="button" data-download>
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M4 20h16"/></svg>
+            Скачать <span class="btn-ver">0.2.0</span>
+          </button>
+          <a class="btn btn-glass btn-lg" href="https://github.com/qpepmep/Tishora/releases" target="_blank" rel="noopener">Релизы на GitHub ↗</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================= FAQ ================= -->
+    <section class="section wrap" id="faq">
+      <div class="section-head reveal">
+        <span class="kicker">Вопросы</span>
+        <h2 class="title">Коротко о важном</h2>
+      </div>
+      <div class="faq-grid">
+        <details class="faq-item glass reveal">
+          <summary>Tishora бесплатная?</summary>
+          <p>Да. В Tishora нет рекламы, платных подписок и встроенных покупок. Сервисы подключаются напрямую через ваши аккаунты, а локальные файлы остаются на устройстве.</p>
+        </details>
+        <details class="faq-item glass reveal" style="--d:.05s">
+          <summary>Почему Windows SmartScreen предупреждает при запуске?</summary>
+          <p><code>Tishora.exe</code> не подписан платным сертификатом издателя, поэтому Windows может показать предупреждение. Нажмите <b>«Подробнее» → «Выполнить в любом случае»</b>. Файл портативный: установка не нужна, рядом с ним ничего не создаётся.</p>
+        </details>
+        <details class="faq-item glass reveal" style="--d:.1s">
+          <summary>Как установить версию для Android?</summary>
+          <p>Скачайте <code>Tishora-android.apk</code> и откройте файл. Android попросит разрешить установку из этого источника — подтвердите, и приложение установится. Нужен Android 8.0 или новее.</p>
+        </details>
+        <details class="faq-item glass reveal" style="--d:.15s">
+          <summary>Как работают обновления?</summary>
+          <p>Windows-версия сама проверяет GitHub Releases и предлагает обновление в один клик, сверяя SHA-256 скачанного файла. На Android новую версию можно скачать с этой страницы или со страницы релизов.</p>
+        </details>
+        <details class="faq-item glass reveal" style="--d:.2s">
+          <summary>Куда уходят мои данные?</summary>
+          <p>Никуда, кроме API самих сервисов. Настройки, входы, библиотека и локальные файлы хранятся только на устройстве (в Windows — <code>%APPDATA%\Tishora\tishora.json</code>). Пароли Tishora не хранит.</p>
+        </details>
+        <details class="faq-item glass reveal" style="--d:.25s">
+          <summary>Почему Spotify звучит 30-секундными превью?</summary>
+          <p>В личном приложении Spotify Developer API полные треки недоступны, поэтому Tishora играет превью и предлагает открыть трек в Spotify. Яндекс Музыка и VK Музыка воспроизводятся полностью при активной подписке.</p>
+        </details>
+      </div>
+    </section>
+  </main>
+  <!-- ================= FOOTER ================= -->
+  <footer class="site-footer">
+    <div class="wrap footer-inner">
+      <div class="footer-brand">
+        <img src="assets/icon.png" width="38" height="38" alt="">
+        <div>
+          <b>Tishora</b>
+          <span>Спокойный плеер для Windows и Android</span>
+        </div>
+      </div>
+      <nav class="footer-nav" aria-label="Ссылки в подвале">
+        <a href="#about">О программе</a>
+        <a href="#platforms">Платформы</a>
+        <a href="#story">История</a>
+        <a href="#releases">Релизы</a>
+        <a href="https://github.com/qpepmep/Tishora" target="_blank" rel="noopener">GitHub ↗</a>
+        <a href="https://github.com/qpepmep/Tishora/blob/main/CHANGELOG.md" target="_blank" rel="noopener">Changelog ↗</a>
+      </nav>
+      <p class="footer-copy">© 2026 Tishora · Сделано с любовью к тишине. Исходный код открыт на GitHub.</p>
+    </div>
+  </footer>
+
+  <!-- ================= DOWNLOAD DIALOG ================= -->
+  <dialog class="dl-modal" id="download-modal" aria-labelledby="dl-title">
+    <div class="dl-card glass glass-edge">
+      <button class="icon-btn dl-close" type="button" data-close-dialog aria-label="Закрыть окно">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+      </button>
+      <div class="dl-head">
+        <img src="assets/icon.png" width="54" height="54" alt="">
+        <div>
+          <p class="dl-kicker">Tishora <span data-ver>0.2.0</span> · <span data-dl-date>25 декабря 2026</span></p>
+          <h2 id="dl-title">Скачать Tishora</h2>
+        </div>
+      </div>
+      <p class="dl-sub">Выберите платформу — файл откроется с последнего релиза на GitHub. Установка не требуется: на Windows это портативный <code>.exe</code>, на Android — <code>.apk</code>.</p>
+
+      <div class="dl-options">
+        <a class="dl-option" data-platform="windows" href="https://github.com/qpepmep/Tishora/releases/latest/download/Tishora.exe" target="_blank" rel="noopener">
+          <span class="dl-opt-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 5.6 10.4 4.5v7H3V5.6Zm8.4-1.2L21 3.1v8.4h-9.6V4.4ZM3 12.5h7.4v7L3 18.4v-5.9Zm8.4 0H21V21l-9.6-1.4v-7.1Z"/></svg>
+          </span>
+          <span class="dl-opt-body">
+            <span class="dl-opt-title">Windows <small>10 и 11 · 64-бит</small></span>
+            <span class="dl-opt-file" data-file="windows">Tishora.exe</span>
+            <span class="dl-opt-note">Портативный файл — просто запустите</span>
+          </span>
+          <span class="dl-opt-side">
+            <b class="dl-size" data-size="windows">8,6 МБ</b>
+            <span class="dl-go">Скачать <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg></span>
+          </span>
+        </a>
+
+        <a class="dl-option" data-platform="android" href="https://github.com/qpepmep/Tishora/releases/latest/download/Tishora-android.apk" target="_blank" rel="noopener">
+          <span class="dl-opt-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 11a7 7 0 0 1 14 0v1H5v-1Z"/><path d="m7 5 1.8 2.4M17 5l-1.8 2.4"/><circle cx="9.5" cy="9" r=".95" fill="currentColor" stroke="none"/><circle cx="14.5" cy="9" r=".95" fill="currentColor" stroke="none"/><rect x="7" y="15" width="10" height="5" rx="1.6"/></svg>
+          </span>
+          <span class="dl-opt-body">
+            <span class="dl-opt-title">Android <small>8.0 и новее</small></span>
+            <span class="dl-opt-file" data-file="android">Tishora-android.apk</span>
+            <span class="dl-opt-note">APK-файл · разрешите установку из этого источника</span>
+          </span>
+          <span class="dl-opt-side">
+            <b class="dl-size" data-size="android">25,5 МБ</b>
+            <span class="dl-go">Скачать <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11"/><path d="m7 11 5 5 5-5"/><path d="M5 20h14"/></svg></span>
+          </span>
+        </a>
+      </div>
+
+      <details class="dl-hashes">
+        <summary>Размеры файлов и контрольные суммы SHA-256</summary>
+        <div class="dl-hash-row">
+          <div><b>Tishora.exe · 8,6 МБ</b><code data-hash="windows">eda5806d28e5690714130f20e15fda060818187ec3d5a760d32bdb6a28190d96</code></div>
+          <div><b>Tishora-android.apk · 25,5 МБ</b><code data-hash="android">5136596de61df5feb8b0e593eff4e44cfe205ca1ce1bccfdddbbc80473079ec51</code></div>
+        </div>
+      </details>
+
+      <div class="dl-foot">
+        <span>Версия <b data-ver>0.2.0</b> · <a href="https://github.com/qpepmep/Tishora/releases/tag/v0.2.0" target="_blank" rel="noopener" data-release-link>страница релиза на GitHub ↗</a></span>
+        <span>Нужна другая версия? <a href="#releases" data-close-dialog>Все релизы</a></span>
+      </div>
+    </div>
+  </dialog>
+
+  <!-- ================= LIGHTBOX ================= -->
+  <dialog class="lightbox" id="lightbox" aria-label="Просмотр скриншота">
+    <button class="icon-btn lb-close" type="button" data-close-dialog aria-label="Закрыть просмотр">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+    </button>
+    <figure class="lb-figure">
+      <img id="lightbox-img" src="assets/icon.png" alt="">
+      <figcaption id="lightbox-cap"></figcaption>
+    </figure>
+  </dialog>
+
+  <noscript>
+    <div class="wrap" style="padding-bottom:40px">
+      <p style="margin-bottom:12px;color:var(--muted)">Для списка релизов и окна выбора платформы нужен JavaScript. Прямые ссылки на последнюю версию:</p>
+      <p><a href="https://github.com/qpepmep/Tishora/releases/latest/download/Tishora.exe" style="color:var(--mint)">Скачать Tishora.exe для Windows</a> · <a href="https://github.com/qpepmep/Tishora/releases/latest/download/Tishora-android.apk" style="color:var(--mint)">Скачать Tishora-android.apk для Android</a> · <a href="https://github.com/qpepmep/Tishora/releases" style="color:var(--mint)">Все релизы на GitHub</a></p>
+    </div>
+  </noscript>
+
+  <script src="js/releases-data.js" defer></script>
+  <script src="js/app.js" defer></script>
+</body>
+</html>
