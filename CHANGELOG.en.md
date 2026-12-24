@@ -4,13 +4,14 @@ Every Tishora release, from the first one to the current one. The current versio
 
 [← README (English)](README.en.md) · [Русская версия](CHANGELOG.md)
 
-## 0.1.8 — Separate Yandex and VK waves
+## 0.1.8 — VK Mix: a real stream with its own settings
 
-**December 25, 2026.** Yandex My Wave and VK Mix are now separate personalised feeds with their own settings.
+**December 25, 2026.** VK Mix now loads a stream of VK recommendations and keeps it going as you listen; Yandex My Wave and VK Mix have independent settings.
 
-- **Two services, two modes:** switch between Yandex Rotor recommendations and VK recommendations.
-- **Independent settings:** Yandex has its own genre, diversity and language; VK Mix has its own genre selection. Switching services only shows that service's settings.
-- **Genre-based VK Mix:** VK recommendations are filtered by the selected genre and are not mixed with playlists.
+- **VK Mix stream:** the initial selection and the next batches of tracks load automatically as the queue nears its end.
+- **Settings from VK:** VK Mix mood, recognition and language options come from the service; your choices are saved and applied when the mix starts.
+- **Own genre:** VK Mix filters the stream by the selected genre and does not mix in playlists.
+- **Independent settings:** Yandex My Wave keeps its own genre, diversity and language, while VK Mix has VK settings and a separate genre filter. Switching services only shows that wave's settings.
 
 ## 0.1.7 — The Tishora icon is back
 
