@@ -1,8 +1,17 @@
 # Tishora Changelog
 
-Every Tishora release, from the first one to the current one. The current version is **0.1.6**: a native Windows app written in Rust (egui/eframe), without WebView2. Earlier releases were renumbered to `0.1.x` and `0.0.x` with a `-бета` ("beta") suffix; the previous number is shown in parentheses in each heading. Those suffixes are part of the canonical release tags and are kept as-is here. The auto-updater ignores the legacy GitHub tags `v1.x` and `v2.0.0`.
+Every Tishora release, from the first one to the current one. The current version is **0.1.7**: a native Windows app written in Rust (egui/eframe), without WebView2. Earlier releases were renumbered to `0.1.x` and `0.0.x` with a `-бета` ("beta") suffix; the previous number is shown in parentheses in each heading. Those suffixes are part of the canonical release tags and are kept as-is here. The auto-updater ignores the legacy GitHub tags `v1.x` and `v2.0.0`.
 
 [← README (English)](README.en.md) · [Русская версия](CHANGELOG.md)
+
+## 0.1.7 — The Tishora icon is back
+
+**December 24, 2026.** Fixed the app logo and added the new silver Tishora icon for the window, File Explorer and Task Manager.
+
+- **Logo restored:** in 0.1.6, `icon.png` was actually an SVG file with a PNG extension, so the logo failed to load in the Tishora interface and window.
+- **New Tishora icon:** the silver liquid-glass logo is used across the app, on the taskbar and as the executable's icon.
+- **Icon inside `Tishora.exe`:** the icon is embedded in the executable's resources and is shown in File Explorer and Task Manager.
+- **Discord Rich Presence** and all other features from 0.1.6 are preserved.
 
 ## 0.1.6 — Discord Rich Presence
 

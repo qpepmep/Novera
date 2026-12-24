@@ -53,8 +53,20 @@ pub struct Rel {
     pub changes: &'static [&'static str],
 }
 
-/// История версий в новом порядке: текущая 0.1.6, прежние выпуски — 0.1.x и 0.0.x с припиской «бета».
+/// История версий в новом порядке: текущая 0.1.7, прежние выпуски — 0.1.x и 0.0.x с припиской «бета».
 pub const CHANGELOG: &[Rel] = &[
+    Rel {
+        version: "0.1.7",
+        date: "24 декабря 2026",
+        title: "Значок Tishora вернулся",
+        summary: "Исправлен логотип приложения и встроен новый серебристый значок Tishora для окна, Проводника и Диспетчера задач.",
+        changes: &[
+            "Исправлена загрузка логотипа: в 0.1.6 файл icon.png был SVG с расширением PNG, поэтому значок не отображался в программе.",
+            "Новый серебристый логотип Tishora с эффектом жидкого стекла используется в интерфейсе, окне и значке приложения.",
+            "Значок Tishora.exe встроен в исполняемый файл и отображается в Проводнике, на панели задач и в Диспетчере задач.",
+            "Discord Rich Presence и остальные возможности версии 0.1.6 сохранены.",
+        ],
+    },
     Rel {
         version: "0.1.6",
         date: "24 декабря 2026",
@@ -6400,5 +6412,17 @@ impl eframe::App for TishoraApp {
             let ms = if fast { 33 } else if playing { 55 } else { 120 };
             ctx.request_repaint_after(Duration::from_millis(ms));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn embedded_app_icon_is_a_valid_png() {
+        let img = image::load_from_memory(LOGO_APP).expect("icon.png must be a real PNG image");
+        assert!(img.width() >= 256 && img.height() >= 256, "icon.png is too small");
+        assert_eq!(img.width(), img.height(), "app icon must be square");
     }
 }
