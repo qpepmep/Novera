@@ -53,8 +53,21 @@ pub struct Rel {
     pub changes: &'static [&'static str],
 }
 
-/// История версий в новом порядке: текущая 0.1.8, прежние выпуски — 0.1.x и 0.0.x с припиской «бета».
+/// История версий в новом порядке: текущая 0.2.0, прежние выпуски — 0.1.x и 0.0.x с припиской «бета».
 pub const CHANGELOG: &[Rel] = &[
+    Rel {
+        version: "0.2.0",
+        date: "25 декабря 2026",
+        title: "Единая версия для Windows и Android",
+        summary: "Tishora выходит на Android, а Windows-версия получает тот же номер 0.2.0: оба приложения развиваются вместе, а каталоги сервисов, «Моя волна» и локальные файлы работают на обеих платформах.",
+        changes: &[
+            "Нативное приложение для Android (Kotlin, Jetpack Compose, Media3): Яндекс Музыка, VK Музыка, Spotify и локальные файлы в одном плеере.",
+            "«Моя волна», поиск по сервисам и локальной библиотеке, медиатека, любимые треки, история и собственные плейлисты — на телефоне и на компьютере.",
+            "В Android-версии: импорт аудиофайлов через системный диалог, уведомление с управлением воспроизведением, таймер сна и настройки внешнего вида.",
+            "Windows-версия 0.2.0 сохраняет все возможности 0.1.8 (включая ВК Микс, Discord Rich Presence и Liquid Glass) и получает общий с Android номер версии.",
+            "Автообновление Windows-версии предлагает 0.2.0 в один клик; в «Настройках» появилась кнопка перехода на сайт Tishora.",
+        ],
+    },
     Rel {
         version: "0.1.8",
         date: "25 декабря 2026",
@@ -6412,7 +6425,7 @@ impl TishoraApp {
                 ui.add(
                     Label::new(
                         RichText::new(format!(
-                            "Tishora {} — нативный музыкальный плеер на Rust (egui), без WebView2. Яндекс Музыка, VK Музыка, Spotify и локальные файлы. Лицензия MIT.",
+                            "Tishora {} — нативный музыкальный плеер для Windows (Rust, egui) и Android (Kotlin, Jetpack Compose). Яндекс Музыка, VK Музыка, Spotify и локальные файлы. Лицензия MIT.",
                             APP_VERSION
                         ))
                         .font(f_rg(12.5))
@@ -6427,6 +6440,9 @@ impl TishoraApp {
                     }
                     if inline_btn(ui, &pal, Id::new("set-releases"), "Выпуски", Some(IC_DOWNLOAD), BK::Ghost, true) {
                         let _ = webbrowser::open(UPDATE_RELEASES_URL);
+                    }
+                    if inline_btn(ui, &pal, Id::new("set-site"), "Сайт", Some(IC_EXTERNAL), BK::Ghost, true) {
+                        let _ = webbrowser::open(SITE_URL);
                     }
                 });
             });

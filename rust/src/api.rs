@@ -2113,7 +2113,7 @@ pub fn check_update(current: &str) -> Result<Option<UpdateInfo>, String> {
         return Err("GitHub вернул неожиданный ответ".into());
     }
     // Старые выпуски до перехода на новый порядок версий (v1.x, v2.0.0) — это прошлые бета-версии,
-    // они не должны считаться новее текущей 0.1.x.
+    // они не должны считаться новее текущей 0.x.
     if parse_version(&tag).first().copied().unwrap_or(0) >= 1 {
         return Ok(None);
     }

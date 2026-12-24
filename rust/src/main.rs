@@ -1,4 +1,4 @@
-//! Tishora 0.1.8 — нативный музыкальный плеер на Rust (egui/eframe, без WebView).
+//! Tishora 0.2.0 — нативный музыкальный плеер на Rust (egui/eframe, без WebView).
 //!
 //! Режимы запуска:
 //!   Tishora.exe                         — обычный запуск

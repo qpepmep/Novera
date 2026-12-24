@@ -1,8 +1,18 @@
 # Tishora Changelog
 
-Every Tishora release, from the first one to the current one. The current version is **0.1.8**: a native Windows app written in Rust (egui/eframe), without WebView2. Earlier releases were renumbered to `0.1.x` and `0.0.x` with a `-бета` ("beta") suffix; the previous number is shown in parentheses in each heading. Those suffixes are part of the canonical release tags and are kept as-is here. The auto-updater ignores the legacy GitHub tags `v1.x` and `v2.0.0`.
+Every Tishora release, from the first one to the current one. The current version is **0.2.0**: a native Windows app written in Rust (egui/eframe) and a native Android app written in Kotlin (Jetpack Compose, Media3). Earlier releases were renumbered to `0.1.x` and `0.0.x` with a `-бета` ("beta") suffix; the previous number is shown in parentheses in each heading. Those suffixes are part of the canonical release tags and are kept as-is here. The auto-updater ignores the legacy GitHub tags `v1.x` and `v2.0.0`.
 
 [← README (English)](README.en.md) · [Русская версия](CHANGELOG.md)
+
+## 0.2.0 — One version for Windows and Android
+
+**December 25, 2026.** Tishora comes to Android, and the Windows app gets the same 0.2.0 number: both apps move forward together, with service catalogues, My Wave and local files available on both platforms.
+
+- **Android app:** a native player built with Kotlin, Jetpack Compose and Media3 — Yandex Music, VK Music, Spotify and local files in one app.
+- **Shared features:** My Wave, search across services and the local library, library, liked tracks, history and custom playlists on your phone and on your computer.
+- **On Android:** audio import through the system file picker, a playback notification with controls, sleep timer and appearance settings.
+- **Windows 0.2.0:** every feature from 0.1.8 (including VK Mix, Discord Rich Presence and Liquid Glass) is preserved, and the version now matches Android.
+- **Updating:** the Windows auto-updater offers 0.2.0 in one click; Settings now has a button that opens the Tishora website.
 
 ## 0.1.8 — VK Mix: a real stream with its own settings
 

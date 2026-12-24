@@ -8,9 +8,10 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const APP_NAME: &str = "Tishora";
-pub const APP_VERSION: &str = "0.1.8";
+pub const APP_VERSION: &str = "0.2.0";
 pub const UPDATE_API_URL: &str = "https://api.github.com/repos/qpepmep/Tishora/releases/latest";
 pub const UPDATE_RELEASES_URL: &str = "https://github.com/qpepmep/Tishora/releases";
+pub const SITE_URL: &str = "https://qpepmep.github.io/Tishora/";
 
 pub const THEMES: [(&str, &str); 8] = [
     ("aurora", "Aurora"),
