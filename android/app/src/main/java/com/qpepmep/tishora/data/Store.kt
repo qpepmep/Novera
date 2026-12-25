@@ -40,7 +40,28 @@ class TishoraRepository(private val context: Context) {
         val fixed = base.let {
             var s = it
             if (s.yandexDeviceId.isBlank()) s = s.copy(yandexDeviceId = "tishora-android-${randomHex(12)}")
-            if (s.state.theme.isBlank()) s = s.copy(state = s.state.copy(theme = "aurora"))
+            // Миграция старого общего жанра волны в отдельные жанры Яндекса и VK.
+            val st0 = s.state
+            if (st0.waveGenre.isNotBlank() && st0.waveGenre != "any" &&
+                st0.waveYandexGenre == "any" && st0.waveVkGenre == "any"
+            ) {
+                s = s.copy(
+                    state = st0.copy(waveYandexGenre = st0.waveGenre, waveVkGenre = st0.waveGenre),
+                )
+            }
+            val st1 = s.state
+            if (st1.theme.isBlank()) s = s.copy(state = st1.copy(theme = "aurora"))
+            if (st1.waveProvider !in listOf("", "yandex", "vk", "spotify")) {
+                s = s.copy(state = st1.copy(waveProvider = ""))
+            }
+            // VK Микс требует device_id из 16 hex-символов; генерируем один раз и храним.
+            if (!isVkDeviceId(s.providers.vk.deviceId)) {
+                s = s.copy(
+                    providers = s.providers.copy(
+                        vk = s.providers.vk.copy(deviceId = randomHex(8)),
+                    ),
+                )
+            }
             s
         }
         return fixed to (loaded == null || fixed != loaded)
@@ -87,5 +108,8 @@ class TishoraRepository(private val context: Context) {
             SecureRandom().nextBytes(buf)
             return buf.joinToString("") { "%02x".format(it) }
         }
+
+        fun isVkDeviceId(id: String): Boolean =
+            id.length == 16 && id.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
     }
 }

@@ -7,11 +7,16 @@ import com.qpepmep.tishora.data.SearchEntity
 import com.qpepmep.tishora.data.Track
 import com.qpepmep.tishora.data.UserInfo
 import com.qpepmep.tishora.data.VkCfg
+import com.qpepmep.tishora.data.filterGenre
+import com.qpepmep.tishora.data.waveGenre
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
+import kotlinx.coroutines.CancellationException
 import java.util.Locale
 
 /** VK Музыка: OAuth-токен, каталог/аудиозаписи, плейлисты, поиск и получение потока. */
@@ -111,21 +116,48 @@ object VkApi {
         else -> null
     }
 
-    private fun vkGenre(raw: JsonObject): String? {
-        val id = raw.long("genre_id") ?: raw.long("genreId") ?: return null
-        return when (id) {
-            1L -> "rock"
-            2L -> "pop"
-            3L -> "rap"
-            5L -> "electronic"
-            9L -> "jazz"
-            16L -> "classical"
-            17L -> "indie"
-            else -> null
-        }
+    private fun vkGenreId(raw: JsonObject): Long? = raw.long("genre_id") ?: raw.long("genreId")
+
+    /**
+     * Классическая таксономия VK API (audio.get, audio.search, audio.getPopular, audio.getById):
+     * 1 Rock, 2 Pop, 3 Rap & Hip-Hop, 4 Easy Listening, 5 House & Dance, 7 Metal, 8 Dubstep,
+     * 10 Drum & Bass, 11 Trance, 13 Ethnic, 14 Acoustic & Vocal, 16 Classical, 17 Indie Pop,
+     * 21 Alternative, 22 Electropop & Disco, 1001 Jazz & Blues.
+     */
+    internal fun legacyVkGenre(id: Long?): String? = when (id) {
+        1L, 7L, 21L -> "rock"
+        2L, 4L, 22L -> "pop"
+        3L -> "rap"
+        5L, 8L, 10L, 11L -> "electronic"
+        13L, 14L -> "indie"
+        16L -> "classical"
+        17L -> "indie"
+        1001L -> "jazz"
+        else -> null
     }
 
-    fun mapTrack(raw: JsonObject?): Track? {
+    /**
+     * Новая таксономия VK Музыки, которую отдают треки VK Микса и плейлисты каталога
+     * (id отличается от классической: 10 — хип-хоп, 17 — рэп, 53 — электронная и т.д.).
+     */
+    internal fun mixVkGenre(id: Long?): String? = when (id) {
+        1L -> "pop"        // Поп
+        2L -> "rock"       // Рок
+        6L -> "electronic" // Танцевальная
+        10L -> "rap"       // Хип-хоп
+        17L -> "rap"       // Рэп
+        21L -> "rock"      // Альтернатива
+        36L -> "electronic" // Хаус
+        41L -> "rock"      // Альтернативный рок
+        44L -> "rock"      // Панк
+        53L -> "electronic" // Электронная
+        138L -> "indie"    // Инди
+        151L -> "rock"     // Пост-хардкор
+        154L -> "rock"     // Поп-рок
+        else -> null
+    }
+
+    fun mapTrack(raw: JsonObject?, mixGenre: Boolean = false): Track? {
         if (raw == null) return null
         val audioId = raw.long("id") ?: return null
         val ownerId = raw.long("owner_id") ?: raw.long("ownerId") ?: return null
@@ -155,7 +187,9 @@ object VkApi {
             duration = raw.double("duration") ?: 0.0,
             src = if (playable) url else null,
             externalUrl = "https://vk.com/audio?z=audio_$fullId",
-            genre = genreValue(raw["genre"]) ?: genreValue(album?.get("genre")) ?: vkGenre(raw),
+            genre = genreValue(raw["genre"])
+                ?: genreValue(album?.get("genre"))
+                ?: (if (mixGenre) mixVkGenre(vkGenreId(raw)) else legacyVkGenre(vkGenreId(raw))),
             playable = playable,
         )
     }
@@ -447,6 +481,218 @@ object VkApi {
             outTracks.addAll(search(cfg, q))
         }
         return CatalogSearch(outTracks, outArtists, outAlbums, outPlaylists)
+    }
+
+    // ------------------------------------------------------------------ VK Микс
+
+    data class VkMixOption(
+        val id: String = "",
+        val title: String = "",
+        val selected: Boolean = false,
+    )
+
+    data class VkMixCategory(
+        val id: String = "",
+        val title: String = "",
+        val options: List<VkMixOption> = emptyList(),
+    )
+
+    /** Выбранные по умолчанию опции из настроек VK Микса (категория → id опций). */
+    fun vkMixSelectedOptions(categories: List<VkMixCategory>): Map<String, List<String>> {
+        val out = LinkedHashMap<String, List<String>>()
+        for (category in categories) {
+            val selected = category.options.filter { it.selected }.map { it.id }
+            if (selected.isNotEmpty()) out[category.id] = selected
+        }
+        return out
+    }
+
+    private fun vkError(code: Long, message: String): String = when (code) {
+        5L -> "Токен VK не подошёл или истёк. Получите новый токен и вставьте его в карточку VK Музыки."
+        6L -> "Слишком много запросов к VK. Подождите минуту и повторите."
+        15L -> "VK отказал в доступе к VK Миксу для этого токена."
+        else -> "VK API: ${if (message.isEmpty()) "ошибка $code" else message}"
+    }
+
+    /** POST-запрос к VK API: методы VK Микса работают через form POST с версией 5.207 (как в desktop-версии). */
+    private fun vkApiPost(token: String, method: String, params: List<Pair<String, String>>): JsonElement {
+        if (token.isEmpty()) throw ApiException("Укажите токен доступа VK")
+        val form = ArrayList<Pair<String, String>>()
+        form.add("v" to "5.207")
+        form.add("access_token" to token)
+        form.add("lang" to "ru")
+        form.addAll(params)
+        val result = try {
+            Http.postForm("https://api.vk.ru/method/$method", form)
+        } catch (_: ApiException) {
+            throw ApiException("Не удалось связаться с VK API. Проверьте подключение к интернету и повторите попытку.")
+        }
+        val data = try {
+            parseJson(result.body)
+        } catch (_: Exception) {
+            if (!result.ok) throw ApiException(statusErr(result.code, result.body))
+            throw ApiException("Некорректный ответ VK")
+        }
+        val obj = data as? JsonObject
+        val err = obj?.objOrNull("error")
+        if (err != null) {
+            throw ApiException(vkError(err.long("error_code") ?: 0L, err.str("error_msg")))
+        }
+        if (!result.ok) throw ApiException(statusErr(result.code, result.body))
+        return obj?.get("response") ?: data
+    }
+
+    /** Разбор ответа audio.getStreamMixSettings: categories из response.settings.mix_categories. */
+    internal fun parseVkMixSettings(response: JsonElement): List<VkMixCategory> {
+        val raw = response.pathValue("settings", "mix_categories") as? JsonArray ?: return emptyList()
+        val out = ArrayList<VkMixCategory>()
+        for (el in raw) {
+            val cat = el as? JsonObject ?: continue
+            val id = cat.str("id")
+            if (id.isEmpty()) continue
+            val options = cat.objList("options").mapNotNull { opt ->
+                val optionId = opt.str("id")
+                if (optionId.isEmpty()) null
+                else VkMixOption(id = optionId, title = opt.str("title"), selected = opt.bool("selected") ?: false)
+            }
+            out.add(VkMixCategory(id = id, title = cat.str("title"), options = options))
+        }
+        return out
+    }
+
+    fun vkMixSettings(cfg: VkCfg, deviceId: String, mixId: String = "common"): List<VkMixCategory> {
+        val token = parseToken(cfg.token)
+        val response = vkApiPost(
+            token,
+            "audio.getStreamMixSettings",
+            listOf("mix_id" to mixId, "device_id" to deviceId),
+        )
+        return parseVkMixSettings(response)
+    }
+
+    /**
+     * Одна порция VK Микса (append=false — начало потока, append=true — продолжение).
+     * VK отдаёт по несколько треков за вызов; жанр берётся из новой таксономии VK Микса.
+     */
+    fun vkMixBatch(
+        cfg: VkCfg,
+        mixId: String,
+        deviceId: String,
+        append: Boolean,
+        options: Map<String, List<String>>,
+    ): List<Track> {
+        val token = parseToken(cfg.token)
+        val optionsJson = if (options.isEmpty()) "" else buildJsonObject {
+            for ((k, v) in options) {
+                if (v.isNotEmpty()) put(k, JsonArray(v.map { JsonPrimitive(it) }))
+            }
+        }.toString()
+        val params = ArrayList<Pair<String, String>>()
+        params.add("mix_id" to mixId)
+        params.add("append" to if (append) "1" else "0")
+        params.add("count" to "50")
+        params.add("device_id" to deviceId)
+        if (optionsJson.isNotEmpty()) params.add("options" to optionsJson)
+        val response = vkApiPost(token, "audio.getStreamMixAudios", params)
+        return pickItems(response).mapNotNull { mapTrack(it, mixGenre = true) }
+    }
+
+    /** Жанры, которые реально встречаются в потоке ВК Микса (новая таксономия). */
+    internal fun mixSupportsGenre(genreId: String): Boolean = genreId in setOf(
+        "pop", "rock", "rap", "electronics", "indie",
+    )
+
+    /**
+     * Треки VK Микса с фильтром по жанру. VK отдаёт поток порциями: если выбранный жанр
+     * не встретился, запрашиваем следующую порцию (append=1), не сбрасывая поток.
+     */
+    fun vkMixTracks(
+        cfg: VkCfg,
+        mixId: String,
+        deviceId: String,
+        append: Boolean,
+        options: Map<String, List<String>>,
+        genreId: String,
+    ): List<Track> {
+        val wanted = genreId.takeIf { it.isNotEmpty() && it != "any" }
+        if (wanted != null && !mixSupportsGenre(wanted)) {
+            throw ApiException(
+                "В потоке ВК Микса нет жанра «${waveGenre(wanted).label}» — для него используется чарт VK.",
+            )
+        }
+        var useAppend = append
+        for (attempt in 0 until 6) {
+            val tracks = vkMixBatch(cfg, mixId, deviceId, useAppend, options)
+            if (tracks.isEmpty()) return emptyList()
+            if (wanted == null) return tracks
+            val filtered = filterGenre(tracks, wanted)
+            if (filtered.isNotEmpty()) return filtered
+            useAppend = true
+        }
+        throw ApiException(
+            "Не нашёл треки жанра «${waveGenre(genreId).label}» в нескольких партиях ВК Микса. Выберите другой жанр.",
+        )
+    }
+
+    /** ID жанра для audio.getPopular (классическая таксономия VK API). */
+    internal fun vkPopularGenreId(genreId: String): Long? = when (genreId) {
+        "pop" -> 2L
+        "rock" -> 1L
+        "rap" -> 3L
+        "electronics" -> 5L
+        "jazz" -> 1001L
+        "classical" -> 16L
+        "indie" -> 17L
+        else -> null
+    }
+
+    /**
+     * Жанровая подборка VK (audio.getPopular): надёжно работает для всех жанров приложения,
+     * в отличие от genre_id VK Микса, где джаза, классики и т.п. может не быть вовсе.
+     * Жанр проставляется явно: VK часто помечает треки чарта как «Other» (18).
+     */
+    fun vkGenreChart(
+        cfg: VkCfg,
+        genreId: String,
+        pages: Int = 2,
+        count: Int = 50,
+        offset: Int = 0,
+    ): List<Track> {
+        val genre = vkPopularGenreId(genreId) ?: return emptyList()
+        val token = parseToken(cfg.token)
+        val label = waveGenre(genreId).label
+        val out = LinkedHashMap<String, Track>()
+        val pageCount = pages.coerceIn(1, 3)
+        val start = offset.coerceAtLeast(0)
+        for (page in 0 until pageCount) {
+            val data = try {
+                api(
+                    token,
+                    "audio.getPopular",
+                    listOf(
+                        "genre_id" to genre.toString(),
+                        "count" to count.toString(),
+                        "offset" to (start + page * count).toString(),
+                        "foreign" to "0",
+                    ),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // Первая страница обязательна; если следующие не отдались (лимит/сеть),
+                // возвращаем то, что уже успели получить.
+                if (page == 0) throw e
+                break
+            }
+            val items = if (data is JsonArray) data.filterIsInstance<JsonObject>() else pickItems(data)
+            if (items.isEmpty()) break
+            for (raw in items) {
+                val mapped = mapTrack(raw) ?: continue
+                if (out.containsKey(mapped.id)) continue
+                out[mapped.id] = mapped.copy(genre = label)
+            }
+        }
+        return out.values.toList()
     }
 
     fun resolveStream(cfg: VkCfg, track: Track): String {

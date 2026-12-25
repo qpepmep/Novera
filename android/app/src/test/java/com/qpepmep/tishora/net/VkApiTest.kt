@@ -100,4 +100,104 @@ class VkApiTest {
         assertNull(VkApi.mapTrack(Json.parseToJsonElement("""{"title":"Без id"}""").jsonObject))
         assertNull(VkApi.mapTrack(Json.parseToJsonElement("""{"id":1,"title":"Без owner"}""").jsonObject))
     }
+
+    @Test
+    fun mapTrack_usesLegacyTaxonomyForCatalogAndMixTaxonomyForMix() {
+        val raw = Json.parseToJsonElement(
+            """{"id":11,"owner_id":22,"title":"Трек","artist":"Артист","url":"https://cs.example/a.mp3","genre_id":10}""",
+        ).jsonObject
+        // Классическая таксономия: 10 = Drum & Bass. Новая (VK Микс): 10 = Хип-хоп.
+        assertEquals("electronic", VkApi.mapTrack(raw)!!.genre)
+        assertEquals("rap", VkApi.mapTrack(raw, mixGenre = true)!!.genre)
+
+        val popInMix = Json.parseToJsonElement(
+            """{"id":12,"owner_id":22,"title":"Трек","artist":"Артист","url":"https://cs.example/b.mp3","genre_id":1}""",
+        ).jsonObject
+        assertEquals("rock", VkApi.mapTrack(popInMix)!!.genre)
+        assertEquals("pop", VkApi.mapTrack(popInMix, mixGenre = true)!!.genre)
+    }
+
+    @Test
+    fun genreTaxonomiesMapAllAppGenres() {
+        assertEquals("pop", VkApi.legacyVkGenre(2L))
+        assertEquals("rock", VkApi.legacyVkGenre(1L))
+        assertEquals("rock", VkApi.legacyVkGenre(21L))
+        assertEquals("rap", VkApi.legacyVkGenre(3L))
+        assertEquals("electronic", VkApi.legacyVkGenre(5L))
+        assertEquals("jazz", VkApi.legacyVkGenre(1001L))
+        assertEquals("classical", VkApi.legacyVkGenre(16L))
+        assertEquals("indie", VkApi.legacyVkGenre(17L))
+        assertNull(VkApi.legacyVkGenre(18L))
+
+        assertEquals("pop", VkApi.mixVkGenre(1L))
+        assertEquals("rock", VkApi.mixVkGenre(2L))
+        assertEquals("rock", VkApi.mixVkGenre(21L))
+        assertEquals("rock", VkApi.mixVkGenre(41L))
+        assertEquals("rock", VkApi.mixVkGenre(44L))
+        assertEquals("rock", VkApi.mixVkGenre(151L))
+        assertEquals("rock", VkApi.mixVkGenre(154L))
+        assertEquals("rap", VkApi.mixVkGenre(10L))
+        assertEquals("rap", VkApi.mixVkGenre(17L))
+        assertEquals("electronic", VkApi.mixVkGenre(6L))
+        assertEquals("electronic", VkApi.mixVkGenre(36L))
+        assertEquals("electronic", VkApi.mixVkGenre(53L))
+        assertEquals("indie", VkApi.mixVkGenre(138L))
+        assertNull(VkApi.mixVkGenre(18L))
+        assertNull(VkApi.mixVkGenre(null))
+    }
+
+    @Test
+    fun popularGenreIdsAndMixGenresCoverWaveGenres() {
+        assertEquals(2L, VkApi.vkPopularGenreId("pop"))
+        assertEquals(1L, VkApi.vkPopularGenreId("rock"))
+        assertEquals(3L, VkApi.vkPopularGenreId("rap"))
+        assertEquals(5L, VkApi.vkPopularGenreId("electronics"))
+        assertEquals(1001L, VkApi.vkPopularGenreId("jazz"))
+        assertEquals(16L, VkApi.vkPopularGenreId("classical"))
+        assertEquals(17L, VkApi.vkPopularGenreId("indie"))
+        assertNull(VkApi.vkPopularGenreId("any"))
+        for (g in listOf("pop", "rock", "rap", "electronics", "indie")) {
+            assertTrue(g, VkApi.mixSupportsGenre(g))
+        }
+        for (g in listOf("jazz", "classical", "any", "")) {
+            assertFalse(g, VkApi.mixSupportsGenre(g))
+        }
+    }
+
+    @Test
+    fun parseVkMixSettings_readsCategoriesOptionsAndDefaults() {
+        val response = Json.parseToJsonElement(
+            """
+            {
+              "settings": {
+                "mix_categories": [
+                  {
+                    "id": "vibes",
+                    "title": "Настроение",
+                    "options": [
+                      { "id": "calm", "title": "Спокойное", "selected": true },
+                      { "id": "active", "title": "Бодрое", "selected": false }
+                    ]
+                  },
+                  {
+                    "id": "langs",
+                    "title": "Язык",
+                    "options": [ { "id": "ru", "title": "Русский", "selected": false } ]
+                  },
+                  { "id": "empty", "title": "Без опций" },
+                  { "id": "" }
+                ]
+              }
+            }
+            """.trimIndent(),
+        )
+        val categories = VkApi.parseVkMixSettings(response)
+        assertEquals(listOf("vibes", "langs", "empty"), categories.map { it.id })
+        assertEquals("Настроение", categories[0].title)
+        assertEquals(listOf("calm", "active"), categories[0].options.map { it.id })
+        assertTrue(categories[0].options[0].selected)
+        assertFalse(categories[0].options[1].selected)
+        assertEquals(mapOf("vibes" to listOf("calm")), VkApi.vkMixSelectedOptions(categories))
+        assertTrue(VkApi.parseVkMixSettings(Json.parseToJsonElement("""{"response":{}}""")).isEmpty())
+    }
 }

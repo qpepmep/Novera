@@ -57,6 +57,7 @@ import com.qpepmep.tishora.data.WAVE_DIVERSITY
 import com.qpepmep.tishora.data.WAVE_GENRES
 import com.qpepmep.tishora.data.WAVE_LANGUAGES
 import com.qpepmep.tishora.data.WAVE_PRESETS
+import com.qpepmep.tishora.data.activeWaveProvider
 import com.qpepmep.tishora.data.allPlaylists
 import com.qpepmep.tishora.data.connectedIds
 import com.qpepmep.tishora.data.wavePreset
@@ -153,15 +154,21 @@ fun SettingsScreen(
             corner = 20.dp,
             contentPadding = PaddingValues(6.dp),
         ) {
+            val isVk = store.activeWaveProvider() == "vk"
             val filters = buildList {
-                add(preset.label)
-                WAVE_DIVERSITY.firstOrNull { it.id == state.waveDiversity && it.seed != null }?.let { add(it.label) }
-                WAVE_LANGUAGES.firstOrNull { it.id == state.waveLanguage && it.seed != null }?.let { add(it.label) }
-                WAVE_GENRES.firstOrNull { it.id == state.waveGenre && it.rotorSeed != null }?.let { add(it.label) }
+                if (isVk) {
+                    add("ВК Микс")
+                    WAVE_GENRES.firstOrNull { it.id == state.waveVkGenre && it.rotorSeed != null }?.let { add(it.label) }
+                } else {
+                    add(preset.label)
+                    WAVE_DIVERSITY.firstOrNull { it.id == state.waveDiversity && it.seed != null }?.let { add(it.label) }
+                    WAVE_LANGUAGES.firstOrNull { it.id == state.waveLanguage && it.seed != null }?.let { add(it.label) }
+                    WAVE_GENRES.firstOrNull { it.id == state.waveYandexGenre && it.rotorSeed != null }?.let { add(it.label) }
+                }
             }
             ActionRow(
                 icon = Icons.Rounded.Tune,
-                title = "Настройки «Моей волны»",
+                title = "Настройки волны",
                 subtitle = filters.joinToString(" · "),
                 onClick = onOpenWaveSettings,
                 trailing = { Icon(Icons.Rounded.ChevronRight, contentDescription = null, tint = palette.text3, modifier = Modifier.size(20.dp)) },

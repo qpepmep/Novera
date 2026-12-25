@@ -290,10 +290,20 @@ object YandexApi {
         dest.add(SearchEntity(title = title, subtitle = subtitle, cover = cover, url = url, provider = provider))
     }
 
+    /**
+     * Варианты потока из ответа download-info. API возвращает их в поле `result` массивом,
+     * но на всякий случай поддерживаем и ответ без обёртки.
+     */
+    internal fun downloadInfoOptions(info: JsonElement): List<JsonObject> {
+        var raw = info
+        (raw as? JsonObject)?.get("result")?.let { raw = it }
+        return (raw as? JsonArray)?.filterIsInstance<JsonObject>() ?: emptyList()
+    }
+
     /** Прямая ссылка на MP3: download-info → подписанный JSON/XML → get-mp3. Возвращает (url, preview). */
     fun resolveStream(cfg: YandexCfg, trackId: String): Pair<String, Boolean> {
         try {
-            var info: JsonElement = try {
+            val info: JsonElement = try {
                 get(cfg, "/tracks/${enc(trackId)}/download-info")
             } catch (e: ApiException) {
                 throw when {
@@ -302,8 +312,7 @@ object YandexApi {
                     else -> ApiException(friendlyError(e.raw))
                 }
             }
-            (info as? JsonObject)?.objOrNull("result")?.let { info = it }
-            val list = (info as? JsonArray)?.filterIsInstance<JsonObject>() ?: emptyList()
+            val list = downloadInfoOptions(info)
             if (list.isEmpty()) throw ApiException("Яндекс не вернул варианты потока для этого трека")
             fun score(x: JsonObject): Long {
                 var s = x.long("bitrateInKbps") ?: 0L
@@ -457,6 +466,41 @@ object YandexApi {
         val unknownSession: Boolean,
         val adsOnly: Boolean,
     )
+
+    private val ROTOR_TS: java.time.format.DateTimeFormatter =
+        java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US)
+            .withZone(java.time.ZoneOffset.UTC)
+
+    /** Обратная связь Rotor (обучает рекомендации, не меняет коллекцию лайков). */
+    fun rotorFeedback(
+        cfg: YandexCfg,
+        sessionId: String,
+        batchId: String,
+        eventType: String,
+        trackId: String? = null,
+        playedSeconds: Double? = null,
+    ): Boolean {
+        if (sessionId.isEmpty()) return false
+        val body = buildJsonObject {
+            put(
+                "event",
+                buildJsonObject {
+                    put("type", eventType)
+                    put("timestamp", ROTOR_TS.format(java.time.Instant.ofEpochMilli(nowMs())))
+                    if (!trackId.isNullOrEmpty()) put("trackId", trackId)
+                    if (playedSeconds != null) put("totalPlayedSeconds", playedSeconds.coerceAtLeast(0.0))
+                },
+            )
+            if (batchId.isNotEmpty()) put("batchId", batchId)
+            if (eventType == "radioStarted") put("from", "radio-mobile-user-onyourwave")
+        }
+        return try {
+            postJson(cfg, "/rotor/session/${enc(sessionId)}/feedback", body)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
 
     private data class RotorSequence(val tracks: List<Track>, val queue: List<String>, val adsOnly: Boolean)
 

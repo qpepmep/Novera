@@ -15,24 +15,28 @@ import com.qpepmep.tishora.data.Store
 import com.qpepmep.tishora.data.TishoraRepository
 import com.qpepmep.tishora.data.Track
 import com.qpepmep.tishora.data.VkCfg
-import com.qpepmep.tishora.data.WAVE_DIVERSITY
-import com.qpepmep.tishora.data.WAVE_GENRES
-import com.qpepmep.tishora.data.WAVE_LANGUAGES
-import com.qpepmep.tishora.data.WAVE_PRESETS
 import com.qpepmep.tishora.data.YandexCfg
 import com.qpepmep.tishora.data.YandexDevicePoll
+import com.qpepmep.tishora.data.activeWaveProvider
 import com.qpepmep.tishora.data.allPlaylists
 import com.qpepmep.tishora.data.buildLocalWave
 import com.qpepmep.tishora.data.connectedIds
+import com.qpepmep.tishora.data.filterGenre
 import com.qpepmep.tishora.data.findTrack
 import com.qpepmep.tishora.data.hasContent
+import com.qpepmep.tishora.data.rankWavePool
 import com.qpepmep.tishora.data.rememberTracks
 import com.qpepmep.tishora.data.rotorSeeds
+import com.qpepmep.tishora.data.vkWavePreferences
+import com.qpepmep.tishora.data.waveGenre
 import com.qpepmep.tishora.data.wavePreset
+import com.qpepmep.tishora.net.ApiException
 import com.qpepmep.tishora.net.SpotifyApi
 import com.qpepmep.tishora.net.SpotifyAuth
 import com.qpepmep.tishora.net.VkApi
 import com.qpepmep.tishora.net.YandexApi
+import com.qpepmep.tishora.playback.PlaybackSignal
+import com.qpepmep.tishora.playback.PlaybackUiState
 import com.qpepmep.tishora.playback.PlayerManager
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -83,10 +87,16 @@ data class WaveUiState(
     val loading: Boolean = false,
     val refreshing: Boolean = false,
     val tracks: List<Track> = emptyList(),
+    /** Фактический источник показанной подборки: "yandex", "vk", "local" или "". */
     val source: String = "",
     val notice: String? = null,
     val error: String? = null,
     val presetLabel: String = "Для вас",
+    /** Выбранный источник волны на момент загрузки: "yandex", "vk", "spotify" или "local". */
+    val provider: String = "",
+    val poolSize: Int = 0,
+    /** Жанры подобранных треков (для локальной волны), по убыванию количества. */
+    val genres: List<String> = emptyList(),
 )
 
 data class SearchUiState(
@@ -131,6 +141,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private val _wave = MutableStateFlow(WaveUiState())
     val wave: StateFlow<WaveUiState> = _wave.asStateFlow()
 
+    /** Категории и опции ВК Микса, которые вернул VK (включая выбранные по умолчанию). */
+    private val _vkMixSettings = MutableStateFlow<List<VkApi.VkMixCategory>>(emptyList())
+    val vkMixSettings: StateFlow<List<VkApi.VkMixCategory>> = _vkMixSettings.asStateFlow()
+
     private val _search = MutableStateFlow(SearchUiState())
     val search: StateFlow<SearchUiState> = _search.asStateFlow()
 
@@ -148,10 +162,27 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private var waveJob: Job? = null
     private var searchJob: Job? = null
     private var waveSignature: String = ""
+    private var waveGeneration: Long = 0L
     private var waveSession: YandexApi.YandexWaveSession? = null
+    private val vkMixSeen: MutableSet<String> = HashSet()
+    private var vkMixExhausted: Boolean = false
+    private var vkWaveGenreMode: Boolean = false
+    private var vkChartOffset: Int = 0
+    private val vkGenreRemainder: MutableList<Track> = ArrayList()
+    private val rotorSeen: MutableSet<String> = HashSet()
+    private val rotorBatches: MutableMap<String, String> = HashMap()
+    private var waveQueueActive: Boolean = false
+    private var lastWaveFetchIndex: Int = -1
+    private var waveFetchJob: Job? = null
 
     init {
         syncWaveToStore()
+        viewModelScope.launch {
+            player.signals.collect { signal -> handlePlaybackSignal(signal) }
+        }
+        viewModelScope.launch {
+            player.state.collect { st -> maybeFetchMoreWave(st) }
+        }
         viewModelScope.launch {
             delay(900)
             val snapshot = repo.store.value
@@ -193,15 +224,41 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         syncWaveToStore()
     }
 
-    fun setWaveGenre(id: String) {
-        repo.update { it.copy(state = it.state.copy(waveGenre = id)) }
+    /** Переключение источника волны: "yandex" («Моя волна») или "vk" («ВК Микс»). */
+    fun setWaveProvider(id: String) {
+        if (repo.store.value.state.waveProvider == id) return
+        repo.update { it.copy(state = it.state.copy(waveProvider = id)) }
+        syncWaveToStore()
+    }
+
+    fun setWaveYandexGenre(id: String) {
+        if (repo.store.value.state.waveYandexGenre == id) return
+        repo.update { it.copy(state = it.state.copy(waveYandexGenre = id)) }
+        syncWaveToStore()
+    }
+
+    fun setWaveVkGenre(id: String) {
+        if (repo.store.value.state.waveVkGenre == id) return
+        repo.update { it.copy(state = it.state.copy(waveVkGenre = id)) }
+        syncWaveToStore()
+    }
+
+    /** Включает/выключает опцию ВК Микса (настроение, узнаваемость, язык и т.п.). */
+    fun toggleVkOption(categoryId: String, optionId: String) {
+        repo.update { s ->
+            val current = s.state.waveVkOptions[categoryId].orEmpty()
+            val next = if (optionId in current) current.filter { it != optionId } else current + optionId
+            val map = LinkedHashMap(s.state.waveVkOptions)
+            if (next.isEmpty()) map.remove(categoryId) else map[categoryId] = next
+            s.copy(state = s.state.copy(waveVkOptions = map))
+        }
         syncWaveToStore()
     }
 
     // ------------------------------------------------------------------ Лайки, плейлисты, история
 
     fun toggleLike(track: Track) {
-        repo.update { store ->
+        val updated = repo.update { store ->
             val liked = store.state.liked
             if (track.id in liked) {
                 store.copy(state = store.state.copy(liked = liked.filter { it != track.id }))
@@ -213,6 +270,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     ),
                 )
             }
+        }
+        if (track.id in rotorSeen) {
+            val likedNow = track.id in updated.state.liked
+            rotorFeedback(if (likedNow) "like" else "unlike", track, null)
         }
     }
 
@@ -319,7 +380,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                         }
                     }
                     "vk" -> {
-                        val cfg = repo.store.value.providers.vk.copy()
+                        var cfg = repo.store.value.providers.vk.copy()
+                        if (!TishoraRepository.isVkDeviceId(cfg.deviceId)) {
+                            cfg = cfg.copy(deviceId = TishoraRepository.randomHex(8))
+                        }
                         val imported = withContext(Dispatchers.IO) { VkApi.sync(cfg) }
                         repo.update { s ->
                             s.copy(
@@ -390,8 +454,20 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             }
             "vk" -> {
                 _vkAuth.value = VkAuthUi()
+                _vkMixSettings.value = emptyList()
+                vkMixSeen.clear()
+                vkMixExhausted = false
+                vkWaveGenreMode = false
+                vkChartOffset = 0
+                vkGenreRemainder.clear()
                 repo.update { s ->
-                    val base = s.copy(providers = s.providers.copy(vk = VkCfg(), vkLib = ProviderLib()))
+                    val base = s.copy(
+                        providers = s.providers.copy(
+                            vk = VkCfg(deviceId = s.providers.vk.deviceId),
+                            vkLib = ProviderLib(),
+                        ),
+                        state = s.state.copy(waveVkOptions = emptyMap()),
+                    )
                     base.copy(
                         state = base.state.copy(
                             liked = base.state.liked.filter { base.findTrack(it) != null },
@@ -549,7 +625,11 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
             return
         }
         _vkAuth.value = VkAuthUi(busy = true)
-        repo.update { it.copy(providers = it.providers.copy(vk = VkCfg(token = token))) }
+        repo.update { s ->
+            val existing = s.providers.vk.deviceId
+            val deviceId = if (TishoraRepository.isVkDeviceId(existing)) existing else TishoraRepository.randomHex(8)
+            s.copy(providers = s.providers.copy(vk = VkCfg(token = token, deviceId = deviceId)))
+        }
         _vkAuth.value = VkAuthUi(connected = true)
         syncProvider("vk")
     }
@@ -600,13 +680,21 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun waveSignatureOf(store: Store): String {
         if (!store.hasContent()) return ""
         val st = store.state
+        val provider = store.activeWaveProvider()
+        val vkOptions = st.waveVkOptions.toSortedMap().entries.joinToString(";") { (k, v) ->
+            "$k=${v.sorted().joinToString(",")}"
+        }
         return buildString {
-            append(store.connectedIds().joinToString(","))
+            append(provider)
+            append('|').append(store.connectedIds().joinToString(","))
             append("|y:").append(store.providers.yandexLib.tracks.size).append(":").append(store.providers.yandexLib.playlists.size)
             append("|v:").append(store.providers.vkLib.tracks.size).append(":").append(store.providers.vkLib.playlists.size)
             append("|s:").append(store.providers.spotifyLib.tracks.size).append(":").append(store.providers.spotifyLib.playlists.size)
             append("|l:").append(store.local.size).append(":").append(store.local.joinToString(",") { it.id }.hashCode())
-            append("|w:").append(st.waveMood).append(":").append(st.waveDiversity).append(":").append(st.waveLanguage).append(":").append(st.waveGenre)
+            append("|w:").append(st.waveMood).append(":").append(st.waveDiversity).append(":").append(st.waveLanguage)
+            append(":").append(st.waveYandexGenre).append(":").append(st.waveVkGenre)
+            append("|o:").append(vkOptions)
+            append("|t:").append(st.liked.hashCode()).append(":").append(st.history.hashCode())
         }
     }
 
@@ -614,10 +702,16 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     fun syncWaveToStore() {
         val store = repo.store.value
         val signature = waveSignatureOf(store)
-        if (signature == waveSignature && (signature.isEmpty() || _wave.value.loading || _wave.value.tracks.isNotEmpty() || _wave.value.error != null)) {
-            if (signature.isEmpty() && _wave.value.tracks.isNotEmpty()) {
-                waveSession = null
-                _wave.value = WaveUiState()
+        if (signature == waveSignature) {
+            if (signature.isEmpty()) {
+                waveJob?.cancel()
+                waveFetchJob?.cancel()
+                waveFetchJob = null
+                if (_wave.value != WaveUiState() || waveSession != null) {
+                    waveGeneration++
+                    resetWaveTracking()
+                    _wave.value = WaveUiState()
+                }
             }
             return
         }
@@ -629,17 +723,37 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         loadWave(refresh = true)
     }
 
+    /** Сбрасывает состояние текущей волны (сессию Rotor, увиденные треки VK, догрузку). */
+    private fun resetWaveTracking() {
+        waveSession = null
+        vkMixSeen.clear()
+        vkMixExhausted = false
+        vkWaveGenreMode = false
+        vkChartOffset = 0
+        vkGenreRemainder.clear()
+        rotorSeen.clear()
+        rotorBatches.clear()
+        waveQueueActive = false
+        lastWaveFetchIndex = -1
+    }
+
     fun loadWave(refresh: Boolean) {
-        if (!repo.store.value.hasContent()) {
-            waveJob?.cancel()
-            waveSession = null
+        val snapshot = repo.store.value
+        waveGeneration++
+        waveJob?.cancel()
+        waveFetchJob?.cancel()
+        waveFetchJob = null
+        if (!snapshot.hasContent()) {
+            resetWaveTracking()
             _wave.value = WaveUiState()
             return
         }
-        waveJob?.cancel()
-        val snapshot = repo.store.value
+        resetWaveTracking()
         val st = snapshot.state
+        val provider = snapshot.activeWaveProvider()
         val preset = wavePreset(st.waveMood)
+        val generation = waveGeneration
+        val seed = System.nanoTime() xor (if (refresh) 0x9E3779B97F4A7C15uL.toLong() else 0L)
         waveJob = viewModelScope.launch {
             _wave.update {
                 it.copy(
@@ -648,82 +762,244 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     error = null,
                     notice = null,
                     presetLabel = preset.label,
+                    provider = provider,
                 )
             }
-            var rotorError: String? = null
-            var rotorSession: YandexApi.YandexWaveSession? = null
-            var rotorTracks: List<Track> = emptyList()
-            var rotorCfg: YandexCfg? = null
-            if (snapshot.providers.yandex.isConnected) {
-                val cfg = snapshot.providers.yandex.copy()
-                rotorCfg = cfg
-                try {
-                    val result = withContext(Dispatchers.IO) {
-                        val seeds = rotorSeeds(st.waveMood, st.waveDiversity, st.waveLanguage, st.waveGenre)
-                        val session = YandexApi.rotorSessionNew(cfg, seeds)
-                        val collected = LinkedHashMap<String, Track>()
-                        for (t in session.tracks) collected[t.id] = t
-                        var current = session
-                        var calls = 0
-                        while (collected.size < 28 && !current.terminated && calls < 5) {
-                            calls++
-                            val batch = try {
-                                YandexApi.rotorSessionTracks(cfg, current)
-                            } catch (_: Exception) {
-                                break
+            var remoteError: String? = null
+            var remoteTracks: List<Track> = emptyList()
+            var remoteProvider = provider
+            var remoteGenres: List<String> = emptyList()
+            var remotePoolSize = 0
+            when (provider) {
+                "yandex" -> {
+                    if (snapshot.providers.yandex.isConnected) {
+                        val cfg = snapshot.providers.yandex.copy()
+                        try {
+                            val result = withContext(Dispatchers.IO) {
+                                val seeds = rotorSeeds(
+                                    st.waveMood,
+                                    st.waveDiversity,
+                                    st.waveLanguage,
+                                    st.waveYandexGenre,
+                                )
+                                val session = YandexApi.rotorSessionNew(cfg, seeds)
+                                val collected = LinkedHashMap<String, Track>()
+                                val batches = HashMap<String, String>()
+                                for (t in session.tracks) {
+                                    collected[t.id] = t
+                                    batches[t.id] = session.batchId
+                                }
+                                var current = session
+                                var calls = 0
+                                while (collected.size < 28 && !current.terminated && calls < 5) {
+                                    calls++
+                                    val batch = try {
+                                        YandexApi.rotorSessionTracks(cfg, current)
+                                    } catch (e: CancellationException) {
+                                        throw e
+                                    } catch (_: Exception) {
+                                        break
+                                    }
+                                    if (batch.unknownSession) break
+                                    for (t in batch.tracks) {
+                                        if (!collected.containsKey(t.id)) {
+                                            collected[t.id] = t
+                                            batches[t.id] = batch.batchId
+                                        }
+                                    }
+                                    val empty = batch.tracks.isEmpty() && batch.queue.isEmpty()
+                                    current = current.copy(
+                                        batchId = batch.batchId.ifEmpty { current.batchId },
+                                        queue = current.queue + batch.queue,
+                                        tracks = batch.tracks,
+                                        terminated = batch.terminated || empty,
+                                    )
+                                    if (batch.terminated || empty) break
+                                }
+                                // Обратная связь Rotor в фоне: помогает рекомендациям учиться.
+                                if (session.radioSessionId.isNotEmpty()) {
+                                    YandexApi.rotorFeedback(cfg, session.radioSessionId, session.batchId, "radioStarted")
+                                }
+                                YandexWaveLoad(current, collected.values.toList(), batches)
                             }
-                            if (batch.unknownSession) break
-                            for (t in batch.tracks) collected[t.id] = t
-                            val nextQueue = if (batch.queue.isNotEmpty()) batch.queue else current.queue
-                            if (batch.queue.isEmpty() && batch.tracks.isEmpty()) break
-                            current = current.copy(
-                                batchId = batch.batchId,
-                                queue = nextQueue,
-                                tracks = batch.tracks,
-                                terminated = batch.terminated,
-                            )
-                            if (batch.terminated) break
+                            if (generation != waveGeneration) return@launch
+                            waveSession = result.session
+                            rotorSeen.clear()
+                            rotorSeen.addAll(result.trackBatches.keys)
+                            rotorBatches.clear()
+                            rotorBatches.putAll(result.trackBatches)
+                            remoteTracks = result.tracks
+                            remoteProvider = "yandex"
+                            remotePoolSize = result.tracks.size
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            if (generation == waveGeneration) waveSession = null
+                            remoteError = e.message?.takeIf { it.isNotBlank() } ?: "Яндекс Rotor недоступен"
+                        } finally {
+                            persistYandex(cfg)
                         }
-                        Pair(current, collected.values.toList())
                     }
-                    rotorSession = result.first
-                    rotorTracks = result.second
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    rotorError = e.message?.takeIf { it.isNotBlank() } ?: "Яндекс Rotor недоступен"
-                } finally {
-                    persistYandex(cfg)
                 }
+                "vk" -> {
+                    if (snapshot.providers.vk.isConnected) {
+                        var cfg = snapshot.providers.vk.copy()
+                        if (!TishoraRepository.isVkDeviceId(cfg.deviceId)) {
+                            cfg = cfg.copy(deviceId = TishoraRepository.randomHex(8))
+                            repo.update { s ->
+                                s.copy(providers = s.providers.copy(vk = s.providers.vk.copy(deviceId = cfg.deviceId)))
+                            }
+                        }
+                        val deviceId = cfg.deviceId
+                        val savedOptions = st.waveVkOptions
+                        val vkGenre = st.waveVkGenre
+                        try {
+                            val result = withContext(Dispatchers.IO) {
+                                // Настройки Микса нужны для опций и UI; если метод временно недоступен,
+                                // не блокируем волну — попробуем собрать треки с сохранёнными опциями.
+                                val settings = try {
+                                    VkApi.vkMixSettings(cfg, deviceId, "common")
+                                } catch (e: CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    emptyList()
+                                }
+                                val options = if (savedOptions.isEmpty()) {
+                                    VkApi.vkMixSelectedOptions(settings)
+                                } else {
+                                    savedOptions
+                                }
+                                if (vkGenre == "any" || vkGenre.isEmpty()) {
+                                    val tracks = VkApi.vkMixTracks(cfg, "common", deviceId, false, options, "any")
+                                    if (tracks.isEmpty()) {
+                                        throw ApiException("ВК Микс не вернул треки. Попробуйте обновить волну.")
+                                    }
+                                    VkLoad(settings, options, tracks, emptyList(), tracks.size, 0, genreMode = false)
+                                } else {
+                                    // Конкретный жанр: чарт VK (audio.getPopular) работает для всех жанров,
+                                    // плюс одна порция Микса, если жанр есть в его таксономии.
+                                    val chart = VkApi.vkGenreChart(cfg, vkGenre, pages = 2, count = 50)
+                                    val mix = if (VkApi.mixSupportsGenre(vkGenre)) {
+                                        try {
+                                            val batch = VkApi.vkMixBatch(cfg, "common", deviceId, false, options)
+                                            filterGenre(batch, vkGenre)
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (_: Exception) {
+                                            emptyList()
+                                        }
+                                    } else {
+                                        emptyList()
+                                    }
+                                    val combined = LinkedHashMap<String, Track>()
+                                    for (t in chart) combined.putIfAbsent(t.id, t)
+                                    for (t in mix) combined.putIfAbsent(t.id, t)
+                                    if (combined.isEmpty()) {
+                                        throw ApiException(
+                                            "VK не вернул треки жанра «${waveGenre(vkGenre).label}». Попробуйте выбрать другой жанр.",
+                                        )
+                                    }
+                                    val prefs = vkWavePreferences(options)
+                                    // Ранжируем весь чарт: первые 32 трека показываем сразу,
+                                    // остальные придерживаем для догрузки без лишних запросов.
+                                    val ranked = withContext(Dispatchers.Default) {
+                                        rankWavePool(
+                                            repo.store.value,
+                                            prefs.presetId,
+                                            prefs.diversityId,
+                                            prefs.languageId,
+                                            seed,
+                                            combined.values.toList(),
+                                            limit = combined.size,
+                                        )
+                                    }
+                                    VkLoad(
+                                        settings = settings,
+                                        options = options,
+                                        tracks = ranked.tracks.take(WAVE_INITIAL_LIMIT),
+                                        remainder = ranked.tracks.drop(WAVE_INITIAL_LIMIT),
+                                        genres = ranked.genres.map { it.first },
+                                        poolSize = ranked.poolSize,
+                                        chartOffset = 100,
+                                        genreMode = true,
+                                    )
+                                }
+                            }
+                            if (generation != waveGeneration) return@launch
+                            _vkMixSettings.value = result.settings
+                            if (result.options != savedOptions) {
+                                repo.update { s ->
+                                    if (s.state.waveVkOptions == result.options) s
+                                    else s.copy(state = s.state.copy(waveVkOptions = result.options))
+                                }
+                                if (isActive) waveSignature = waveSignatureOf(repo.store.value)
+                            }
+                            vkMixSeen.clear()
+                            vkMixSeen.addAll(result.tracks.map { it.id })
+                            vkWaveGenreMode = result.genreMode
+                            vkChartOffset = result.chartOffset
+                            vkGenreRemainder.clear()
+                            vkGenreRemainder.addAll(result.remainder)
+                            vkMixExhausted = false
+                            if (result.tracks.isEmpty()) {
+                                remoteError = "VK не нашёл подходящие треки. Попробуйте изменить настройки или выбрать другой жанр."
+                            } else {
+                                remoteTracks = result.tracks
+                                remoteProvider = "vk"
+                                remoteGenres = result.genres
+                                remotePoolSize = result.poolSize
+                            }
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            remoteError = e.message?.takeIf { it.isNotBlank() } ?: "VK Микс недоступен"
+                        }
+                    }
+                }
+                else -> {}
             }
-            if (rotorTracks.isNotEmpty()) {
-                waveSession = rotorSession
+            if (generation != waveGeneration) return@launch
+            if (remoteTracks.isNotEmpty()) {
                 _wave.value = WaveUiState(
                     loading = false,
                     refreshing = false,
-                    tracks = rotorTracks,
-                    source = "yandex",
+                    tracks = remoteTracks,
+                    source = remoteProvider,
                     notice = null,
                     error = null,
                     presetLabel = preset.label,
+                    provider = provider,
+                    poolSize = if (remotePoolSize > 0) remotePoolSize else remoteTracks.size,
+                    genres = remoteGenres,
                 )
                 return@launch
             }
-            // Запасной вариант — локальная подборка по вкусам.
-            val baseStore = repo.store.value
-            val seed = System.nanoTime() xor (if (refresh) 0x9E3779B97F4A7C15uL.toLong() else 0L)
-            val local = withContext(Dispatchers.Default) {
-                buildLocalWave(baseStore, st.waveMood, st.waveDiversity, st.waveLanguage, st.waveGenre, seed)
-            }
+            // Запасной вариант — локальная подборка по вкусам (лайки, история, локальные файлы).
             waveSession = null
+            rotorSeen.clear()
+            rotorBatches.clear()
+            vkMixSeen.clear()
+            vkMixExhausted = false
+            vkWaveGenreMode = false
+            vkChartOffset = 0
+            vkGenreRemainder.clear()
+            val baseStore = repo.store.value
+            val genreId = if (provider == "vk") st.waveVkGenre else st.waveYandexGenre
+            val local = withContext(Dispatchers.Default) {
+                buildLocalWave(baseStore, st.waveMood, st.waveDiversity, st.waveLanguage, genreId, seed)
+            }
+            if (generation != waveGeneration) return@launch
             val notice = when {
-                rotorError != null && local.tracks.isNotEmpty() ->
-                    "Яндекс Rotor сейчас недоступен, поэтому собрана локальная подборка. $rotorError"
+                remoteError != null && local.tracks.isNotEmpty() -> when (provider) {
+                    "vk" -> "ВК Микс сейчас недоступен, поэтому собрана локальная подборка. $remoteError"
+                    else -> "Яндекс Rotor сейчас недоступен, поэтому собрана локальная подборка. $remoteError"
+                }
                 else -> null
             }
             val error = when {
-                rotorError != null && local.tracks.isEmpty() -> rotorError
-                local.tracks.isEmpty() -> "Пока не из чего собрать волну. Подключите Яндекс Музыку или добавьте локальные файлы."
+                remoteError != null && local.tracks.isEmpty() -> remoteError
+                local.tracks.isEmpty() ->
+                    "Пока не из чего собрать волну. Подключите Яндекс Музыку или VK Музыку, поставьте лайки или добавьте локальные файлы."
                 else -> null
             }
             _wave.value = WaveUiState(
@@ -734,6 +1010,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 notice = notice,
                 error = error,
                 presetLabel = preset.label,
+                provider = provider,
+                poolSize = local.poolSize,
+                genres = local.genres.map { it.first },
             )
         }
     }
@@ -742,6 +1021,302 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         val tracks = _wave.value.tracks
         if (tracks.isEmpty()) return
         player.play(tracks, startId ?: tracks.first().id)
+    }
+
+    // ------------------------------------------------------------------ Догрузка и обратная связь волны
+
+    private data class YandexWaveLoad(
+        val session: YandexApi.YandexWaveSession,
+        val tracks: List<Track>,
+        val trackBatches: Map<String, String>,
+    )
+
+    private data class VkLoad(
+        val settings: List<VkApi.VkMixCategory>,
+        val options: Map<String, List<String>>,
+        val tracks: List<Track>,
+        val genres: List<String>,
+        val poolSize: Int,
+        val chartOffset: Int,
+        val genreMode: Boolean,
+        val remainder: List<Track> = emptyList(),
+    )
+
+    private companion object {
+        /** Сколько треков волны показываем сразу; остаток жанрового чарта VK уходит в догрузку. */
+        const val WAVE_INITIAL_LIMIT = 32
+    }
+
+    private data class RotorMore(
+        val session: YandexApi.YandexWaveSession,
+        val batchId: String,
+        val tracks: List<Track>,
+        val empty: Boolean,
+        val recreated: Boolean = false,
+    )
+
+    /** События плеера → обратная связь Rotor (как в desktop-версии). */
+    private fun handlePlaybackSignal(signal: PlaybackSignal) {
+        when (signal) {
+            is PlaybackSignal.TrackStarted -> {
+                val track = signal.track
+                if (track.id in rotorSeen) rotorFeedback("trackStarted", track, null)
+            }
+            is PlaybackSignal.TrackFinished -> {
+                val track = signal.track
+                if (track.id in rotorSeen) {
+                    rotorFeedback("trackFinished", track, track.duration.takeIf { it > 0.0 })
+                }
+            }
+            is PlaybackSignal.TrackSkipped -> {
+                val track = signal.track
+                if (track.id in rotorSeen) {
+                    rotorFeedback("skip", track, signal.positionMs / 1000.0)
+                }
+            }
+        }
+    }
+
+    private fun rotorFeedback(event: String, track: Track? = null, seconds: Double? = null) {
+        val session = waveSession ?: return
+        val snapshot = repo.store.value
+        if (!snapshot.providers.yandex.isConnected) return
+        if (session.radioSessionId.isEmpty()) return
+        val trackId = track?.providerId?.takeIf { it.isNotEmpty() }
+        if (event != "radioStarted" && trackId == null) return
+        val batchId = if (track != null) rotorBatches[track.id] ?: session.batchId else session.batchId
+        val cfg = snapshot.providers.yandex.copy()
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                YandexApi.rotorFeedback(cfg, session.radioSessionId, batchId, event, trackId, seconds)
+            } finally {
+                persistYandex(cfg)
+            }
+        }
+    }
+
+    /** Определяет, играет ли сейчас очередь волны, и заранее догружает следующие треки. */
+    private fun maybeFetchMoreWave(st: PlaybackUiState) {
+        val cur = _wave.value
+        if (cur.refreshing || cur.loading) return
+        val queue = st.queue
+        val isWaveQueue = queue.isNotEmpty() && queue.all { it.id in rotorSeen || it.id in vkMixSeen }
+        if (!isWaveQueue) {
+            waveQueueActive = false
+            lastWaveFetchIndex = -1
+            return
+        }
+        if (!waveQueueActive) {
+            waveQueueActive = true
+            lastWaveFetchIndex = -1
+        }
+        val index = st.currentIndex
+        if (index < 0) return
+        if (index + 2 >= queue.size && index != lastWaveFetchIndex) {
+            lastWaveFetchIndex = index
+            fetchMoreWave()
+        }
+    }
+
+    private fun fetchMoreWave() {
+        if (waveFetchJob?.isActive == true) return
+        val cur = _wave.value
+        if (cur.tracks.isEmpty()) return
+        when (cur.source) {
+            "yandex" -> fetchMoreRotor()
+            "vk" -> fetchMoreVk()
+        }
+    }
+
+    private fun fetchMoreRotor() {
+        val session = waveSession ?: return
+        if (session.terminated) return
+        val snapshot = repo.store.value
+        if (!snapshot.providers.yandex.isConnected) return
+        val generation = waveGeneration
+        val st = snapshot.state
+        val cfg = snapshot.providers.yandex.copy()
+        waveFetchJob = viewModelScope.launch {
+            val result: Result<RotorMore> = withContext(Dispatchers.IO) {
+                try {
+                    val raw = YandexApi.rotorSessionTracks(cfg, session)
+                    if (raw.unknownSession) {
+                        // Сервер сбросил временную сессию — пересоздаём её с теми же сидами.
+                        val seeds = session.seeds.ifEmpty {
+                            rotorSeeds(st.waveMood, st.waveDiversity, st.waveLanguage, st.waveYandexGenre)
+                        }
+                        val fresh = YandexApi.rotorSessionNew(cfg, seeds)
+                        if (fresh.radioSessionId.isNotEmpty()) {
+                            YandexApi.rotorFeedback(cfg, fresh.radioSessionId, fresh.batchId, "radioStarted")
+                        }
+                        Result.success(
+                            RotorMore(fresh, fresh.batchId, fresh.tracks, fresh.tracks.isEmpty(), recreated = true),
+                        )
+                    } else {
+                        val empty = raw.tracks.isEmpty()
+                        val batchId = raw.batchId.ifEmpty { session.batchId }
+                        val next = session.copy(
+                            batchId = batchId,
+                            queue = session.queue + raw.queue,
+                            tracks = raw.tracks,
+                            terminated = raw.terminated || empty,
+                        )
+                        Result.success(RotorMore(next, batchId, raw.tracks, empty))
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+            }
+            persistYandex(cfg)
+            if (generation != waveGeneration) return@launch
+            val more = result.getOrNull() ?: return@launch
+            waveSession = more.session
+            val added = ArrayList<Track>()
+            for (t in more.tracks) {
+                val fresh = rotorSeen.add(t.id)
+                if (more.recreated || fresh) rotorBatches[t.id] = more.batchId
+                if (fresh) added.add(t)
+            }
+            if (more.empty) {
+                _wave.update { w ->
+                    if (w.provider == "yandex" && w.source == "yandex") {
+                        w.copy(notice = "В этой сессии Яндекса больше нет рекомендаций.")
+                    } else w
+                }
+                return@launch
+            }
+            if (added.isNotEmpty()) {
+                _wave.update { w ->
+                    if (w.provider == "yandex" && w.source == "yandex") {
+                        w.copy(tracks = w.tracks + added, poolSize = w.poolSize + added.size)
+                    } else w
+                }
+                if (waveQueueActive) player.appendToQueue(added)
+            }
+        }
+    }
+
+    /** Достаёт из отложенного остатка жанрового чарта VK до [limit] ещё не показанных треков. */
+    private fun takeVkRemainder(limit: Int): List<Track> {
+        val out = ArrayList<Track>()
+        val it = vkGenreRemainder.iterator()
+        while (it.hasNext() && out.size < limit) {
+            val t = it.next()
+            it.remove()
+            if (t.id !in vkMixSeen) out.add(t)
+        }
+        return out
+    }
+
+    /** Добавляет догруженные треки VK в список волны и в конец очереди плеера, если играет волна. */
+    private fun appendVkWave(candidate: List<Track>, generation: Long) {
+        if (generation != waveGeneration) return
+        val added = candidate.filter { vkMixSeen.add(it.id) }
+        if (added.isEmpty()) return
+        _wave.update { w ->
+            if (w.provider == "vk" && w.source == "vk") {
+                w.copy(tracks = w.tracks + added, poolSize = maxOf(w.poolSize, w.tracks.size + added.size))
+            } else w
+        }
+        if (waveQueueActive && _wave.value.provider == "vk" && _wave.value.source == "vk") {
+            player.appendToQueue(added)
+        }
+    }
+
+    private fun fetchMoreVk() {
+        if (vkMixExhausted) return
+        val snapshot = repo.store.value
+        if (!snapshot.providers.vk.isConnected) return
+        val cfg = snapshot.providers.vk.copy()
+        val st = snapshot.state
+        val options = st.waveVkOptions
+        val genre = st.waveVkGenre
+        val genreMode = vkWaveGenreMode
+        val deviceId = cfg.deviceId
+        val generation = waveGeneration
+        val offset = vkChartOffset
+
+        if (genreMode) {
+            // 1. Остаток уже отранжированного чарта: без сети и с сохранением порядка/настроек.
+            val fresh = takeVkRemainder(WAVE_INITIAL_LIMIT)
+            if (fresh.isNotEmpty()) {
+                appendVkWave(fresh, generation)
+                return
+            }
+        }
+
+        waveFetchJob = viewModelScope.launch {
+            val loaded: Result<Pair<List<Track>, Int>> = withContext(Dispatchers.IO) {
+                try {
+                    if (genreMode) {
+                        // 2. Чарт закончился в первой сотне — пробуем следующие страницы (если VK их отдаёт).
+                        val chart = VkApi.vkGenreChart(cfg, genre, pages = 2, count = 50, offset = offset)
+                        val nextOffset = offset + 100
+                        val unseen = chart.filter { it.id !in vkMixSeen }
+                        if (unseen.isEmpty()) {
+                            Result.success(emptyList<Track>() to nextOffset)
+                        } else {
+                            val prefs = vkWavePreferences(options)
+                            val ranked = withContext(Dispatchers.Default) {
+                                rankWavePool(
+                                    repo.store.value,
+                                    prefs.presetId,
+                                    prefs.diversityId,
+                                    prefs.languageId,
+                                    System.nanoTime(),
+                                    unseen,
+                                    limit = unseen.size,
+                                )
+                            }
+                            Result.success(ranked.tracks to nextOffset)
+                        }
+                    } else {
+                        // VK Микс — живой поток: продолжаем его (append=1), пока не наберём новую порцию.
+                        val collected = LinkedHashMap<String, Track>()
+                        for (attempt in 0 until 3) {
+                            val batch = VkApi.vkMixBatch(cfg, "common", deviceId, true, options)
+                            if (batch.isEmpty()) break
+                            for (t in batch) {
+                                if (t.id !in vkMixSeen && !collected.containsKey(t.id)) collected[t.id] = t
+                            }
+                            if (collected.size >= 6) break
+                        }
+                        Result.success(collected.values.toList() to offset)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    Result.failure(e)
+                }
+            }
+            if (generation != waveGeneration) return@launch
+            val payload = loaded.getOrNull() ?: return@launch
+            val tracks = payload.first
+            if (genreMode) {
+                vkChartOffset = payload.second
+                if (tracks.isEmpty()) {
+                    vkMixExhausted = true
+                    return@launch
+                }
+                val head = tracks.take(WAVE_INITIAL_LIMIT)
+                val tail = tracks.drop(WAVE_INITIAL_LIMIT)
+                if (tail.isNotEmpty()) {
+                    vkGenreRemainder.clear()
+                    vkGenreRemainder.addAll(tail)
+                }
+                appendVkWave(head, generation)
+            } else {
+                if (tracks.isEmpty()) {
+                    vkMixExhausted = true
+                    return@launch
+                }
+                val before = vkMixSeen.size
+                appendVkWave(tracks, generation)
+                if (vkMixSeen.size == before) vkMixExhausted = true
+            }
+        }
     }
 
     // ------------------------------------------------------------------ Поиск

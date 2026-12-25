@@ -73,6 +73,15 @@ data class AppState(
     val waveMood: String = "auto",
     val waveDiversity: String = "default",
     val waveLanguage: String = "default",
+    /** Выбранный источник волны: "yandex", "vk", "spotify" или "" (авто: Яндекс → VK → Spotify → локально). */
+    val waveProvider: String = "",
+    /** Жанр для «Моей волны» Яндекса (сид Rotor genre:*). */
+    val waveYandexGenre: String = "any",
+    /** Жанр для «ВК Микса» (локальная фильтрация рекомендаций VK). */
+    val waveVkGenre: String = "any",
+    /** Настройки ВК Микса, выбранные пользователем: категория → id опций. */
+    val waveVkOptions: Map<String, List<String>> = emptyMap(),
+    /** Старое общее поле жанра (до разделения на Яндекс/VK); нужно только для миграции. */
     val waveGenre: String = "any",
 )
 

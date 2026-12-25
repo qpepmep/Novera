@@ -63,4 +63,36 @@ class YandexApiTest {
         assertNull(YandexApi.mapTrack(null))
         assertNull(YandexApi.mapTrack(Json.parseToJsonElement("""{"title":"Без id"}""").jsonObject))
     }
+
+    @Test
+    fun downloadInfoOptions_readsResultArray() {
+        val raw = Json.parseToJsonElement(
+            """
+            {
+              "result": [
+                {
+                  "codec": "mp3",
+                  "bitrateInKbps": 192,
+                  "preview": false,
+                  "downloadInfoUrl": "https://example.test/1?x=1"
+                },
+                {
+                  "codec": "aac",
+                  "bitrateInKbps": 64,
+                  "preview": true,
+                  "downloadInfoUrl": "https://example.test/2"
+                }
+              ]
+            }
+            """.trimIndent(),
+        )
+        val options = YandexApi.downloadInfoOptions(raw)
+        assertEquals(2, options.size)
+        assertEquals(192L, options[0].long("bitrateInKbps"))
+        assertEquals("mp3", options[0].str("codec"))
+        assertEquals("https://example.test/1?x=1", options[0].str("downloadInfoUrl"))
+        assertEquals(true, options[1].bool("preview"))
+        assertTrue(YandexApi.downloadInfoOptions(Json.parseToJsonElement("""{"result":{}}""")).isEmpty())
+        assertTrue(YandexApi.downloadInfoOptions(Json.parseToJsonElement("""[]""")).isEmpty())
+    }
 }

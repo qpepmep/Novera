@@ -22,6 +22,7 @@ import com.qpepmep.tishora.data.ProviderMeta
 import com.qpepmep.tishora.data.Store
 import com.qpepmep.tishora.data.TishoraRepository
 import com.qpepmep.tishora.data.Track
+import com.qpepmep.tishora.data.YandexCfg
 import com.qpepmep.tishora.data.findTrack
 import com.qpepmep.tishora.data.isPlayable
 import com.qpepmep.tishora.data.rememberTracks
@@ -34,8 +35,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -71,6 +75,13 @@ data class PlaybackUiState(
     val hasPrevious: Boolean get() = queue.size > 1 && (currentIndex > 0 || repeat == "all")
 }
 
+/** События плеера для «Моей волны» (обратная связь Rotor). */
+sealed class PlaybackSignal {
+    data class TrackStarted(val track: Track) : PlaybackSignal()
+    data class TrackFinished(val track: Track) : PlaybackSignal()
+    data class TrackSkipped(val track: Track, val positionMs: Long) : PlaybackSignal()
+}
+
 /**
  * Единый плеер приложения: ExoPlayer + MediaSession.
  * Очередь хранится в самом ExoPlayer, а потоки Яндекса и VK лениво разрешаются
@@ -100,6 +111,10 @@ class PlayerManager private constructor(
 
     private val _state = MutableStateFlow(PlaybackUiState())
     val state: StateFlow<PlaybackUiState> = _state.asStateFlow()
+
+    private val _signals = MutableSharedFlow<PlaybackSignal>(extraBufferCapacity = 32)
+    val signals: SharedFlow<PlaybackSignal> = _signals.asSharedFlow()
+    private var activeTrackId: String? = null
 
     init {
         val httpFactory = DefaultHttpDataSource.Factory()
@@ -163,8 +178,10 @@ class PlayerManager private constructor(
         return when (provider) {
             "yandex" -> {
                 val trackKey = "yandex:$trackId"
+                val cfg = store.providers.yandex.copy()
                 try {
-                    val (url, preview) = YandexApi.resolveStream(store.providers.yandex.copy(), trackId)
+                    val (url, preview) = YandexApi.resolveStream(cfg, trackId)
+                    persistYandexTokens(cfg)
                     resolveListener(trackKey, preview)
                     request.buildUpon().setUri(Uri.parse(url)).build()
                 } catch (e: ApiException) {
@@ -198,6 +215,26 @@ class PlayerManager private constructor(
                 }
             }
             else -> request
+        }
+    }
+
+    /** Сохраняет обновлённый access/refresh-токен, если resolveStream обновил сессию Яндекса. */
+    private fun persistYandexTokens(cfg: YandexCfg) {
+        repoRef.update { s ->
+            val cur = s.providers.yandex
+            if (cur.token == cfg.token && cur.refreshToken == cfg.refreshToken && cur.expiresAt == cfg.expiresAt) {
+                s
+            } else {
+                s.copy(
+                    providers = s.providers.copy(
+                        yandex = cur.copy(
+                            token = cfg.token,
+                            refreshToken = cfg.refreshToken,
+                            expiresAt = cfg.expiresAt,
+                        ),
+                    ),
+                )
+            }
         }
     }
 
@@ -313,6 +350,21 @@ class PlayerManager private constructor(
         }
     }
 
+    /** Добавляет треки в конец очереди (догрузка «Моей волны»). */
+    fun appendToQueue(tracks: List<Track>) {
+        val playable = tracks.filter { it.isPlayable() }
+        if (playable.isEmpty()) return
+        repoRef.update { it.rememberTracks(playable) }
+        val items = playable.map { mediaItem(it) }
+        if (player.mediaItemCount == 0) {
+            player.setMediaItems(items, 0, 0L)
+        } else {
+            player.addMediaItems(items)
+        }
+        persistQueue()
+        publish()
+    }
+
     fun togglePlayPause() {
         if (player.mediaItemCount == 0) {
             restoreAndPrepare()
@@ -351,6 +403,7 @@ class PlayerManager private constructor(
 
     fun next() {
         if (player.mediaItemCount == 0) return
+        currentTrack()?.let { _signals.tryEmit(PlaybackSignal.TrackSkipped(it, player.currentPosition.coerceAtLeast(0L))) }
         if (player.hasNextMediaItem()) {
             player.seekToNextMediaItem()
         } else if (player.repeatMode == Player.REPEAT_MODE_ALL) {
@@ -368,12 +421,15 @@ class PlayerManager private constructor(
         if (player.mediaItemCount == 0) return
         if (player.currentPosition > 3_000L) {
             player.seekTo(0L)
-        } else if (player.hasPreviousMediaItem()) {
-            player.seekToPreviousMediaItem()
-        } else if (player.repeatMode == Player.REPEAT_MODE_ALL) {
-            player.seekTo(player.mediaItemCount - 1, 0L)
         } else {
-            player.seekTo(0L)
+            currentTrack()?.let { _signals.tryEmit(PlaybackSignal.TrackSkipped(it, player.currentPosition.coerceAtLeast(0L))) }
+            if (player.hasPreviousMediaItem()) {
+                player.seekToPreviousMediaItem()
+            } else if (player.repeatMode == Player.REPEAT_MODE_ALL) {
+                player.seekTo(player.mediaItemCount - 1, 0L)
+            } else {
+                player.seekTo(0L)
+            }
         }
         if (player.playbackState == Player.STATE_IDLE || player.playbackState == Player.STATE_ENDED) player.prepare()
         if (player.playWhenReady) player.play()
@@ -419,6 +475,7 @@ class PlayerManager private constructor(
         if (player.mediaItemCount == 0) {
             player.stop()
             player.clearMediaItems()
+            activeTrackId = null
             _state.value = PlaybackUiState(volume = player.volume, shuffle = player.shuffleModeEnabled, repeat = repeatLabel(player.repeatMode))
         }
         persistQueue()
@@ -455,6 +512,7 @@ class PlayerManager private constructor(
     fun stopAndClear() {
         player.stop()
         player.clearMediaItems()
+        activeTrackId = null
         _state.value = PlaybackUiState(
             volume = player.volume,
             shuffle = player.shuffleModeEnabled,
@@ -493,13 +551,24 @@ class PlayerManager private constructor(
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
         val id = mediaItem?.mediaId.orEmpty()
+        val previousId = activeTrackId
+        val naturalEnd = reason == Player.MEDIA_ITEM_TRANSITION_REASON_AUTO ||
+            reason == Player.MEDIA_ITEM_TRANSITION_REASON_REPEAT
+        if (previousId != null && naturalEnd) {
+            repoRef.store.value.findTrack(previousId)?.let { _signals.tryEmit(PlaybackSignal.TrackFinished(it)) }
+        }
         if (id.isNotEmpty()) {
             val store = repoRef.store.value
             val history = ArrayList<String>(store.state.history.size + 1)
             history.add(id)
             for (h in store.state.history) if (h != id && history.size < 200) history.add(h)
             repoRef.update { it.copy(state = it.state.copy(history = history)) }
+            val restarted = reason == Player.MEDIA_ITEM_TRANSITION_REASON_PLAYLIST_CHANGED
+            if (id != previousId || restarted) {
+                repoRef.store.value.findTrack(id)?.let { _signals.tryEmit(PlaybackSignal.TrackStarted(it)) }
+            }
         }
+        activeTrackId = id.ifEmpty { null }
         if (_state.value.error != null) _state.value = _state.value.copy(error = null)
         persistQueue()
         publish()
@@ -511,6 +580,12 @@ class PlayerManager private constructor(
     }
 
     override fun onPlaybackStateChanged(playbackState: Int) {
+        if (playbackState == Player.STATE_ENDED) {
+            activeTrackId?.let { id ->
+                repoRef.store.value.findTrack(id)?.let { _signals.tryEmit(PlaybackSignal.TrackFinished(it)) }
+            }
+            activeTrackId = null
+        }
         refreshPosition()
         publish()
     }

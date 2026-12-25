@@ -35,6 +35,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,8 +56,10 @@ import com.qpepmep.tishora.data.WAVE_GENRES
 import com.qpepmep.tishora.data.WAVE_LANGUAGES
 import com.qpepmep.tishora.data.WAVE_PRESETS
 import com.qpepmep.tishora.data.WavePreset
+import com.qpepmep.tishora.data.activeWaveProvider
 import com.qpepmep.tishora.data.connectedIds
 import com.qpepmep.tishora.data.findTrack
+import com.qpepmep.tishora.data.waveGenre
 import com.qpepmep.tishora.data.wavePreset
 import com.qpepmep.tishora.playback.PlaybackUiState
 
@@ -73,8 +77,12 @@ fun HomeScreen(
     val palette = LocalTishoraPalette.current
     val state = store.state
     val preset = wavePreset(state.waveMood)
-    val wavePlaying = playback.isPlaying && playback.currentTrack != null &&
-        wave.tracks.any { it.id == playback.currentTrack?.id }
+    val activeProvider = store.activeWaveProvider()
+    val isVk = activeProvider == "vk"
+    val vkSettings by vm.vkMixSettings.collectAsState()
+    val currentWaveTrackId = playback.currentTrack?.id
+    val wavePlaying = playback.isPlaying && currentWaveTrackId != null &&
+        wave.tracks.any { it.id == currentWaveTrackId }
     val scroll = rememberScrollState()
 
     Column(
@@ -143,19 +151,53 @@ fun HomeScreen(
                 }
                 Spacer(Modifier.width(9.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Моя волна", color = palette.text, style = MaterialTheme.typography.titleLarge)
                     Text(
-                        text = preset.label,
+                        if (isVk) "ВК Микс" else "Моя волна",
+                        color = palette.text,
+                        style = MaterialTheme.typography.titleLarge,
+                    )
+                    Text(
+                        text = if (isVk) "Персональные рекомендации ВКонтакте" else preset.label,
                         color = palette.accent,
                         style = MaterialTheme.typography.labelMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                if (wave.source == "yandex") {
-                    SourcePill("Яндекс Rotor")
-                } else if (wave.source == "local") {
-                    SourcePill("Локальная подборка")
+                when (wave.source) {
+                    "yandex" -> SourcePill("Яндекс Rotor")
+                    "vk" -> SourcePill("VK Микс")
+                    "local" -> SourcePill("Локальная подборка")
+                }
+            }
+            if (store.providers.yandex.isConnected || store.providers.vk.isConnected) {
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(palette.surface2)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                ) {
+                    Text("Источник волны", color = palette.text3, style = MaterialTheme.typography.labelSmall)
+                    Spacer(Modifier.height(5.dp))
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        TishoraChip(
+                            text = "Яндекс · Моя волна",
+                            selected = activeProvider == "yandex",
+                            onClick = { vm.setWaveProvider("yandex") },
+                            enabled = store.providers.yandex.isConnected,
+                        )
+                        TishoraChip(
+                            text = "ВК · ВК Микс",
+                            selected = activeProvider == "vk",
+                            onClick = { vm.setWaveProvider("vk") },
+                            enabled = store.providers.vk.isConnected,
+                        )
+                    }
                 }
             }
             Spacer(Modifier.height(10.dp))
@@ -165,16 +207,34 @@ fun HomeScreen(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = preset.hint,
+                text = if (isVk) {
+                    val vkGenre = waveGenre(state.waveVkGenre)
+                    if (vkGenre.rotorSeed != null) {
+                        "VK Микс и чарт VK по жанру «${vkGenre.label}» — с учётом настроения, разнообразия и языка."
+                    } else {
+                        "Без треков из плейлистов — только персональный поток VK Микса."
+                    }
+                } else {
+                    preset.hint
+                },
                 color = palette.text2,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = 2.dp),
             )
 
             val summary = buildList {
-                WAVE_DIVERSITY.firstOrNull { it.id == state.waveDiversity && it.seed != null }?.let { add("Разнообразие: ${it.label.lowercase()}") }
-                WAVE_LANGUAGES.firstOrNull { it.id == state.waveLanguage && it.seed != null }?.let { add("Язык: ${it.label.lowercase()}") }
-                WAVE_GENRES.firstOrNull { it.id == state.waveGenre && it.rotorSeed != null }?.let { add("Жанр: ${it.label.lowercase()}") }
+                if (isVk) {
+                    for (category in vkSettings) {
+                        val selectedIds = state.waveVkOptions[category.id].orEmpty()
+                        val labels = category.options.filter { it.id in selectedIds }.map { it.title }
+                        if (labels.isNotEmpty()) add("${category.title}: ${labels.joinToString(", ")}")
+                    }
+                    waveGenre(state.waveVkGenre).takeIf { it.rotorSeed != null }?.let { add("Жанр: ${it.label.lowercase()}") }
+                } else {
+                    WAVE_DIVERSITY.firstOrNull { it.id == state.waveDiversity && it.seed != null }?.let { add("Разнообразие: ${it.label.lowercase()}") }
+                    WAVE_LANGUAGES.firstOrNull { it.id == state.waveLanguage && it.seed != null }?.let { add("Язык: ${it.label.lowercase()}") }
+                    WAVE_GENRES.firstOrNull { it.id == state.waveYandexGenre && it.rotorSeed != null }?.let { add("Жанр: ${it.label.lowercase()}") }
+                }
             }
             if (summary.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
@@ -200,13 +260,70 @@ fun HomeScreen(
                 }
             }
 
+            if (isVk) {
+                Spacer(Modifier.height(10.dp))
+                if (vkSettings.isNotEmpty()) {
+                    Text(
+                        "Настройки ВК Микса",
+                        color = palette.text3,
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.padding(horizontal = 2.dp),
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    for (category in vkSettings) {
+                        if (category.options.isEmpty()) continue
+                        Text(
+                            category.title,
+                            color = palette.text2,
+                            style = MaterialTheme.typography.labelSmall,
+                            modifier = Modifier.padding(start = 2.dp, top = 7.dp, bottom = 4.dp),
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            for (option in category.options) {
+                                val selected = state.waveVkOptions[category.id].orEmpty().contains(option.id)
+                                TishoraChip(
+                                    text = option.title,
+                                    selected = selected,
+                                    onClick = { vm.toggleVkOption(category.id, option.id) },
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    "Жанр",
+                    color = palette.text3,
+                    style = MaterialTheme.typography.labelSmall,
+                    modifier = Modifier.padding(horizontal = 2.dp),
+                )
+                Spacer(Modifier.height(4.dp))
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    for (g in WAVE_GENRES) {
+                        TishoraChip(
+                            text = g.label,
+                            selected = state.waveVkGenre == g.id,
+                            onClick = { vm.setWaveVkGenre(g.id) },
+                        )
+                    }
+                }
+            }
+
             Spacer(Modifier.height(13.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 PrimaryButton(
-                    text = if (waveLoadingFirst(wave)) "Собираем волну…" else if (wavePlaying) "Играет волна" else "Слушать волну",
+                    text = if (waveLoadingFirst(wave)) {
+                        if (isVk) "Собираем ВК Микс…" else "Собираем волну…"
+                    } else if (wavePlaying) "Играет волна" else "Слушать волну",
                     onClick = {
                         if (wavePlaying) vm.player.pause() else vm.playWave()
                     },
@@ -235,21 +352,23 @@ fun HomeScreen(
             }
         }
 
-        // ---------------------------------------------------------- Настроения
-        FlowRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            for (p in WAVE_PRESETS) {
-                TishoraChip(
-                    text = p.label,
-                    selected = preset.id == p.id,
-                    onClick = { vm.setWaveMood(p.id) },
-                    enabled = !(preset.id == p.id && wave.refreshing && wave.tracks.isNotEmpty()),
-                )
+        // ---------------------------------------------------------- Настроения (Моя волна Яндекса / локальная)
+        if (!isVk) {
+            FlowRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                for (p in WAVE_PRESETS) {
+                    TishoraChip(
+                        text = p.label,
+                        selected = preset.id == p.id,
+                        onClick = { vm.setWaveMood(p.id) },
+                        enabled = !(preset.id == p.id && wave.refreshing && wave.tracks.isNotEmpty()),
+                    )
+                }
             }
         }
 
@@ -280,7 +399,11 @@ fun HomeScreen(
                 ) {
                     CircularProgressIndicator(color = palette.accent, strokeWidth = 2.5.dp, modifier = Modifier.size(30.dp))
                     Spacer(Modifier.height(12.dp))
-                    Text("Собираем волну под ваше настроение…", color = palette.text2, style = MaterialTheme.typography.bodySmall)
+                    Text(
+                        if (isVk) "Собираем ВК Микс под ваши настройки…" else "Собираем волну под ваше настроение…",
+                        color = palette.text2,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
                 }
             }
             wave.tracks.isEmpty() && wave.error == null -> {

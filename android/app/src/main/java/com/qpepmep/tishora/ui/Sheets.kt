@@ -41,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldColors
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,6 +63,7 @@ import com.qpepmep.tishora.data.WAVE_DIVERSITY
 import com.qpepmep.tishora.data.WAVE_GENRES
 import com.qpepmep.tishora.data.WAVE_LANGUAGES
 import com.qpepmep.tishora.data.WAVE_PRESETS
+import com.qpepmep.tishora.data.activeWaveProvider
 import com.qpepmep.tishora.data.wavePreset
 import com.qpepmep.tishora.playback.PlaybackUiState
 import com.qpepmep.tishora.playback.PlayerManager
@@ -101,6 +103,9 @@ fun WaveSettingsSheet(
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val state = store.state
     val preset = wavePreset(state.waveMood)
+    val activeProvider = store.activeWaveProvider()
+    val isVk = activeProvider == "vk"
+    val vkSettings by vm.vkMixSettings.collectAsState()
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -130,7 +135,7 @@ fun WaveSettingsSheet(
                 }
                 Spacer(Modifier.width(12.dp))
                 Column(Modifier.weight(1f)) {
-                    Text("Настройки «Моей волны»", color = palette.text, style = MaterialTheme.typography.titleLarge)
+                    Text("Настройки волны", color = palette.text, style = MaterialTheme.typography.titleLarge)
                     Text("Применяются сразу и сохраняются на устройстве", color = palette.text2, style = MaterialTheme.typography.bodySmall)
                 }
                 IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
@@ -139,41 +144,93 @@ fun WaveSettingsSheet(
             }
             Spacer(Modifier.height(2.dp))
 
-            SectionLabel("Настроение")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (p in WAVE_PRESETS) {
-                    TishoraChip(text = p.label, selected = preset.id == p.id, onClick = { vm.setWaveMood(p.id) })
+            if (store.providers.yandex.isConnected || store.providers.vk.isConnected) {
+                SectionLabel("Источник волны")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TishoraChip(
+                        text = "Яндекс · Моя волна",
+                        selected = activeProvider == "yandex",
+                        onClick = { vm.setWaveProvider("yandex") },
+                        enabled = store.providers.yandex.isConnected,
+                    )
+                    TishoraChip(
+                        text = "ВК · ВК Микс",
+                        selected = activeProvider == "vk",
+                        onClick = { vm.setWaveProvider("vk") },
+                        enabled = store.providers.vk.isConnected,
+                    )
                 }
+                Spacer(Modifier.height(2.dp))
             }
 
-            Spacer(Modifier.height(4.dp))
-            SectionLabel("Разнообразие")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (o in WAVE_DIVERSITY) {
-                    TishoraChip(text = o.label, selected = state.waveDiversity == o.id, onClick = { vm.setWaveDiversity(o.id) })
+            if (isVk) {
+                if (vkSettings.isNotEmpty()) {
+                    for (category in vkSettings) {
+                        if (category.options.isEmpty()) continue
+                        SectionLabel(category.title)
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            for (option in category.options) {
+                                val selected = state.waveVkOptions[category.id].orEmpty().contains(option.id)
+                                TishoraChip(
+                                    text = option.title,
+                                    selected = selected,
+                                    onClick = { vm.toggleVkOption(category.id, option.id) },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(2.dp))
+                    }
+                } else {
+                    NoticeBanner("Настройки ВК Микса появятся после первой загрузки потока VK. Жанр можно выбрать уже сейчас.")
                 }
-            }
 
-            Spacer(Modifier.height(4.dp))
-            SectionLabel("Язык")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (o in WAVE_LANGUAGES) {
-                    TishoraChip(text = o.label, selected = state.waveLanguage == o.id, onClick = { vm.setWaveLanguage(o.id) })
+                SectionLabel("Жанр")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (o in WAVE_GENRES) {
+                        TishoraChip(text = o.label, selected = state.waveVkGenre == o.id, onClick = { vm.setWaveVkGenre(o.id) })
+                    }
                 }
-            }
-
-            Spacer(Modifier.height(4.dp))
-            SectionLabel("Жанр")
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                for (o in WAVE_GENRES) {
-                    TishoraChip(text = o.label, selected = state.waveGenre == o.id, onClick = { vm.setWaveGenre(o.id) })
+                Spacer(Modifier.height(6.dp))
+                NoticeBanner(
+                    "«Любой жанр» — персональный поток VK Микса: настроение, узнаваемость и язык уходят в VK. Для выбранного жанра Tishora берёт чарт VK и порцию Микса и подбирает треки с учётом этих настроек.",
+                )
+            } else {
+                SectionLabel("Настроение")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (p in WAVE_PRESETS) {
+                        TishoraChip(text = p.label, selected = preset.id == p.id, onClick = { vm.setWaveMood(p.id) })
+                    }
                 }
-            }
 
-            Spacer(Modifier.height(6.dp))
-            NoticeBanner(
-                "Если Яндекс Музыка не подключена или Rotor временно недоступен, волна собирается из вашей библиотеки с учётом настроения, жанра и языка.",
-            )
+                Spacer(Modifier.height(4.dp))
+                SectionLabel("Жанр")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (o in WAVE_GENRES) {
+                        TishoraChip(text = o.label, selected = state.waveYandexGenre == o.id, onClick = { vm.setWaveYandexGenre(o.id) })
+                    }
+                }
+
+                Spacer(Modifier.height(4.dp))
+                SectionLabel("Характер")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (o in WAVE_DIVERSITY) {
+                        TishoraChip(text = o.label, selected = state.waveDiversity == o.id, onClick = { vm.setWaveDiversity(o.id) })
+                    }
+                }
+
+                Spacer(Modifier.height(4.dp))
+                SectionLabel("Язык")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (o in WAVE_LANGUAGES) {
+                        TishoraChip(text = o.label, selected = state.waveLanguage == o.id, onClick = { vm.setWaveLanguage(o.id) })
+                    }
+                }
+
+                Spacer(Modifier.height(6.dp))
+                NoticeBanner(
+                    "Если Яндекс Музыка не подключена или Rotor временно недоступен, волна собирается из лайков и истории прослушиваний с учётом настроения, жанра и языка.",
+                )
+            }
             Spacer(Modifier.height(4.dp))
             PrimaryButton(
                 text = "Готово",

@@ -192,5 +192,32 @@ class ModelsTest {
         assertEquals("aurora", store.state.theme)
         assertEquals(1.0f, store.state.volume, 0.0f)
         assertEquals("auto", store.state.waveMood)
+        assertEquals("", store.state.waveProvider)
+        assertEquals("any", store.state.waveYandexGenre)
+        assertEquals("any", store.state.waveVkGenre)
+        assertTrue(store.state.waveVkOptions.isEmpty())
+    }
+
+    @Test
+    fun waveStateWithProviderAndVkOptionsRoundTrips() {
+        val state = AppState(
+            waveProvider = "vk",
+            waveYandexGenre = "rock",
+            waveVkGenre = "rap",
+            waveVkOptions = mapOf("vibes" to listOf("calm", "active"), "langs" to listOf("ru")),
+        )
+        val restored = AppJson.decodeFromString(AppState.serializer(), AppJson.encodeToString(AppState.serializer(), state))
+        assertEquals(state, restored)
+        assertEquals(listOf("calm", "active"), restored.waveVkOptions["vibes"])
+    }
+
+    @Test
+    fun isVkDeviceId_requires16HexCharacters() {
+        assertTrue(TishoraRepository.isVkDeviceId("0123456789abcdef"))
+        assertTrue(TishoraRepository.isVkDeviceId(TishoraRepository.randomHex(8)))
+        assertFalse(TishoraRepository.isVkDeviceId(""))
+        assertFalse(TishoraRepository.isVkDeviceId("dev"))
+        assertFalse(TishoraRepository.isVkDeviceId("0123456789abcde"))
+        assertFalse(TishoraRepository.isVkDeviceId("0123456789abcdeg"))
     }
 }
